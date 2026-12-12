@@ -8,12 +8,15 @@ function day(offset) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+export const SAMPLE_HOME = { lat: 55.68658, lng: 12.55742, area: 'Nørrebro' };
+
+// { missions, upcoming }, like the Apps Script sends them
 export function sampleMissions() {
   const today = day(0);
   const missions = [
     {
       id: 'kitchen', title: 'Clean the kitchen', category: 'home', chapter: 'heat',
-      time: null, area: 'Nørrebro', place: 'The safehouse', lat: 55.68658, lng: 12.55742,
+      time: null, area: null, place: null, lat: null, lng: null,
       cost: 'Free', tip: 'Start with the sink. The rest follows.',
       reward: 300, overdue: true, dueDate: day(-1), source: 'reminder',
     },
@@ -72,6 +75,27 @@ export function sampleMissions() {
       reward: 150, overdue: false, dueDate: day(4), source: 'email',
     },
   ];
+  const upcoming = [
+    {
+      id: 'dinner', title: 'Dinner with Robin', category: 'plans', chapter: 'evening',
+      time: '18:30', area: 'Christianshavn', place: 'Restaurant, Strandgade 50', lat: 55.67455, lng: 12.59465,
+      cost: null, tip: 'Say yes, then show up on time.',
+      reward: 250, overdue: false, dueDate: day(3), source: 'email',
+    },
+    {
+      id: 'physio', title: 'Physio check', category: 'health', chapter: 'morning',
+      time: '10:00', area: 'Frederiksberg', place: 'Clinic, Falkoner Allé 20', lat: 55.6815, lng: 12.5318,
+      cost: '≈ 300 kr', tip: 'Wear something you can move in.',
+      reward: 500, overdue: false, dueDate: day(7), source: 'calendar',
+    },
+    {
+      id: 'drinks', title: 'Drinks with Kim', category: 'plans', chapter: 'evening',
+      time: '20:00', area: null, place: null, lat: null, lng: null,
+      cost: null, tip: 'Ask where you are meeting.',
+      reward: 250, overdue: false, dueDate: day(5), source: 'email',
+    },
+  ];
   // A new id each day, so tomorrow's demo starts unfinished.
-  return missions.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
+  const fresh = (list) => list.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
+  return { missions: fresh(missions), upcoming: fresh(upcoming) };
 }

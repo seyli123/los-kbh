@@ -24,6 +24,10 @@ const BILL_DAYS_AFTER = 30;       // forget an overdue bill after this long
 const DEBT_DAYS = 180;            // debts don't fade; this only keeps the storage small
 // Missions appear on their day. These deadlines show up this many days before:
 const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
+// Plans and appointments show greyed out this many days before. Not the ones for work:
+// a week of meetings would fill the map.
+const UPCOMING_DAYS = 7;
+const NOT_UPCOMING = ['work'];
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
 const DONE_DAYS = 400;            // remember finished missions this long, like the app does
 // How much an overdue mission raises the wanted level, if not 1. Same as in js/config.js.
@@ -96,17 +100,20 @@ const BRAIN = {
 // It also tells which missions I finished or undid since the last time, with
 // &done=id.reward.seconds,...&undone=id,... That is part of the GET because JSONP can't
 // do a POST. The answer has the whole game, so every browser shows the same one.
+// &home=... saves my home address, which comes back in every answer. Never log it.
 function doGet(e) {
   return respond_(e, (params) => {
     const today = today_();
     saveDone_(params);
+    if (params.home !== undefined) saveHome_(params.home);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
+    const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones that are on today's list.
     const ids = missions.reduce((all, m) => all.concat(m.id, m.aliases), []);
     const done = Object.fromEntries(ids.filter((id) => data.done.has(id)).map((id) => [id, data.done.get(id)]));
     const now = new Date().toISOString();
-    return Object.assign({ date: today, generatedAt: now, missions, done, cash: data.cash }, count_(missions, data.done));
+    return Object.assign({ date: today, generatedAt: now, missions, upcoming, done, cash: data.cash, home: data.home }, count_(missions, data.done));
   });
 }
 
@@ -247,7 +254,10 @@ function explainEmails() {
 const summary_ = (item) => `${item.title} (${[item.category, item.date || 'no date', item.time, item.cost, item.place].filter(Boolean).join(', ')})`;
 
 function showsWhen_(item, today) {
-  return isForToday_(item, today) ? 'in the app now' : `in the app from ${addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0))}`;
+  if (isForToday_(item, today)) return 'in the app now';
+  if (!canBeUpcoming_(item)) return `in the app from ${addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0))}`;
+  const from = addDays_(item.date, -UPCOMING_DAYS);
+  return `greyed out in the app ${from <= today ? 'now' : `from ${from}`}, a mission on ${item.date}`;
 }
 
 function addTestMissions() {
@@ -307,8 +317,16 @@ function loadAll_() {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
     done,
+    home: all.HOME || '',
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
+}
+
+// Only here and in my browsers, never in the code. The app finds it on the map.
+function saveHome_(address) {
+  const props = PropertiesService.getScriptProperties();
+  const home = clean_(address, 150);
+  if (home) props.setProperty('HOME', home); else props.deleteProperty('HOME');
 }
 
 // Finished missions, one property each: "done:mail-18c2..." holds when, and the reward. That
@@ -389,12 +407,26 @@ function toList_(value) {
 // { thread, org, at, received, value, code, moved }.
 
 function buildMissions_(data, today) {
+  return currentItems_(data, today).filter((item) => isForToday_(item, today)).map((item) => missionFromItem_(item, today));
+}
+
+// What's coming this week, with the same fields. The app greys these out.
+function buildUpcoming_(data, today) {
+  return currentItems_(data, today)
+    .filter((item) => canBeUpcoming_(item) && item.date > today && item.date <= addDays_(today, UPCOMING_DAYS))
+    .map((item) => missionFromItem_(item, today));
+}
+
+const canBeUpcoming_ = (item) => (item.kind === 'plan' || item.kind === 'appointment') && !NOT_UPCOMING.includes(item.category);
+
+// Everything that isn't over, without doubles.
+function currentItems_(data, today) {
   const items = [
     ...data.shortcut.events.map(itemFromEvent_),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
   ].filter((item) => item && !isExpired_(item, today));
-  return merge_(items).filter((item) => isForToday_(item, today)).map((item) => missionFromItem_(item, today));
+  return merge_(items);
 }
 
 const emailMissions_ = (items, today) => merge_(items.filter((item) => !isExpired_(item, today)));

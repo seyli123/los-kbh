@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   setItem: (k, v) => saved.set(k, v),
   removeItem: (k) => saved.delete(k),
 } });
-const { areaOf, findPlace, isLooking, lookUp, lookUpMissing } = await import('../js/places.js');
+const { areaOf, findPlace, isLooking, lookUp, lookUpMissing, partsOf, tidyAddress } = await import('../js/places.js');
 
 const photon = (street, housenumber, postcode, more = {}) => ({
   geometry: { coordinates: [12.544427, 55.692507] },
@@ -138,4 +138,18 @@ test('names the area from the postcode', () => {
   assert.equal(areaOf('1620'), 'Vesterbro');
   assert.equal(areaOf('8000'), null);
   assert.equal(areaOf(undefined), null);
+});
+
+test('tidies a typed address, and leaves out the floor and the door', () => {
+  const cases = [
+    ['Eksempelvej 1, 1000 København K', 'Eksempelvej 1, 1000 København K'],
+    [' eksempelvej  1a, 3. tv,  1000 København K ', 'eksempelvej 1A, 1000 København K'],
+    ['Eksempelvej 12 st. th 1000 København K, Danmark', 'Eksempelvej 12, 1000 København K'],
+    ['Eksempelvej 1 B, 1. sal, DK-1000 København K', 'Eksempelvej 1B, 1000 København K'],
+    ['Gammel Eksempelvej 104', 'Gammel Eksempelvej 104'],
+    ['Eksempelgården', 'Eksempelgården'],
+    ['', ''],
+  ];
+  for (const [typed, expected] of cases) assert.equal(tidyAddress(typed), expected, typed);
+  assert.deepEqual(partsOf(tidyAddress('eksempelvej 1a, 3. tv, 1000 København K')), { street: 'eksempelvej', number: '1A', digits: '1', postcode: '1000' });
 });

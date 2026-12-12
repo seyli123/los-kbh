@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } }); // a failed fetch doesn't try JSONP
 
-const { connect, noteChange, sync } = await import('../js/sync.js');
+const { connect, forget, getHome, noteChange, setHome, sync } = await import('../js/sync.js');
 const { complete, getCash, isDone, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
@@ -20,9 +20,11 @@ const list = [mission('mail-a'), mission('mail-b', ['event-b']), mission('mail-c
 
 // A stand-in for the script's side, which is tested for real in code.test.mjs
 let game;
+let home;
 let requests;
 let answer;
-function script({ done, undone }) {
+function script({ done, undone, home: newHome }) {
+  if (newHome !== undefined) home = newHome;
   for (const text of done?.split(',') || []) {
     const [id, reward, seconds] = text.split('.');
     game[id] = { reward: Number(reward), at: new Date(seconds * 1000).toISOString() };
@@ -30,7 +32,7 @@ function script({ done, undone }) {
   for (const id of undone?.split(',') || []) delete game[id];
   const known = list.flatMap((m) => [m.id, ...m.aliases]);
   const cash = Object.values(game).reduce((sum, d) => sum + d.reward, 0);
-  return { ok: true, missions: list, cash, done: Object.fromEntries(Object.entries(game).filter(([id]) => known.includes(id))) };
+  return { ok: true, missions: list, home, cash, done: Object.fromEntries(Object.entries(game).filter(([id]) => known.includes(id))) };
 }
 globalThis.fetch = async (address) => {
   const { key, ...params } = Object.fromEntries(new URL(address).searchParams);
@@ -47,6 +49,7 @@ const open = () => connect({ url: URL_, key: KEY });
 
 beforeEach(async () => {
   game = {};
+  home = '';
   requests = [];
   answer = script;
   newBrowser();
@@ -148,6 +151,40 @@ test('the demo keeps its own cash', async () => {
   assert.deepEqual(Object.keys(game), ['mail-a']);
   openGame('live');
   assert.equal(getCash(), 100);
+});
+
+test('every browser gets the home address', async () => {
+  const address = 'Eksempelvej 1, 1000 København K'; // made up
+  setHome(address);
+  assert.equal(getHome(), address, 'right away');
+  await sync();
+  await sync();
+  assert.equal(requests.filter((r) => 'home' in r).length, 1, 'sent once');
+  assert.equal(home, address);
+  newBrowser();
+  await open();
+  assert.equal(getHome(), address);
+  setHome('');
+  await sync();
+  assert.equal(home, '');
+  assert.equal(getHome(), '');
+});
+
+test('keeps the home address for a script that does not know it yet', async () => {
+  const address = 'Eksempelvej 1, 1000 København K';
+  setHome(address);
+  answer = (params) => { const { home: _, ...old } = script({ ...params, home: undefined }); return old; };
+  await sync();
+  assert.equal(getHome(), address);
+  assert.equal(home, '');
+  answer = () => { answer = script; setHome('Eksempelvej 2, 1000 København K'); return script({ home: address }); };
+  await sync();
+  assert.equal(home, 'Eksempelvej 2, 1000 København K', 'changed during the sync');
+  home = ''; // a new script
+  await open();
+  assert.equal(home, 'Eksempelvej 2, 1000 København K');
+  forget();
+  assert.equal(getHome(), '');
 });
 
 test('sends many changes in parts', async () => {

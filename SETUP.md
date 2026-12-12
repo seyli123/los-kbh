@@ -75,6 +75,10 @@ never put it in this repo.
    key out of it. Press **Connect**.
 4. Delete the note.
 
+Fill in your **Home address** too, with the postcode. It puts your safehouse on the map, where
+bills and everything else without a place wait for you. You can do this later under
+**Settings**, which also tells you if the address was found.
+
 Your real game starts at $0. The demo keeps its own cash.
 
 Safari and a home screen icon each need to be connected once. After that they show the same
@@ -109,14 +113,16 @@ a new address.
 
 - Your emails stay in Google. The script keeps only the errands it found, in its own
   Script Properties. A friend's first name can be part of one, as in "Dinner with Alex".
-- To find a place on the map, your phone sends its address to
+- Your home address is in your phone's browser and in the script (Script Properties →
+  `HOME`), never in this repo. To delete it, empty the field in the settings and save.
+- To find a place on the map, also your home, your phone sends its address to
   [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
-  sent.
+  sent, and for your home not the floor or the door.
 - The script also keeps your game: which missions you finished, by id, when, and for how
   much. That makes it the same in every browser, and the 8:00 notification leaves them out.
-- Your phone's browser keeps the script's address, the key, the last list and the places
-  it found. **Forget this connection** in the settings removes them.
+- Your phone's browser keeps the script's address, the key, your home address, the last list
+  and the places it found. **Forget this connection** in the settings removes them.
 
 ## 3. Reminders, calendar and the 8:00 notification
 
@@ -124,7 +130,7 @@ You make three shortcuts in the **Shortcuts** app on your iPhone. It takes about
 
 | Shortcut | What it does |
 | --- | --- |
-| **Missions Sync** | Sends your reminders and today's calendar to the script |
+| **Missions Sync** | Sends your reminders and the coming week of your calendar to the script |
 | **Missions** | Runs Missions Sync, then opens the app. This becomes your app icon |
 | **Missions Morning** | Runs Missions Sync at 8:00 and shows "4 missions today · 2 wanted stars" |
 
@@ -159,8 +165,16 @@ using the search field at the bottom.
 
 **Your calendar**
 
-5. Below **End Repeat**, add **Find Calendar Events** with the filter **Start Date** **is
-   today**. To leave out a calendar, such as birthdays, add a filter on **Calendar**.
+5. Below **End Repeat**, add these three actions. They get today and the 7 days after it, so
+   that upcoming appointments show up greyed out on the map:
+   - **Adjust Date**: **Get Start of Day** of **Current Date**
+   - **Adjust Date** again: **Add 8 days** to the first **Adjusted Date**
+   - **Find Calendar Events** with the filter **Start Date** **is between** the first and the
+     second **Adjusted Date**. To leave out a calendar, such as birthdays, add a filter on
+     **Calendar**.
+
+   If you can't get that to work, use the filter **Start Date** **is today**. Then only
+   upcoming plans from your email show up, not the ones from your calendar.
 6. Add another **Repeat with Each**, for **Calendar Events**.
 7. Inside it, add a **Dictionary** with these Text items:
 

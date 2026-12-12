@@ -3,7 +3,10 @@ import { travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
-import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere } from './missions.js';
+import {
+  byChapter, countLeft, countdown, dayLabel, hasLocation, homeLookup, homeSpot, inSafehouse, loadMissions,
+  wantedLevel, whenWhere, whereIs,
+} from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
 import { PROBLEMS, openSettings } from './settings-screen.js';
 import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
@@ -17,7 +20,8 @@ const banner = $('#banner');
 const state = {
   tab: 'map',
   missions: [],
-  selectedId: null,
+  selectedId: null, // a mission id, or SAFEHOUSE while its list is open
+  fromSafehouse: false, // the open mission was picked from that list
   me: null,
   locationOff: false,
   syncing: false,
@@ -30,6 +34,7 @@ const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.
 const dollars = (n) => `$${n.toLocaleString('en-US')}`;
 const svg = (...args) => raw(icon(...args));
 const find = (id) => state.missions.find((m) => m.id === id);
+const SAFEHOUSE = 'safehouse';
 
 /* ---------- Header and tabs ---------- */
 
@@ -88,7 +93,7 @@ function setTab(tab) {
   app.dataset.tab = tab;
   // Going to the map with a card open keeps it, so the route shows up.
   const selected = find(state.selectedId);
-  if (tab === 'missions' || (selected && !hasLocation(selected))) closeCard();
+  if (tab === 'missions' || (selected && !blipOf(selected))) closeCard();
   renderHud();
 }
 
@@ -123,17 +128,18 @@ function row(m) {
   const done = isDone(m.id);
   const category = CATEGORIES[m.category];
   return html`
-    <li class="row ${done && 'done'} ${m.overdue && 'overdue'}" style="--color:${category.color}">
+    <li class="row ${done && 'done'} ${m.overdue && 'overdue'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
       <button type="button" class="row-main" data-open="${m.id}">
         <span class="disc">${svg(category.icon, 20, 2.2)}</span>
         <span class="row-text">
           <span class="row-title">${m.title}</span>
+          ${m.upcoming && html`<span class="row-when row-day">${countdown(m)}</span>`}
           <span class="row-when">${whenWhere(m)}</span>
         </span>
-        <span class="row-reward">+${dollars(m.reward)}</span>
+        ${!m.upcoming && html`<span class="row-reward">+${dollars(m.reward)}</span>`}
       </button>
-      <button type="button" class="row-check" data-toggle="${m.id}" aria-pressed="${done}"
-              aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}"><span>${svg('check', 16, 3)}</span></button>
+      ${!m.upcoming && html`<button type="button" class="row-check" data-toggle="${m.id}" aria-pressed="${done}"
+              aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}"><span>${svg('check', 16, 3)}</span></button>`}
     </li>`;
 }
 
@@ -141,7 +147,7 @@ function row(m) {
 
 function gettingThere(m) {
   if (!hasLocation(m)) {
-    if (!m.address) return 'From anywhere';
+    if (!m.address) return m.category === 'plans' ? 'Not known yet' : 'From anywhere';
     return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
   }
   if (state.locationOff) return 'Location is off';
@@ -154,44 +160,89 @@ function refreshTravel() {
 }
 
 function openCard(id) {
+  if (id === SAFEHOUSE) { openSafehouse(); return; }
   const m = find(id);
   if (!m) return;
+  // Opened from the safehouse's list, or drawn again: there is a way back.
+  state.fromSafehouse = state.selectedId === SAFEHOUSE || (state.selectedId === id && state.fromSafehouse);
   state.selectedId = id;
   const done = isDone(id);
   const category = CATEGORIES[m.category];
   card.style.setProperty('--color', category.color);
   render(card, html`
     <div class="card-top">
+      ${state.fromSafehouse && html`<button type="button" class="card-back" data-open="${SAFEHOUSE}" aria-label="Back to the safehouse">${svg('back', 20, 2.4)}</button>`}
       <span class="disc">${svg(category.icon, 18, 2.4)}</span>
       <span class="card-category">${category.label}</span>
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
     </div>
     <h2 class="card-title">${m.title}</h2>
+    ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
     <p class="card-when ${m.overdue && 'overdue'}">${whenWhere(m)}</p>
     <div class="card-facts">
       <div><span>Cost</span><strong>${m.cost || 'Unknown'}</strong></div>
       <div><span>Getting there</span><strong id="travel">${gettingThere(m)}</strong></div>
     </div>
     ${(m.place || m.tip) && html`<div class="card-info">
-      ${m.place && html`<p class="card-place">${m.place}</p>`}
+      ${m.place && m.place !== whereIs(m) && html`<p class="card-place">${m.place}</p>`}
       ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
     </div>`}
-    <button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
+    ${!m.upcoming && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
       ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
-    </button>`);
-  card.inert = false;
-  app.classList.add('card-open');
-  showRoute(m);
+    </button>`}`);
+  showCard();
 }
 
-function showRoute(m) {
-  const onMap = hasLocation(m) && !isDone(m.id);
-  map?.select(onMap ? m : null, card.offsetHeight + TAB_BAR_AND_GAP);
+function showCard() {
+  card.inert = false;
+  app.classList.add('card-open');
+  showRoute();
+}
+
+// The missions that need no trip, at home.
+function openSafehouse() {
+  if (!homeSpot()) { closeCard(); return; }
+  state.selectedId = SAFEHOUSE;
+  state.fromSafehouse = false;
+  renderSafehouse();
+  showCard();
+}
+
+function renderSafehouse() {
+  const missions = inSafehouse(state.missions);
+  const left = countLeft(missions);
+  const { color, icon: house, label } = CATEGORIES.home;
+  const scrolled = card.querySelector('.card-list')?.scrollTop || 0;
+  card.style.setProperty('--color', color);
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg(house, 18, 2.4)}</span>
+      <span class="card-category">${label}</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    <h2 class="card-title">${left ? `${left} ${left === 1 ? 'mission' : 'missions'} at home` : 'All quiet at home'}</h2>
+    ${missions.length > 0 && html`<ul class="card-list">${missions.map(row)}</ul>`}`);
+  const list = card.querySelector('.card-list');
+  if (list) list.scrollTop = scrolled;
+}
+
+// The blip a mission belongs to: its own, or the safehouse.
+function blipOf(m) {
+  if (hasLocation(m)) return m;
+  const home = m.atHome && homeSpot();
+  return home ? { ...home, id: SAFEHOUSE } : null;
+}
+
+function showRoute() {
+  const m = find(state.selectedId);
+  const blip = state.selectedId === SAFEHOUSE ? blipOf({ atHome: true }) : m && !isDone(m.id) ? blipOf(m) : null;
+  map?.select(blip, card.offsetHeight + TAB_BAR_AND_GAP);
 }
 
 function closeCard() {
   if (state.selectedId === null) return;
   state.selectedId = null;
+  state.fromSafehouse = false;
   card.inert = true;
   app.classList.remove('card-open');
   map?.select(null);
@@ -201,8 +252,9 @@ function closeCard() {
 
 function toggle(id) {
   const m = find(id);
-  if (!m) return;
+  if (!m || m.upcoming) return;
   const wasDone = isDone(id);
+  const inList = state.selectedId === SAFEHOUSE || state.fromSafehouse;
   // Two browsers can have finished it under different ids, so undo all of them.
   const changed = wasDone ? m.ids.filter(isDone) : [id];
   if (wasDone) changed.forEach(undo); else complete(m);
@@ -210,14 +262,24 @@ function toggle(id) {
     changed.forEach(noteChange);
     syncNow(); // a sync that is already running takes it along
   }
-  closeCard();
+  // Stay in the safehouse while there is more to do.
+  if (inList && countLeft(inSafehouse(state.missions))) openSafehouse(); else closeCard();
   renderHud();
   renderStory();
   syncBlips();
   if (wasDone) hideBanner(); else showBanner(m);
 }
 
-const syncBlips = () => map?.setMissions(state.missions.filter((m) => hasLocation(m) && !isDone(m.id)));
+function syncBlips() {
+  const blips = state.missions.filter((m) => hasLocation(m) && !isDone(m.id))
+    .map((m) => (m.upcoming ? { ...m, dayLabel: dayLabel(m) } : m));
+  const home = blipOf({ atHome: true });
+  if (home) {
+    const left = inSafehouse(state.missions);
+    blips.push({ ...home, category: 'home', title: `${countLeft(left)} at home`, overdue: left.some((m) => m.overdue) });
+  }
+  map?.setMissions(blips);
+}
 
 let bannerTimer = 0;
 function showBanner(m) {
@@ -239,9 +301,12 @@ function hideBanner() {
 /* ---------- Syncing ---------- */
 
 function showMissions() {
+  const today = new Date().toDateString();
   state.missions = loadMissions();
-  state.day = new Date().toDateString();
-  if (state.selectedId !== null && !find(state.selectedId)) closeCard();
+  if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
+  state.day = today;
+  if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();
+  else if (state.selectedId !== null && !find(state.selectedId)) closeCard();
   renderHud();
   renderStory();
   syncBlips();
@@ -250,7 +315,7 @@ function showMissions() {
 
 // Adds blips as the answers come in, about one a second.
 function findPlaces() {
-  const addresses = () => state.missions.filter((m) => m.address && !isDone(m.id)).map((m) => m.address);
+  const addresses = () => [homeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address)].filter(Boolean);
   const isOnMap = (m) => Boolean(m) && hasLocation(m);
   lookUpMissing(addresses, (address) => {
     const before = isOnMap(find(state.selectedId));
@@ -284,6 +349,7 @@ async function changeSettings() {
   state.syncProblem = null;
   openCurrentGame();
   showMissions();
+  syncNow(); // sends a new home address
 }
 
 // The app can stay open for days on a phone. Sync every time I come back to it, because I
@@ -347,8 +413,7 @@ async function start() {
   }
   syncBlips();
   if (state.me) map.setMe(state.me);
-  const selected = find(state.selectedId);
-  if (selected) showRoute(selected);
+  if (state.selectedId !== null) showRoute();
 }
 
 start();

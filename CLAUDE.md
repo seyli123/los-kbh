@@ -15,6 +15,7 @@ fake cash; overdue chores raise a wanted level.
 | 1. App with sample data, on GitHub Pages | Done |
 | 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done. On the owner's iPhone the app connects, and the test haircut gets a blip |
 | 3. iOS Shortcut guide and 8:00 notification guide, and the game saved in the script | Built. **The owner has to test it on the iPhone** |
+| Extra: the safehouse, and upcoming plans greyed out | Built, the owner has to test it |
 | 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -70,6 +71,13 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   Safari and the home screen app show the same one, and the script can count what is left.
   `doGet` and `doPost` both return `left`, `stars` and `text`.
 
+## What came after phase 3
+
+- **Safehouse:** one house blip at the owner's home, with a list card of the missions without a
+  location. It pulses when one of them is overdue.
+- **Upcoming:** plans and appointments of the next 7 days, as small grey blips with a day label
+  and in their own chapter at the end.
+
 ## Decisions
 
 Where these differ from the original brief, these win.
@@ -101,6 +109,26 @@ Where these differ from the original brief, these win.
   missions, so real life starts at $0 and the demo's cash isn't lost.
 - **Finished missions** stay crossed out for the rest of the day, then disappear.
 - **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
+
+### Safehouse and upcoming
+
+- **The home address** is only in `localStorage` (`missions.home.v1`) and in Script Properties
+  (`HOME`). It travels with the normal GET (`&home=`), like the finished missions. Never log
+  it. Use made-up addresses like "Eksempelvej 1" in tests and examples.
+- **The last change of the home address wins,** in every browser. `unsent` marks a change the
+  script hasn't confirmed yet.
+- **The floor and door are removed** before an address is looked up (`tidyAddress`).
+- **In the safehouse** (`atHome`): no address and no coordinates. A mission with an address that
+  nobody can find isn't at home, so it only shows in the list, as before.
+- **"At home" is the place** when there is none. Plans say "No place yet" instead, because
+  "Dinner with Robin, at home" sounds like the owner is cooking.
+- **Without a home address** there is no safehouse blip, and the list works the same.
+- **`upcoming` is its own list** in the answer, so it can't be counted by accident. The app
+  decides by the date when one becomes a normal mission, so that also works offline.
+- **Work events aren't upcoming** (`NOT_UPCOMING`): a week of meetings would fill the map.
+  Reminders aren't either, because the owner asked for plans and appointments.
+- **The day label** is the weekday, or the date when it's 7 days away and the weekday would be
+  the same as today's.
 
 ### Addresses
 
@@ -164,6 +192,7 @@ emails that need the owner to do something count. `README.md` has a table of the
   | --- | --- |
   | Bill, debt, subscription, failed payment | 3 days before the date (`SHOW_DAYS_BEFORE`) |
   | Parcel | As soon as it's ready, until the last pickup day |
+  | Plan or appointment | On the day, and greyed out 7 days before (`UPCOMING_DAYS`) |
   | Everything else with a date | On the day |
   | From an email, without a date | Right away, gone after 7 days. Debts stay |
   | iPhone reminder without a date | Right away, and it stays |
@@ -219,10 +248,12 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 - Paste the newest `Code.gs` and redeploy as a new version.
 - Report what `explainEmails` gets wrong. The report of 12 December 2026 led to the rules for
   quoted emails, holidays and sender names.
-- Make the three shortcuts. None of this could be tried on an iPhone here, so ask about:
-  the names in the guide, whether the lists arrive as text, and whether the 8:00 shortcut
-  can read reminders and the calendar while the phone is locked. If it can't, `SETUP.md`
-  has a fallback with a GET.
+- Fill in the home address, and check the safehouse and the grey blips on the map.
+- Make the three shortcuts. `Missions Sync` has to send 8 days of calendar events, not only
+  today's, or calendar appointments don't show up as upcoming. None of this could be tried
+  on an iPhone here, so ask about: the names in the guide, whether the lists arrive as text,
+  and whether the 8:00 shortcut can read reminders and the calendar while the phone is
+  locked. If it can't, `SETUP.md` has a fallback with a GET.
 - Decide about the AI classifier, after about a week.
 
 **Phase 4, polish:** smoother animations, and a better look for what already works simply:

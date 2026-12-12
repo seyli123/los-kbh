@@ -56,7 +56,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat` |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
-| `place` | string or null | Name and/or address |
+| `place` | string or null | Name and/or address. Without one, and without `address`, the app puts the mission in the safehouse |
 | `address` | string or null | Optional. What the app looks up for the map, e.g. `Jægersborggade 20, 2200 København N` |
 | `lat`, `lng` | number or null | Optional. The Apps Script leaves them out, and the app finds them from `address`. Without either, the mission has no blip |
 | `cost` | string or null | `"≈ 350 kr"`, `"Already paid"`, `"Free"` |
@@ -83,6 +83,9 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | A friend about meeting up | Julefrokost with Alex | On the day |
 | Anything else that asks for an answer in its subject | The subject | On the deadline |
 
+Plans and appointments, also from the calendar but not the ones for work, show greyed out in
+the 7 days before. They can't be finished yet and aren't counted.
+
 A conversation has one mission at a time, and later emails update it. A receipt, pickup or
 cancellation closes it, also from another conversation with the same sender. Without a date,
 a mission disappears 7 days after the last email about it, except a debt.
@@ -93,8 +96,11 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, missions, done, cash, left, stars, text }`. Add
-  `&callback=name` for JSONP.
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, done, cash, home, left, stars,
+  text }`. Add `&callback=name` for JSONP.
+  - `upcoming` has the plans and appointments of the next 7 days, with the same fields as
+    `missions`. The app treats them as normal missions once their date is today.
+  - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
     time in seconds. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
     in between. Sending them twice is fine.

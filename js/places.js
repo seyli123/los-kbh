@@ -133,6 +133,17 @@ export function partsOf(address) {
   return { name: address.split(',')[0], postcode: address.match(/(?<!\d)\d{4}(?= \p{Lu})/u)?.[0] };
 }
 
+// A typed address, like "jægersborggade 20a, 3. tv, 2200 København N", to the form above.
+// The services don't need to know the floor and the door.
+export function tidyAddress(text) {
+  const address = text.trim().replace(/\s+/g, ' ').replace(/,? (danmark|denmark)$/i, '');
+  const m = address.match(/^(\D+?),? (\d{1,3}) ?(\p{L}?)(?![\p{L}\d])(.*)$/u);
+  if (!m) return address;
+  const [, street, number, letter, rest] = m;
+  const city = rest.match(/(?<!\d)(?:DK-?)?(\d{4}) (\p{L}[^,]*)$/iu);
+  return `${street} ${number}${letter.toUpperCase()}${city ? `, ${city[1]} ${city[2]}` : ''}`;
+}
+
 // The services answer with something else when they don't know an address. No blip is
 // better than a wrong one, so it has to be the right street or place, in Denmark.
 export function bestHit(hits, wanted) {

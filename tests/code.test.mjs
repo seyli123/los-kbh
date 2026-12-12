@@ -566,7 +566,7 @@ test('dates in quoted emails do not move the plan', () => {
     assert.equal(notes[3].skipped, undefined, 'the plans rule takes the last reply too');
     s.context.explainEmails();
     const log = s.log.console.flat().join('\n');
-    assert.match(log, /UPDATES the mission: Julefrokost with Alex \(plans, 2026-12-25\)\n    => in the app from 2026-12-25/, header);
+    assert.match(log, /UPDATES the mission: Julefrokost with Alex \(plans, 2026-12-25\)\n    => greyed out in the app from 2026-12-18, a mission on 2026-12-25/, header);
     assert.doesNotMatch(log, /=> over/);
   }
 });
@@ -780,6 +780,53 @@ test('missions appear on their day, deadlines 3 days before, and undated ones fa
   assert.deepEqual(on({ kind: 'debt' }, '2026-12-08', '2027-03-01'), ['shown', 'shown'], 'a debt does not');
 });
 
+test('plans and appointments of the next 7 days come along as upcoming', () => {
+  const at = (day) => server({ now: Date.parse(`${day}T08:00:00Z`), mails: [
+    { id: 'a', day: '2026-12-10', from: 'Alex <alex@example.com>', subject: 'Julefrokost 1. juledag', body: 'Kommer du?' },
+    { id: 'b', day: '2026-12-10', from: 'Byens Strøm <faktura@stroem.example>', subject: 'Regning', body: 'At betale: 642 kr. Forfaldsdato: 25. december 2026' },
+  ] });
+  const titles = (day) => {
+    const s = at(day);
+    s.context.refresh();
+    s.post({
+      reminders: [{ title: 'Buy milk', due: '2026-12-25' }],
+      events: [
+        { title: 'Haircut', start: '2026-12-25T13:30', location: 'Jægersborggade 20, 2200 København N' },
+        { title: 'Team sync', start: '2026-12-25T09:00' },
+      ],
+    });
+    const { missions, upcoming, left } = s.get();
+    assert.equal(left, missions.length, 'upcoming ones are not counted');
+    return [missions, upcoming].map((list) => list.map((m) => m.title).sort().join());
+  };
+  assert.deepEqual(titles('2026-12-17'), ['', '']);
+  assert.deepEqual(titles('2026-12-18'), ['', 'Haircut,Julefrokost with Alex']);
+  assert.deepEqual(titles('2026-12-22'), ['Pay Byens Strøm', 'Haircut,Julefrokost with Alex'], 'a bill keeps its 3 days');
+  assert.deepEqual(titles('2026-12-24'), ['Pay Byens Strøm', 'Haircut,Julefrokost with Alex']);
+  assert.deepEqual(titles('2026-12-25'), ['Buy milk,Haircut,Julefrokost with Alex,Pay Byens Strøm,Team sync', '']);
+  const s = at('2026-12-21');
+  s.post({ events: [{ title: 'Haircut', start: '2026-12-25T13:30', location: 'Jægersborggade 20, 2200 København N' }] });
+  has(s.get().upcoming[0], { chapter: 'afternoon', time: '13:30', dueDate: '2026-12-25', overdue: false, address: 'Jægersborggade 20, 2200 København N' });
+});
+
+test('keeps the home address behind the key, and out of the logs', () => {
+  const home = 'Eksempelvej 1, 3. tv, 1000 København K';
+  const s = server();
+  has(s.get(), { home: '' });
+  assert.deepEqual(s.get({ key: 'nope', home }), { ok: false, error: 'unauthorized' });
+  assert.ok(!s.props.has('HOME'));
+  has(s.get({ key: KEY, home: ` ${home}\n` }), { home });
+  has(s.get(), { home }); // not mentioned, so kept
+  assert.ok(!('home' in s.post({ reminders: [] })), 'the Shortcut does not need it');
+  assert.ok(!JSON.stringify(s.get({})).includes('Eksempelvej'));
+  s.context.setup();
+  s.context.checkSetup();
+  s.context.explainEmails();
+  assert.ok(!JSON.stringify(s.log.console).includes('Eksempelvej'));
+  has(s.get({ key: KEY, home: '' }), { home: '' });
+  assert.ok(!s.props.has('HOME'));
+});
+
 test('scans 14 days first, and only new mail after that', () => {
   const s = server();
   s.context.refresh();
@@ -814,7 +861,7 @@ test('explainEmails and checkSetup agree, and only count what is left', () => {
     { id: 'n', day: '2026-12-11', from: 'Robin <robin@example.com>', subject: 'Photos', body: 'Hi' }]);
   assert.match(some, /2026-12-10 {2}"Bekræftelse: frisør"\n {4}from Salon Saks <hej@saks\.example>\n {4}NEW MISSION: Haircut at Salon Saks \(barber, 2026-12-14, 13:30/);
   assert.match(some, /in the app now/);
-  assert.match(some, /in the app from 2026-12-18/);
+  assert.match(some, /greyed out in the app now, a mission on 2026-12-18/);
   assert.match(some, /"Photos"[^"]+SKIPPED: nothing asks/);
   assert.match(some, /%s missions left[^\n]+ 2 /);
   assert.match(check1, /Email errands found 2/);

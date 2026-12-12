@@ -107,8 +107,9 @@ ul { list-style: none; padding: 0; }
   pointer-events: none;
 }
 
-.blip { width: 44px; height: 44px; display: grid; place-items: center; }
-.blip.selected { z-index: 2; }
+.blip { z-index: 1; width: 44px; height: 44px; display: grid; place-items: center; }
+.blip.upcoming { z-index: 0; }
+.blip.selected { z-index: 3; }
 .blip-dot {
   position: relative;
   width: 32px;
@@ -132,13 +133,30 @@ ul { list-style: none; padding: 0; }
   animation: pulse 1.6s ease-out infinite;
 }
 .blip.overdue:not(.selected) .blip-dot { box-shadow: 0 0 0 2.5px #ff3b4e, 0 4px 12px rgb(0 0 0 / .5); }
-.card-open .blip:not(.selected) .blip-dot { opacity: .4; }
+/* Still to come: small, grey and see-through, with the day below it */
+.blip.upcoming .blip-dot { width: 24px; height: 24px; filter: saturate(.2); opacity: .75; }
+.blip.upcoming.selected .blip-dot { opacity: 1; }
+.blip-day {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  translate: -50%;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
+  transition: opacity .3s;
+}
+.blip.upcoming.selected .blip-day { top: 42px; color: var(--text); }
+.card-open .blip:not(.selected) :is(.blip-dot, .blip-day) { opacity: .4; }
 @keyframes pulse {
   from { transform: scale(1); opacity: .75; }
   to { transform: scale(2.1); opacity: 0; }
 }
 
-.me { z-index: 1; width: 30px; height: 30px; pointer-events: none; }
+.me { z-index: 2; width: 30px; height: 30px; pointer-events: none; }
 .me svg { display: block; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .7)); }
 
 /* The map credit OpenStreetMap asks for, kept quiet */
@@ -178,6 +196,11 @@ ul { list-style: none; padding: 0; }
   letter-spacing: .05em;
   text-transform: uppercase;
 }
+.row.upcoming .disc { filter: saturate(.2); opacity: .7; }
+.row.upcoming .row-title { color: var(--muted); }
+.row.upcoming .row-main { padding-right: 14px; }
+.row-when:empty { display: none; }
+.row-day { font-weight: 600; }
 .chapter.heat h2 { color: var(--red); }
 .chapter ul { display: grid; gap: 8px; }
 
@@ -271,6 +294,12 @@ ul { list-style: none; padding: 0; }
 .card-title { margin-top: 10px; font: 400 26px/1.2 var(--display); letter-spacing: .01em; overflow-wrap: anywhere; }
 .card-when { margin-top: 4px; color: var(--muted); font-size: 14px; }
 .card-when.overdue { color: var(--red); }
+.card-countdown { margin-top: 6px; color: var(--color); font: 400 19px/1.3 var(--display); letter-spacing: .02em; }
+.card-when:empty { display: none; }
+.card-back { width: 44px; height: 44px; margin: -6px -8px -6px -12px; display: grid; place-items: center; color: var(--muted); }
+/* About three missions, and half of the next to show that there is more */
+.card-list { display: grid; gap: 8px; max-height: min(42dvh, 268px); margin-top: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.card-list .row { background: var(--bg); }
 .card-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .card-facts div { padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; }
 .card-facts span {
@@ -394,6 +423,7 @@ ul { list-style: none; padding: 0; }
   font: 500 16px/1.4 Inter, sans-serif; /* below 16px, iOS zooms in on the field */
 }
 .settings-in input::placeholder { color: var(--muted); opacity: .7; }
+.settings-hint { color: var(--muted); font-weight: 500; }
 .settings-problem { color: var(--red); font-size: 14px; }
 .settings-problem:empty { display: none; }
 .button {

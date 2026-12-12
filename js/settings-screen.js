@@ -1,7 +1,9 @@
 // The screen where I connect my Apps Script, or choose the demo.
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { SyncError, connect, forget, getSettings, isLive, parseConnection, useDemo } from './sync.js';
+import { homeLookup, homeSpot } from './missions.js';
+import { isLooking } from './places.js';
+import { SyncError, connect, forget, getHome, getSettings, isLive, parseConnection, setHome, useDemo } from './sync.js';
 
 export const PROBLEMS = {
   address: 'That isn’t an Apps Script address. It starts with https://script.google.com/ and ends with /exec.',
@@ -14,10 +16,18 @@ export const PROBLEMS = {
 
 const screen = document.querySelector('#settings');
 
+// Whether the safehouse is on the map, because without it I'd wonder where it went.
+function homeStatus() {
+  if (!homeLookup()) return 'Puts your safehouse on the map. Include the postcode.';
+  if (homeSpot()) return `On the map${homeSpot().area ? ` in ${homeSpot().area}` : ''}.`;
+  return isLooking(homeLookup()) ? 'Finding it on the map…' : 'Not on the map yet. Check the street, the number and the postcode.';
+}
+
 // Resolves when the screen closes: true if the choice or the connection changed.
 export function openSettings({ firstRun = false } = {}) {
   const saved = getSettings();
   const live = isLive();
+  const home = getHome();
   render(screen, html`
     <form class="settings-in" novalidate>
       <div class="settings-top">
@@ -32,11 +42,16 @@ export function openSettings({ firstRun = false } = {}) {
       <label>Secret key
         <input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${saved?.key || ''}">
       </label>
+      <label>Home address
+        <input name="home" type="text" autocomplete="street-address" autocapitalize="words" spellcheck="false" maxlength="150"
+               placeholder="Street 12, 2200 København N" value="${home}">
+        <span class="settings-hint">${homeStatus()}</span>
+      </label>
       <p class="settings-problem" role="alert"></p>
-      <button class="button primary">Connect</button>
+      <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
       ${saved?.url && html`<button type="button" class="button quiet" data-do="forget">Forget this connection</button>`}
-      <p class="settings-note">Both are saved in this browser only.</p>
+      <p class="settings-note">The address and the key are saved in this browser only. Your home address is also saved in your own script.</p>
     </form>`);
 
   const form = screen.querySelector('form');
@@ -68,15 +83,23 @@ export function openSettings({ firstRun = false } = {}) {
       problem.textContent = '';
       try {
         const connection = parseConnection(form.address.value, form.key.value);
+        const newHome = form.home.value.trim().replace(/\s+/g, ' ');
+        const changedHome = newHome === home ? undefined : newHome;
+        if (live && connection.url === saved.url && connection.key === saved.key) {
+          // Nothing to connect, so this also works offline.
+          if (changedHome !== undefined) setHome(changedHome);
+          close(true);
+          return;
+        }
         buttons.forEach((b) => { b.disabled = true; });
         submit.textContent = 'Connecting…';
-        await connect(connection);
+        await connect(connection, changedHome);
         close(true);
       } catch (error) {
         if (!(error instanceof SyncError)) console.error(error);
         problem.textContent = PROBLEMS[error.code] || PROBLEMS.server;
         buttons.forEach((b) => { b.disabled = false; });
-        submit.textContent = 'Connect';
+        submit.textContent = live ? 'Save' : 'Connect';
       }
     });
   });

@@ -7,6 +7,7 @@ import { liveDone, updateLiveGame } from './store.js';
 
 const SETTINGS_KEY = 'missions.settings.v1';
 const CACHE_KEY = 'missions.cache.v1';
+const HOME_KEY = 'missions.home.v1';
 const UNSENT_KEY = 'missions.unsent.v2';
 const SEND_AT_ONCE = 40; // ids, to keep the address short
 const FETCH_TIMEOUT = 30000; // a sleeping Apps Script can take a while to wake up
@@ -24,6 +25,7 @@ export function forget() {
   write(SETTINGS_KEY, { mode: 'demo' });
   remove(CACHE_KEY);
   remove(UNSENT_KEY);
+  remove(HOME_KEY);
   forgetPlaces();
 }
 
@@ -39,18 +41,25 @@ export function parseConnection(address, key) {
   return { url: base, key: finalKey };
 }
 
-// Saves the connection only if it works.
-export async function connect(connection) {
+// Saves the connection only if it works. Leave out the home address if I didn't change it.
+export async function connect(connection, home) {
   const result = await request(connection);
   write(SETTINGS_KEY, { mode: 'live', ...connection });
-  write(CACHE_KEY, { at: Date.now(), missions: result.missions });
+  keep(result);
   remove(UNSENT_KEY); // tell this script everything, see getUnsent
+  if (home !== undefined) setHome(home);
+  else if (getHome() && !result.home) setHome(getHome()); // a new script doesn't know it yet
   // Get the game right away. If that fails, the next sync does it.
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions } from the last sync, or null.
+// { at, missions, upcoming } from the last sync, or null.
 export const getCached = () => read(CACHE_KEY);
+const keep = ({ missions, upcoming }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [] });
+
+// My home address. Like the key, it's only in this browser and in my script.
+export const getHome = () => read(HOME_KEY)?.address || '';
+export const setHome = (address) => write(HOME_KEY, { address, unsent: true });
 
 // Sends what I finished, and gets the missions and the game: my cash, and what is finished
 // on today's list. Safari and the home screen app each have their own storage, so without
@@ -59,18 +68,24 @@ export async function sync() {
   const { url, key } = getSettings();
   let result;
   let left;
+  let homeWaits;
   do {
     const sending = Object.entries(getUnsent()).slice(0, SEND_AT_ONCE);
-    result = await request({ url, key }, sending);
+    const home = read(HOME_KEY);
+    result = await request({ url, key }, sending, home?.unsent ? home.address : undefined);
     const now = getSettings();
     if (now.url !== url || now.key !== key) return; // reconnected in the meantime
-    write(CACHE_KEY, { at: Date.now(), missions: result.missions });
+    keep(result);
+    // Another browser can have changed it. Not if I changed it here during this request.
+    const knowsHome = typeof result.home === 'string'; // an older script doesn't
+    if (knowsHome && JSON.stringify(read(HOME_KEY)) === JSON.stringify(home)) write(HOME_KEY, { address: result.home });
+    homeWaits = knowsHome && read(HOME_KEY)?.unsent;
     // An older version of the script has no game. Then the changes wait for the new one.
     if (!Number.isFinite(result.cash)) return;
     left = getUnsent();
     for (const [id, change] of sending) if (left[id] === change) delete left[id]; // not if I changed it meanwhile
     write(UNSENT_KEY, left);
-  } while (Object.keys(left).length);
+  } while (homeWaits || Object.keys(left).length);
   // Everything is sent, so the script's game is complete.
   updateLiveGame(result, result.missions.flatMap((m) => [m.id, ...(m.aliases || [])]));
 }
@@ -92,12 +107,13 @@ export class SyncError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-async function request({ url, key }, changes = []) {
+async function request({ url, key }, changes = [], home) {
   const params = new URLSearchParams({ key });
   const done = changes.filter(([, change]) => change).map(([id, change]) => `${id}.${change}`);
   const undone = changes.filter(([, change]) => !change).map(([id]) => id);
   if (done.length) params.set('done', done.join(','));
   if (undone.length) params.set('undone', undone.join(','));
+  if (home !== undefined) params.set('home', home);
   const address = `${url}?${params}`;
   let result;
   try {
