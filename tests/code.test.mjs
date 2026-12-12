@@ -11,9 +11,9 @@ const KEY = 'test-key-0123456789abcdef';
 const TODAY = '2026-12-14';
 const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
-function server({ mails = [], geocode = () => [], now = NOW } = {}) {
+function server({ mails = [], geocode = () => [], google = () => [], now = NOW } = {}) {
   const props = new Map([['KEY', KEY]]);
-  const log = { fetched: [], slept: 0, searches: [], triggers: [], console: [] };
+  const log = { fetched: [], google: [], slept: 0, searches: [], triggers: [], console: [] };
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
@@ -59,8 +59,24 @@ function server({ mails = [], geocode = () => [], now = NOW } = {}) {
         const result = geocode(new URL(url).searchParams.get('q'));
         return {
           getResponseCode: () => (typeof result === 'number' ? result : 200),
-          getContentText: () => JSON.stringify(result),
+          getContentText: () => JSON.stringify({ features: result }),
         };
+      },
+    },
+    Maps: {
+      newGeocoder: () => {
+        const geocoder = {
+          setRegion: (region) => { assert.equal(region, 'dk'); return geocoder; },
+          setLanguage: () => geocoder,
+          setBounds: (south, west, north, east) => { assert.ok(south < north && north > 50 && west < east && east < 20); return geocoder; },
+          geocode: (q) => {
+            log.google.push(q);
+            const results = google(q);
+            if (results instanceof Error) throw results;
+            return { status: results.length ? 'OK' : 'ZERO_RESULTS', results };
+          },
+        };
+        return geocoder;
       },
     },
     ScriptApp: {
@@ -77,8 +93,9 @@ function server({ mails = [], geocode = () => [], now = NOW } = {}) {
     post: (body, parameter = { key: KEY }) => call('doPost', { parameter, postData: { contents: JSON.stringify(body) } }),
     read: (mail) => {
       const found = context.itemFromEmail_({ id: 'x1', from: 'Salon Saks <hej@saks.example>', subject: '', body: '', day: TODAY, ...mail });
-      return found && JSON.parse(JSON.stringify(found)); // plain objects, so deepEqual works
+      return found.skipped ? null : JSON.parse(JSON.stringify(found)); // plain objects, so deepEqual works
     },
+    why: (mail) => context.itemFromEmail_({ id: 'x1', from: 'Robin <robin@example.com>', subject: '', body: '', day: TODAY, ...mail }).skipped,
   };
 }
 
@@ -86,6 +103,19 @@ const has = (actual, expected) => {
   assert.ok(actual, 'nothing was found');
   for (const [k, v] of Object.entries(expected)) assert.deepEqual(actual[k], v, `${k}: ${JSON.stringify(actual[k])}`);
 };
+
+// Answers in the shape of Photon and of Google's geocoder
+const photon = (street, housenumber, postcode, more = {}) => ({
+  geometry: { coordinates: [12.544427, 55.692507] },
+  properties: { countrycode: 'DK', street, housenumber, postcode, ...more },
+});
+const google = (route, number, postcode, more = {}) => ({
+  types: ['street_address'],
+  geometry: { location: { lat: 55.7, lng: 12.6 } },
+  address_components: [['route', route], ['street_number', number], ['postal_code', postcode], ['country', 'Danmark', 'DK']]
+    .filter(([, name]) => name).map(([type, long_name, short_name = long_name]) => ({ types: [type, 'political'], long_name, short_name })),
+  ...more,
+});
 
 /* ---------- The key ---------- */
 
@@ -126,7 +156,7 @@ test('setup makes a key and exactly one trigger, and keeps an existing key', () 
 /* ---------- Reminders and events ---------- */
 
 test('turns reminders and events into missions', () => {
-  const s = server({ geocode: (q) => (q.startsWith('Jægersborggade') ? [{ lat: '55.692512', lon: '12.544431', address: { postcode: '2200' } }] : []) });
+  const s = server({ geocode: (q) => (q.startsWith('Jægersborggade') ? [photon('Jægersborggade', '20', '2200')] : []) });
   s.post({
     reminders: [
       { title: 'Clean the kitchen', due: '2026-12-12' },
@@ -288,6 +318,21 @@ test('keeps no links or control characters, and cuts long text', () => {
   assert.equal(m.tip, 'Real note');
 });
 
+test('says why an email is skipped', () => {
+  const s = server();
+  const why = (subject, body = '') => s.why({ subject, body });
+  assert.match(why('Hi there', 'How are you?'), /^no words for/);
+  assert.match(why('Din pakke er på vej', 'Vi skriver, når din pakke er klar til afhentning.'), /ready later/);
+  assert.match(why('Your order', 'Thanks for your order.'), /not say it is ready/);
+  assert.match(why('Faktura', 'Beløb: 100 kr.'), /still has to be paid/);
+  assert.match(why('Faktura', 'Forfald 20. december. At betale: 100 EUR'), /no amount in kr/);
+  assert.match(why('Faktura', 'Beløb 100 kr. Beløbet trækkes automatisk.'), /paid automatically/);
+  assert.match(why('Din tid hos frisøren', 'Vi ses 18. december.'), /barber\): found 2026-12-18, but no coming date with a time/);
+  assert.match(why('Din tid hos frisøren', 'Vi ses.'), /no date found/);
+  assert.match(why('Hello', 'Please confirm your email address.'), /booking word/);
+  assert.match(why('Invitation: Haircut @ Thu', ''), /calendar invitation/);
+});
+
 /* ---------- From inbox to mission list ---------- */
 
 const booking = (id, day, extra = {}) => ({
@@ -342,6 +387,33 @@ test('scans 14 days first, and only new mail after that', () => {
   assert.match(s.log.searches[0], /-category:promotions -category:social/);
 });
 
+test('explainEmails logs every email and changes nothing', () => {
+  const s = server({ mails: [
+    booking('a', '2026-12-10'),
+    { id: 'o', day: '2026-12-09', from: 'Salon Saks <hej@saks.example>', subject: 'Frisør 100% klar', body: '11. december kl. 12' },
+    { id: 'n', day: '2026-12-11', from: 'Robin <robin@example.com>', subject: 'Weekend?', body: 'Hi' },
+    { ...booking('x', '2026-12-12'), from: 'Salon Saks <hej@saks.example>', subject: 'Din tid er aflyst' },
+  ] });
+  const before = JSON.stringify([...s.props]);
+  s.context.explainEmails();
+  assert.equal(JSON.stringify([...s.props]), before);
+  assert.equal(s.log.fetched.length, 0);
+  const log = s.log.console.map(([, ...args]) => args.join(' ')).join('\n');
+  assert.match(log, /2026-12-10 {2}"Bekræftelse: frisør"\n {4}from Salon Saks <hej@saks\.example>\n {4}TAKEN: Haircut at Salon Saks \(barber, 2026-12-14, 13:30/);
+  assert.match(log, /"Frisør 100% klar"[^"]+TAKEN[^"]+It is over/);
+  assert.match(log, /"Weekend\?"[^"]+SKIPPED: no words/);
+  assert.match(log, /"Din tid er aflyst"[^"]+TAKEN as a cancelled/);
+  assert.match(log, /4 3 1/);
+});
+
+test('checkSetup reports both lookup services', () => {
+  const s = server({ geocode: () => 403, google: () => [google('Rådhuspladsen', '1', '1550')] });
+  s.context.checkSetup();
+  const log = s.log.console.map((line) => line.join(' ')).join('\n');
+  assert.match(log, /error .*Photon Photon answered 403/);
+  assert.match(log, /Google OK \(55\.7, 12\.6, Vesterbro\)/);
+});
+
 test('one broken email does not stop the rest', () => {
   const s = server({ mails: [{ ...booking('x', '2026-12-10'), from: null, subject: null, body: null }, booking('a', '2026-12-10')] });
   s.context.refresh();
@@ -350,28 +422,62 @@ test('one broken email does not stop the rest', () => {
 
 /* ---------- Addresses ---------- */
 
-test('looks addresses up once, slowly, and says who is asking', () => {
-  const s = server({ geocode: (q) => (q.includes('Jægers') ? [{ lat: '55.7', lon: '12.5', address: {} }] : []) });
-  const events = ['Jægersborggade 20, 2200 København N', 'Nowhere 1, 2200 København N', 'Vesterbrogade 100', 'Købmagergade 30, 1150 København K']
-    .map((location, i) => ({ title: `E${i}`, start: TODAY, location }));
-  s.post({ events });
+const day = (location, i) => ({ title: `E${i}`, start: TODAY, location });
+
+test('looks addresses up once, slowly, and never sends the errand', () => {
+  const s = server({ geocode: (q) => (q.includes('Jægers') ? [photon('Jægersborggade', '20', '2200')] : []) });
+  s.post({ events: ['Jægersborggade 20, 2200 København N', 'Nowhere 1, 2200 København N', 'Vesterbrogade 100', 'Købmagergade 30, 1150 København K'].map(day) });
   assert.equal(s.log.fetched.length, 3, 'a sync looks up 3 at most');
   assert.ok(s.log.slept >= 2 * 1000);
   s.context.refresh();
   s.context.refresh();
   assert.equal(s.log.fetched.length, 4, 'hits and misses are both cached');
-  assert.match(s.log.fetched[0].options.headers['User-Agent'], /^MissionsErrandsApp/);
-  assert.match(s.log.fetched[2].url, /bounded=1/);
+  assert.equal(s.log.google.length, 3, 'Google is only asked what Photon does not know');
+  assert.doesNotMatch(s.log.fetched[0].url, /bbox/);
+  assert.match(s.log.fetched[2].url, /bbox=12.2%2C55.5%2C12.75%2C55.85/);
   assert.ok(s.log.fetched.every(({ url }) => !/E\d/.test(new URL(url).searchParams.get('q'))), 'titles are not sent');
 });
 
-test('stops when Nominatim refuses, and tries again later', () => {
-  const s = server({ geocode: () => 429 });
-  s.post({ events: [{ title: 'A', start: TODAY, location: 'Jægersborggade 20' }, { title: 'B', start: TODAY, location: 'Vesterbrogade 100' }] });
-  assert.equal(s.log.fetched.length, 1);
+test('only accepts the street it asked for', () => {
+  const find = (query, photonHits, googleHits = []) => {
+    const hit = server({ geocode: () => photonHits, google: () => googleHits }).context.lookUp_(query, TODAY);
+    return hit.lat ? `${hit.lat} ${hit.area}` : 'missed';
+  };
+  const address = 'Jægersborggade 20, 2200 København N';
+  assert.equal(find(address, [photon('Nørrebrogade', '20', '2200'), photon('Jægersborggade', '20', '2200')]), '55.69251 Nørrebro');
+  assert.equal(find(address, [photon('Tagensvej', '18', '2200', { name: 'A college' })]), 'missed');
+  assert.equal(find(address, [photon('Jægersborggade', '20', '8000')]), 'missed', 'another city');
+  assert.equal(find(address, [photon('Jægersborggade', '20', '2200', { countrycode: 'SE' })]), 'missed');
+  assert.equal(find('Gl. Kongevej 100 B, 1850 Frederiksberg C', [photon('Gammel Kongevej', '100', '1850')]), '55.69251 Frederiksberg');
+  // The house is missing: Google first, then the street itself
+  assert.equal(find(address, [photon('Jægersborggade', undefined, '2200')], [google('Jægersborggade', '20', '2200')]), '55.7 Nørrebro');
+  assert.equal(find(address, [photon('Jægersborggade', undefined, '2200')]), '55.69251 Nørrebro');
+  assert.equal(find(address, [], [google('Andengade', '20', '2200', { partial_match: true })]), 'missed');
+  // Places by name
+  assert.equal(find('Rigshospitalet', [photon('Blegdamsvej', undefined, '2100', { name: 'Rigshospitalet' })]), '55.69251 Østerbro');
+  assert.equal(find('Salon Saks', [photon('Andengade', undefined, '2100', { name: 'Salon Andet' })], [google(null, null, null, { types: ['locality'] })]), 'missed');
+  assert.equal(find('Salon Saks', [], [google('Andengade', '1', '2100', { types: ['establishment'] })]), '55.7 Østerbro');
+});
+
+test('falls back to Google when Photon fails, and asks Google again after 30 days', () => {
+  const answers = { geocode: () => 403, google: (q) => (q.includes('Vester') ? [google('Vesterbrogade', '100', '1620')] : []) };
+  const s = server(answers);
+  s.post({ events: ['Vesterbrogade 100', 'Nowhere 1, 2200 København N'].map(day) });
+  assert.equal(s.log.fetched.length, 1, 'Photon is left alone after one failure');
+  assert.deepEqual(s.log.google, ['Vesterbrogade 100', 'Nowhere 1, 2200 København N']);
+  has(s.get().missions[0], { lat: 55.7, lng: 12.6, area: 'Vesterbro' });
+  const places = JSON.parse(s.props.get('places.0'));
+  assert.equal(places['vesterbrogade 100'].until, '2027-01-13');
+  assert.equal(places['nowhere 1, 2200 københavn n'].missed, '2026-12-01', 'tried again tomorrow');
+});
+
+test('missions still work when both services refuse', () => {
+  const s = server({ geocode: () => 629, google: () => new Error('Service invoked too many times for one day') });
+  s.post({ events: ['Jægersborggade 20', 'Vesterbrogade 100'].map(day) });
+  assert.equal(s.log.google.length, 1, 'it stops at the first failure');
   assert.equal(s.get().missions.length, 2);
   s.context.refresh();
-  assert.equal(s.log.fetched.length, 2);
+  assert.equal(s.log.google.length, 2, 'and tries again later');
 });
 
 test('finds Danish addresses in running text', () => {

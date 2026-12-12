@@ -46,8 +46,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 ## What phase 2 built
 
 - **`apps-script/Code.gs`:** `doGet`, `doPost`, the 30-minute Gmail scan, keyword rules,
-  address lookup, and `setup`, `checkSetup`, `addTestMissions` and `removeTestMissions` to
-  run by hand. The AI hook is `BRAIN`.
+  address lookup, and `setup`, `checkSetup`, `explainEmails`, `addTestMissions` and
+  `removeTestMissions` to run by hand. The AI hook is `BRAIN`.
 - **App:** first-run settings screen (reopened from the end of the Missions list), the
   last sync shown first, `fetch` with JSONP as the fallback, and a new sync when the app
   comes back after 5 minutes. `loadMissions()` in `js/missions.js` is still the only place
@@ -85,9 +85,12 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
   hash of title and date. Merged duplicates carry the other ids in `aliases`.
 - **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
-- **Nominatim** allows 1 request per second, but only 4 per minute for scripts on a
-  schedule. The trigger waits 15.5 seconds between lookups; a sync from the phone does at
-  most 3, about a second apart.
+- **Photon, then Google, not Nominatim.** Nominatim refuses Apps Script (it answered
+  629), and Google replaces the User-Agent we set. Photon needs no key; `Maps.newGeocoder()`
+  is the fallback (1,000 a day). At most 1 lookup a second, all cached. Google's results
+  are kept for 30 days, the longest it allows.
+- **Both geocoders answer with something else** when they don't know an address, so
+  `bestHit_` checks the street, postcode and country. Don't loosen that.
 - **`GmailApp`, not the Gmail API:** its permission covers more than reading, but it keeps
   setup to pasting one file. The script must never send, change or delete email.
 - **JSONP runs what the server returns**, so the app only accepts
@@ -97,10 +100,12 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## Next: phase 3
 
-First ask the owner what `checkSetup` logged. Not yet confirmed on Google's side:
+The owner's first `checkSetup` (12 December 2026): key and trigger OK, 0 email errands,
+Nominatim refused. `explainEmails` was added to find out what the email rules miss. Wait
+for that feedback before phase 3. Not yet confirmed:
 
 - whether plain `fetch` works from the live site, or JSONP takes over
-- whether Google sends our User-Agent unchanged, and Nominatim accepts it
+- whether Photon and Google's geocoder both answer Apps Script (`checkSetup` tests each)
 - how well the email rules fit the owner's real emails
 
 Then write `SETUP.md` section 3. `doPost` already accepts the odd lists Shortcuts makes

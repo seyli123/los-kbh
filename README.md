@@ -86,5 +86,5 @@ Apps Script URL or the secret key.
 ## Credits
 
 Map: [MapLibre GL JS](https://maplibre.org), [OpenFreeMap](https://openfreemap.org),
-© [OpenMapTiles](https://openmaptiles.org), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+© [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 Icons: [Lucide](https://lucide.dev) (ISC). Fonts: Anton and Inter (OFL).

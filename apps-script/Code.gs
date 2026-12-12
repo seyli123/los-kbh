@@ -5,6 +5,7 @@
  * Functions to run by hand, from the menu at the top of the editor:
  *   setup               Creates the secret key and the 30-minute trigger. Run this first.
  *   checkSetup          Tests every part and logs what works.
+ *   explainEmails       Logs every email of the last 14 days: taken or skipped, and why.
  *   addTestMissions     Adds made-up missions, as if the iOS Shortcut had sent them.
  *   removeTestMissions  Removes them again.
  *
@@ -26,15 +27,18 @@ const MAX_PLACES = 400;           // cached addresses
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 1;
 
-// Nominatim's rules: at most 1 request a second, and at most 4 a minute for
-// scripts that run on a schedule. Results are cached, so this is rarely reached.
-const NOMINATIM = {
-  url: 'https://nominatim.openstreetmap.org/search',
-  userAgent: 'MissionsErrandsApp/1.0 (personal errands map, Google Apps Script)',
-  viewbox: '12.20,55.85,12.75,55.50', // greater Copenhagen
-  scheduled: { gapMs: 15500, max: 8 },
-  onRequest: { gapMs: 1100, max: 3 },
+// Addresses are looked up with Photon (OpenStreetMap data), and with Google's own
+// geocoder when Photon fails or doesn't know the address. Neither needs a key.
+// Nominatim can't be used: it refuses requests from Apps Script.
+const LOOKUP = {
+  photon: 'https://photon.komoot.io/api/',
+  center: { lat: 55.68, lng: 12.57 },
+  box: { south: 55.50, west: 12.20, north: 55.85, east: 12.75 }, // greater Copenhagen
+  gapMs: 1100,          // at most 1 address a second
+  perRefresh: 20,       // new addresses per 30 minutes
+  perSync: 3,           // and per sync from the phone, so that stays quick
   retryMissAfterDays: 14,
+  keepGoogleDays: 30,   // Google doesn't allow keeping its results for longer
 };
 
 /* ========== Keyword rules ========== */
@@ -77,8 +81,8 @@ const FREE = ['home', 'work'];
  *
  *   category(text)  returns a category name, or "other"
  *   email(mail)     gets { id, from, subject, body, day: "YYYY-MM-DD" } and returns
- *                   an item (see itemFromEmail_), { cancels: true, ... }, or null
- *                   when the email isn't an errand
+ *                   an item (see itemFromEmail_), { cancels: true, ... }, or
+ *                   { skipped: "the reason" } when the email isn't an errand
  */
 const BRAIN = {
   category: (text) => categoryFromRules_(text),
@@ -108,7 +112,7 @@ function doPost(e) {
   return respond_(e, () => {
     const body = JSON.parse((e.postData && e.postData.contents) || '{}');
     saveShortcut_(body);
-    geocodeMissing_(NOMINATIM.onRequest);
+    geocodeMissing_(LOOKUP.perSync);
     return { missions: buildMissions_(loadAll_(), today_()).length };
   });
 }
@@ -162,7 +166,7 @@ function refresh() {
   if (!lock.tryLock(1000)) return; // the previous run is still busy
   try {
     scanMail_();
-    geocodeMissing_(NOMINATIM.scheduled);
+    geocodeMissing_(LOOKUP.perRefresh);
   } finally {
     lock.releaseLock();
   }
@@ -178,15 +182,41 @@ function checkSetup() {
     const items = load_('mail', { items: [] }).items;
     return `${items.length}${items.map((i) => `\n  - ${i.title} (${i.category}, ${i.date || 'no date'} ${i.time || ''})`).join('')}`;
   });
-  check('User-Agent we send', () => {
-    const sent = JSON.parse(UrlFetchApp.fetch('https://httpbin.org/user-agent', { headers: { 'User-Agent': NOMINATIM.userAgent } }).getContentText())['user-agent'];
-    return `${sent === NOMINATIM.userAgent ? 'OK' : 'CHANGED by Google'} (${sent})`;
-  });
-  check('Address lookup', () => {
-    const hit = lookUp_('Rådhuspladsen 1, 1550 København V');
-    return hit.lat ? `OK (${hit.lat}, ${hit.lng}, ${hit.area})` : 'No result for a known address';
-  });
+  const cityHall = 'Rådhuspladsen 1, 1550 København V';
+  const spot = (hit) => (hit.lat ? `OK (${hit.lat}, ${hit.lng}, ${hit.area})` : 'No result for a known address');
+  check('Address lookup, Photon', () => spot(askPhoton_(cityHall)));
+  check('Address lookup, Google', () => spot(askGoogle_(cityHall)));
   check('Missions today', () => buildMissions_(loadAll_(), today_()).length);
+}
+
+// Reads the last 14 days again and logs what happens to each email. Changes nothing.
+// The log is private: it shows your subjects and senders.
+function explainEmails() {
+  const today = today_();
+  const since = Date.now() - MAIL_DAYS * 86400000;
+  const { messages, isCut } = recentMail_(since);
+  let taken = 0;
+  const lines = messages.map((m) => {
+    let result;
+    try {
+      const found = BRAIN.email(mailFrom_(m)) || { skipped: 'not an errand' };
+      if (!found.skipped) taken++;
+      if (found.skipped) result = `SKIPPED: ${found.skipped}`;
+      else if (found.cancels) result = `TAKEN as a cancelled appointment or collected parcel (${found.date || 'no date'})`;
+      else {
+        result = `TAKEN: ${found.title} (${[found.category, found.date || 'no date', found.time, found.cost, found.place].filter(Boolean).join(', ')})`;
+        if (isExpired_(found, today)) result += '. It is over, so it is not a mission any more';
+      }
+    } catch (error) {
+      result = `FAILED: ${error.message}`;
+    }
+    return `${day_(m.getDate())}  "${clean_(m.getSubject(), 120)}"\n    from ${clean_(m.getFrom(), 100)}\n    ${result}`;
+  });
+  for (let i = 0; i < lines.length; i += 10) console.log('%s', lines.slice(i, i + 10).join('\n\n'));
+  const hidden = GmailApp.search(`after:${Math.floor(since / 1000)} {category:promotions category:social}`, 0, 500).length;
+  console.log('%s emails scanned: %s taken, %s skipped.%s', lines.length, taken, lines.length - taken,
+    isCut ? ` Only the newest ${MAIL_MAX_THREADS} conversations were read.` : '');
+  console.log('%s conversations under Promotions or Social were not scanned.', hidden);
 }
 
 function addTestMissions() {
@@ -201,7 +231,7 @@ function addTestMissions() {
       { title: 'Test: team sync', start: `${today}T11:00`, location: 'https://meet.example.com/test' },
     ],
   });
-  geocodeMissing_(NOMINATIM.onRequest);
+  geocodeMissing_(LOOKUP.perSync);
   console.log('Added. Open the app to see them. Run removeTestMissions when you are done.');
 }
 
@@ -436,28 +466,12 @@ function scanMail_() {
   // Overlap with the last scan by 6 hours. Reading an email twice changes nothing.
   const oldest = now - MAIL_DAYS * 86400000;
   const since = fresh ? oldest : Math.max(oldest, (saved.scannedAt || 0) - 6 * 3600000);
-  const query = `after:${Math.floor(since / 1000)} -category:promotions -category:social -in:chats -in:sent -in:drafts`;
-
-  const mails = [];
-  for (let start = 0; start < MAIL_MAX_THREADS; start += 50) {
-    const threads = GmailApp.search(query, start, 50);
-    GmailApp.getMessagesForThreads(threads).forEach((messages) => messages.forEach((m) => {
-      if (m.getDate().getTime() >= since) mails.push(m);
-    }));
-    if (threads.length < 50) break;
-  }
-  mails.sort((a, b) => a.getDate() - b.getDate()); // oldest first, so cancellations come last
+  const { messages } = recentMail_(since);
 
   let items = fresh ? [] : saved.items;
-  mails.forEach((m) => {
+  messages.forEach((m) => {
     try {
-      items = applyMail_(items, BRAIN.email({
-        id: m.getId(),
-        from: m.getFrom(),
-        subject: m.getSubject(),
-        body: m.getPlainBody(),
-        day: day_(m.getDate()),
-      }));
+      items = applyMail_(items, BRAIN.email(mailFrom_(m)));
     } catch (error) {
       console.warn('Skipped an email: %s', error.message);
     }
@@ -466,9 +480,33 @@ function scanMail_() {
   save_('mail', { rules: RULES_VERSION, scannedAt: now, items });
 }
 
+// Oldest first, so a cancellation comes after the booking it is about.
+function recentMail_(since) {
+  const query = `after:${Math.floor(since / 1000)} -category:promotions -category:social -in:chats -in:sent -in:drafts`;
+  const messages = [];
+  let isCut = true;
+  for (let start = 0; start < MAIL_MAX_THREADS; start += 50) {
+    const threads = GmailApp.search(query, start, 50);
+    GmailApp.getMessagesForThreads(threads).forEach((thread) => thread.forEach((m) => {
+      if (m.getDate().getTime() >= since) messages.push(m);
+    }));
+    if (threads.length < 50) { isCut = false; break; }
+  }
+  messages.sort((a, b) => a.getDate() - b.getDate());
+  return { messages, isCut };
+}
+
+const mailFrom_ = (m) => ({
+  id: m.getId(),
+  from: m.getFrom(),
+  subject: m.getSubject(),
+  body: m.getPlainBody(),
+  day: day_(m.getDate()),
+});
+
 // Adds an item, or removes the one that a cancellation is about.
 function applyMail_(items, found) {
-  if (!found) return items;
+  if (!found || found.skipped) return items;
   if (found.cancels) {
     const about = items.filter((i) => i.sender === found.sender && i.kind === found.kind
       && (!found.date || i.date === found.date) && i.received <= found.received);
@@ -509,6 +547,7 @@ function itemFromEmail_(mail) {
     received: mail.day,
   };
   const name = senderName_(mail.from, subject);
+  const why = []; // why this isn't an errand, for explainEmails
   const address = findAddress_(body);
   const where = address && {
     place: [name, address.text].filter(Boolean).join(', '),
@@ -532,12 +571,17 @@ function itemFromEmail_(mail) {
         code,
       });
     }
+    why.push(PARCEL_READY.test(body) ? 'parcel or order: only says it will be ready later' : 'parcel or order: does not say it is ready for pickup');
   }
 
   // Bills that still have to be paid
-  if (BILL_WORD.test(text) && BILL_PAY.test(text) && !says_(BILL_PAID, text) && !/kvittering|receipt/i.test(subject)) {
+  if (BILL_WORD.test(text)) {
     const amount = findBillAmount_(text);
-    if (amount) {
+    if (/kvittering|receipt/i.test(subject)) why.push('bill: the subject says it is a receipt');
+    else if (says_(BILL_PAID, text)) why.push('bill: says it is paid, or paid automatically');
+    else if (!BILL_PAY.test(text)) why.push('bill: does not say it still has to be paid');
+    else if (!amount) why.push('bill: no amount in kr');
+    else {
       return Object.assign(base, {
         kind: 'bill',
         category: 'bill',
@@ -551,7 +595,7 @@ function itemFromEmail_(mail) {
   }
 
   // Appointments. Calendar invitations are in the calendar already.
-  if (INVITE.test(subject)) return null;
+  if (INVITE.test(subject)) return { skipped: 'a calendar invitation, which is in the calendar already' };
   const obvious = BRAIN.category(`${subject} ${mail.from}`);
   const booked = BOOKING.test(text);
   let category = EMAIL_APPOINTMENTS.includes(obvious) ? obvious : null;
@@ -560,12 +604,19 @@ function itemFromEmail_(mail) {
     if (EMAIL_APPOINTMENTS.includes(guess)) category = guess;
     else if (BOOKING.test(subject)) category = 'other';
   }
-  if (!category) return null;
+  if (!category) {
+    if (booked) why.push('appointment: has a booking word, but no known kind of appointment, and the subject has no booking word');
+    return { skipped: why.join('; ') || 'no words for a parcel, a bill or an appointment' };
+  }
   const when = findAppointment_(text, mail.day);
   if (CANCELLED_SUBJECT.test(subject) || says_(CANCELLED, text)) {
     return Object.assign(base, { cancels: true, kind: 'appointment', date: when && when.date });
   }
-  if (!when) return null;
+  if (!when) {
+    const days = findDays_(text, mail.day).map((d) => d.day).slice(0, 5);
+    why.push(`appointment (${category}): ${days.length ? `found ${days.join(', ')}, but no coming date with a time next to it` : 'no date found'}`);
+    return { skipped: why.join('; ') };
+  }
   const price = findPrice_(body);
   return Object.assign(base, where, {
     kind: 'appointment',
@@ -838,8 +889,8 @@ function area_(postcode, city) {
 const placeKey_ = (query) => query.toLowerCase();
 
 // Looks up the addresses of today's and coming errands that aren't cached yet.
-// Only the address or place is sent to Nominatim, never the errand itself.
-function geocodeMissing_(limits) {
+// Only the address or place is sent, never the errand itself.
+function geocodeMissing_(max) {
   const lock = LockService.getUserLock();
   if (!lock.tryLock(100)) return; // another run is doing this already
   try {
@@ -852,15 +903,16 @@ function geocodeMissing_(limits) {
     ].filter((item) => item && item.query && !isExpired_(item, today));
     const isKnown = (query) => {
       const spot = data.places[placeKey_(query)];
-      return spot && (spot.lat || spot.missed > addDays_(today, -NOMINATIM.retryMissAfterDays));
+      return spot && (spot.lat ? !spot.until || spot.until >= today : spot.missed > addDays_(today, -LOOKUP.retryMissAfterDays));
     };
-    const wanted = [...new Set(items.map((item) => item.query))].filter((q) => !isKnown(q)).slice(0, limits.max);
+    const wanted = [...new Set(items.map((item) => item.query))].filter((q) => !isKnown(q)).slice(0, max);
     wanted.forEach((query, i) => {
-      if (i) Utilities.sleep(limits.gapMs);
+      if (i) Utilities.sleep(LOOKUP.gapMs);
       const key = placeKey_(query);
-      const spot = lookUp_(query); // throws when blocked, which stops the run
+      const spot = lookUp_(query, today); // throws when both services fail, which stops the run
       delete data.places[key];     // so it goes to the end, as the newest
-      data.places[key] = spot.lat ? spot : { missed: today };
+      data.places[key] = spot;
+      Object.keys(data.places).forEach((k) => { if (data.places[k].until < today) delete data.places[k]; });
       const keys = Object.keys(data.places);
       keys.slice(0, Math.max(0, keys.length - MAX_PLACES)).forEach((k) => delete data.places[k]);
       save_('places', data.places);
@@ -872,26 +924,111 @@ function geocodeMissing_(limits) {
   }
 }
 
-function lookUp_(query) {
-  const params = {
-    q: query, format: 'jsonv2', limit: 1, addressdetails: 1, countrycodes: 'dk',
-    'accept-language': 'da', viewbox: NOMINATIM.viewbox,
-    bounded: /\d{4}/.test(query) ? 0 : 1, // without a postcode, only look around Copenhagen
-  };
+// { lat, lng, area }, or { missed: day } when nobody knows the address.
+let photonFailed = false; // once it fails, skip it for the rest of this run
+
+function lookUp_(query, today) {
+  let photon = {};
+  if (!photonFailed) {
+    try {
+      photon = askPhoton_(query);
+    } catch (error) {
+      photonFailed = true;
+      console.warn('Using Google instead: %s', error.message);
+    }
+  }
+  const tidy = ({ lat, lng, area }) => ({ lat, lng, area });
+  if (photon.exact) return tidy(photon);
+  let google = {};
+  try {
+    google = askGoogle_(query);
+  } catch (error) {
+    if (photonFailed) throw error;
+    console.warn('Google could not help: %s', error.message);
+  }
+  if (google.lat) return Object.assign(tidy(google), { until: addDays_(today, LOOKUP.keepGoogleDays) });
+  if (photon.lat) return tidy(photon); // the right street, but not the house
+  // When Photon was down, try again tomorrow instead of in two weeks.
+  return { missed: photonFailed ? addDays_(today, 1 - LOOKUP.retryMissAfterDays) : today };
+}
+
+function askPhoton_(query) {
+  const wanted = partsOf_(query);
+  const { box, center } = LOOKUP;
+  const params = { q: query, limit: 10, lat: center.lat, lon: center.lng };
+  // Without a postcode, only look around Copenhagen.
+  if (!wanted.postcode) params.bbox = [box.west, box.south, box.east, box.north].join(',');
   const search = Object.keys(params).map((k) => `${k}=${encodeURIComponent(params[k])}`).join('&');
-  const response = UrlFetchApp.fetch(`${NOMINATIM.url}?${search}`, {
-    headers: { 'User-Agent': NOMINATIM.userAgent },
-    muteHttpExceptions: true,
+  const response = UrlFetchApp.fetch(`${LOOKUP.photon}?${search}`, { muteHttpExceptions: true });
+  if (response.getResponseCode() !== 200) throw new Error(`Photon answered ${response.getResponseCode()}`);
+  const hits = JSON.parse(response.getContentText()).features.map((f) => ({
+    lat: f.geometry.coordinates[1],
+    lng: f.geometry.coordinates[0],
+    country: f.properties.countrycode,
+    street: f.properties.street || f.properties.name,
+    number: f.properties.housenumber,
+    postcode: f.properties.postcode,
+    name: f.properties.name,
+    district: f.properties.district || f.properties.city,
+  }));
+  return bestHit_(hits, wanted);
+}
+
+function askGoogle_(query) {
+  const { box } = LOOKUP;
+  const answer = Maps.newGeocoder().setRegion('dk').setLanguage('da')
+    .setBounds(box.south, box.west, box.north, box.east).geocode(query);
+  if (answer.status !== 'OK' && answer.status !== 'ZERO_RESULTS') throw new Error(`Google answered ${answer.status}`);
+  const hits = (answer.results || []).map((result) => {
+    const part = (type, size) => (result.address_components.find((c) => c.types.includes(type)) || {})[size || 'long_name'];
+    return {
+      lat: result.geometry.location.lat,
+      lng: result.geometry.location.lng,
+      country: part('country', 'short_name'),
+      street: part('route'),
+      number: part('street_number'),
+      postcode: part('postal_code'),
+      // Google answers an unknown place with the whole city; only a real place will do.
+      name: result.types.some((t) => /^(establishment|point_of_interest|premise|park)$/.test(t)) && !result.partial_match ? query : null,
+      district: part('sublocality') || part('locality'),
+    };
   });
-  if (response.getResponseCode() !== 200) throw new Error(`Nominatim answered ${response.getResponseCode()}`);
-  const hit = JSON.parse(response.getContentText())[0];
+  return bestHit_(hits, partsOf_(query));
+}
+
+// "Jægersborggade 20, 2200 København N" to its parts. Anything else is a place name.
+function partsOf_(query) {
+  const m = query.match(/^(\D+) (\d{1,3}) ?([A-Z]?)(?:, (\d{4}) .+)?$/);
+  if (m) return { street: m[1], number: m[2] + m[3], digits: m[2], postcode: m[4] };
+  return { name: query.split(',')[0], postcode: (query.match(/(?<!\d)\d{4}(?= \p{Lu})/u) || [])[0] };
+}
+
+// Both services answer with something else when they don't know an address, so check
+// that it is the right street or place.
+function bestHit_(hits, wanted) {
+  const same = (a, b) => Boolean(a && b) && plain_(a) === plain_(b);
+  const right = hits.filter((h) => h.country === 'DK'
+    && (!wanted.postcode || !h.postcode || h.postcode === wanted.postcode)
+    && (wanted.street ? same(h.street, wanted.street) : plain_(wanted.name).length > 2 && Boolean(h.name) && plain_(h.name).startsWith(plain_(wanted.name))));
+  const exact = wanted.street
+    ? right.find((h) => same(h.number, wanted.number)) || right.find((h) => h.number === wanted.digits)
+    : right[0];
+  const hit = exact || right[0];
   if (!hit) return {};
-  const a = hit.address || {};
+  const round = (n) => Math.round(Number(n) * 1e5) / 1e5;
   return {
-    lat: Math.round(Number(hit.lat) * 1e5) / 1e5,
-    lng: Math.round(Number(hit.lon) * 1e5) / 1e5,
-    area: a.postcode ? area_(a.postcode, a.suburb || a.town || a.city) : a.suburb || a.town || a.city || null,
+    lat: round(hit.lat),
+    lng: round(hit.lng),
+    area: hit.postcode ? area_(hit.postcode, hit.district) : hit.district || null,
+    exact: Boolean(exact),
   };
+}
+
+// For comparing names: "Gl. Kongevej" is "Gammel Kongevej", "Allé" is "Alle".
+function plain_(text) {
+  return String(text).toLowerCase()
+    .replace(/(?<!\p{L})gl\.? /gu, 'gammel ').replace(/(?<!\p{L})skt\.? /gu, 'sankt ')
+    .normalize('NFD').replace(/[^\p{L}\d]/gu, '');
 }
 
 /* ========== Small helpers ========== */
