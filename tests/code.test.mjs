@@ -624,7 +624,7 @@ test('missions appear on their day, deadlines 3 days before, and undated ones fa
   };
   const on = (item, ...days) => days.map((d) => shows(item, d));
   const date = '2026-12-20';
-  assert.deepEqual(on({ kind: 'bill', date }, '2026-12-19', '2026-12-20', '2026-12-21', '2027-01-25'), ['hidden', 'shown', 'overdue', 'hidden']);
+  assert.deepEqual(on({ kind: 'bill', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21', '2027-01-25'), ['hidden', 'shown', 'shown', 'overdue', 'hidden']);
   assert.deepEqual(on({ kind: 'debt', date }, '2026-12-16', '2026-12-17', '2026-12-21', '2027-03-01'), ['hidden', 'shown', 'overdue', 'overdue']);
   assert.deepEqual(on({ kind: 'renewal', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21'), ['hidden', 'shown', 'shown', 'hidden']);
   assert.deepEqual(on({ kind: 'payment', date }, '2026-12-16', '2026-12-17', '2026-12-21'), ['hidden', 'shown', 'shown']);

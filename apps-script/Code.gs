@@ -23,7 +23,7 @@ const FADE_DAYS = 7;              // forget an errand from an email without a da
 const BILL_DAYS_AFTER = 30;       // forget an overdue bill after this long
 const DEBT_DAYS = 180;            // debts don't fade; this only keeps the storage small
 // Missions appear on their day. These deadlines show up this many days before:
-const SHOW_DAYS_BEFORE = { debt: 3, payment: 3, renewal: 3 };
+const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
 
 // Raise this after changing the email rules, so the last 14 days are read again.

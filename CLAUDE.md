@@ -13,9 +13,9 @@ fake cash; overdue chores raise a wanted level.
 | Phase | State |
 | --- | --- |
 | 1. App with sample data, on GitHub Pages | Done |
-| 2. Apps Script, its `SETUP.md` section, and the app's settings screen and fetch | Built and tested with stand-ins for Google. The owner's test with a real Google account is still to be reported |
+| 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Built, pushed and live. The script runs in the owner's Google account; their feedback on the newest email rules is still to come |
 | 3. iOS Shortcut guide and 8:00 notification guide | **Next**, after the owner reports on phase 2 |
-| 4. Polish: animations, empty state, no location, offline | Not started |
+| 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -24,6 +24,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
   missions, or personal data (email addresses, home address, names from emails).
   Examples and sample data must be made up.
+- **Ask before committing and pushing,** unless the owner's message already says to. A push to
+  `main` updates the live site.
 - **Commit with the GitHub noreply address.** Check `git config user.email` before the
   first commit in a new Codespace; it must end in `@users.noreply.github.com`.
 - Free only. No paid services, no server, no build step, no npm dependencies in the app.
@@ -45,17 +47,26 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## What phase 2 built
 
-- **`apps-script/Code.gs`:** `doGet`, `doPost`, the 30-minute Gmail scan, keyword rules,
-  and `setup`, `checkSetup`, `explainEmails`, `addTestMissions` and
-  `removeTestMissions` to run by hand. The AI hook is `BRAIN`.
-- **App:** first-run settings screen (reopened from the end of the Missions list), the
-  last sync shown first, `fetch` with JSONP as the fallback, and a new sync when the app
-  comes back after 5 minutes. `loadMissions()` in `js/missions.js` is still the only place
-  missions come from; `sync()` in `js/sync.js` fetches new ones.
-- **`js/places.js`:** finds each address on the map, one at a time, while the app is open.
-- **`tests/`:** tests for the script and the address lookup. Add a case when changing the email rules.
+- **`apps-script/Code.gs`**, one file the owner pastes into script.google.com:
+  - `doGet` (missions for the app) and `doPost` (reminders and events from the Shortcut),
+    both behind the key in Script Properties.
+  - A Gmail scan every 30 minutes, with Danish and English keyword rules.
+  - To run by hand: `setup`, `checkSetup`, `explainEmails` (why each email was taken or
+    skipped), `addTestMissions` and `removeTestMissions`.
+- **Settings screen** on first run, reopened from the end of the Missions list, with the
+  demo as the other choice.
+- **Syncing** (`js/sync.js`): the last list shows first, then `fetch`, with JSONP as the
+  fallback. It syncs again when the app comes back after 5 minutes. `loadMissions()` in
+  `js/missions.js` is still the only place missions come from.
+- **Address lookup on the phone** (`js/places.js`), one address at a time.
+- **New categories:** `subscription`, `bike`, `plans` and `debt`, with their own icons.
+- **Tests** in `tests/`, without dependencies. Add a case when changing the email rules.
 
 ## Decisions
+
+Where these differ from the original brief, these win.
+
+### App and map
 
 - **MapLibre 5.24.1, not 6.x.** Version 6 is ESM-only with a separate worker file, which
   is fragile to load from a CDN on another origin. The library is loaded by `js/map.js`
@@ -80,57 +91,110 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Tab bar** is 84px including the iPhone's bottom safe area.
 - **Separate games:** the demo and real life each have their own cash and finished
   missions, so real life starts at $0 and the demo's cash isn't lost.
-- **Overdue** is only for unfinished reminders, unpaid bills and debts dated before today.
-  A reminder from earlier today isn't overdue yet. An overdue debt is worth 2 stars.
 - **Finished missions** stay crossed out for the rest of the day, then disappear.
-- **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
-  hash of title and date. Merged duplicates carry the other ids in `aliases`.
 - **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
-- **The phone looks addresses up, not Apps Script** (`js/places.js`). The script only sends
-  the address text. Apps Script can't reach Photon, Nominatim refuses it, and Google's
-  geocoder has terms against keeping results and showing them on other maps. Don't add
-  server-side lookups again.
+
+### Addresses
+
+- **The phone looks addresses up, not Apps Script.** The script only sends the address
+  text. We tried it on the server first: Nominatim refuses Apps Script, Photon can't be
+  reached from it, and Google's geocoder has terms against keeping results and showing
+  them on other maps. Don't add server-side lookups again.
 - **Photon first, then Nominatim.** The app waits 1.1 seconds before every request, also
   the first, and remembers hits and misses in `localStorage`.
-- **Both services can answer with something else** when they don't know an address, so
-  `bestHit` checks the street, postcode and country. No blip is better than a wrong one.
-- **`GmailApp`, not the Gmail API:** its permission covers more than reading, but it keeps
-  setup to pasting one file. The script must never send, change or delete email.
+- **No blip is better than a wrong one.** Both services can answer with something else when
+  they don't know an address, so `bestHit` checks the street, postcode and country. A place
+  name must match whole words.
+
+### Apps Script
+
+- **Permissions:** `GmailApp` can do more than read, but it keeps setup to pasting one
+  file. The script must never send, change or delete email. It also asks for the owner's
+  email address, to tell their own replies from their friends'.
 - **JSONP runs what the server returns**, so the app only accepts
   `https://script.google.com/.../exec` addresses.
-- **Emails are read per conversation**, oldest first (`readThread_`). An email opens a
-  mission, updates it, or settles it. The mission keeps the id of the email that opened it.
-  Settling emails are saved as `closers`, so a mission stays closed when its conversation
-  is read again.
-- **The owner's anti-clutter rules:** one mission per conversation, a settling email closes
-  it, no date means gone after 7 days (except debts), and missions appear on their day.
-  Debts and subscriptions appear 3 days before. A parcel shows as soon as it's ready.
+- **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
+  hash of title and date. Merged duplicates carry the other ids in `aliases`.
+- **`RULES_VERSION`:** raise it after changing the email rules, so the last 14 days are read
+  again.
+- **After a change,** tell the owner to paste the whole file, save, and redeploy the
+  existing deployment as a new version. A new deployment would change the address.
+  `setup` doesn't have to run again.
+
+### Emails to missions
+
+The goal, in the owner's words: as many real to-dos as possible, without clutter. Only
+emails that need the owner to do something count. `README.md` has a table of the kinds.
+
+- **When missions show:**
+
+  | Mission | Shows |
+  | --- | --- |
+  | Bill, debt, subscription, failed payment | 3 days before the date (`SHOW_DAYS_BEFORE`) |
+  | Parcel | As soon as it's ready, until the last pickup day |
+  | Everything else with a date | On the day |
+  | From an email, without a date | Right away, gone after 7 days. Debts stay |
+  | iPhone reminder without a date | Right away, and it stays |
+
+- **Overdue** is only for unfinished reminders, unpaid bills and debts dated before today.
+  Appointments, and reminders from earlier today, aren't overdue. An overdue debt is worth
+  2 stars. A debt without a deadline gives none.
+- **One mission per conversation.** Emails are read oldest first (`readThread_`). An email
+  opens a mission, updates it, or settles it.
+- **A receipt, pickup or cancellation closes the mission,** also from another conversation
+  with the same sender. These are saved as `closers`, so it stays closed when its
+  conversation is read again. When it isn't clear which mission is meant, all stay.
+- **A reminder replaces the bill** it is about, also with a fee on top (`isSameMoney_`).
 - **Small print doesn't count.** Many bills mention inkasso or a rykkergebyr, so body text
   only counts in a sentence without "if", "not" or "for late payment" (`says_`).
 - **Plans come only from real people** (`isPerson_`): no mailing list, no role address, and
   a private mail domain, a matching name, or a reply from the owner. A friend's home is
   never looked up by name, because that would send the friend's name to Photon.
+- **Weekdays and holidays** only count in emails from friends and about bikes. In other
+  company emails they are mostly opening hours.
+- **Other emails** only count when the subject asks for an answer ("Svar senest..."), and
+  not from mailing lists or about logging in.
 - **Promotions and Social** are only searched for telling subjects, and only payments,
   subscriptions and parcels count there.
+- **`explainEmails` and `checkSetup` count the same thing:** missions still open. Before,
+  `explainEmails` also counted ones that were over or cancelled.
 
-## Next: phase 3
+### AI classifier: advised, not approved
 
-The owner's `explainEmails` on 12 December 2026: 128 emails, 2 taken, none of them still
-open. That led to the subscription, bike, debt and plans rules. Wait for feedback on those
-before phase 3. Not yet confirmed:
+The owner asked how Gemini could help. Don't build it until they say so. The advice:
 
-- whether plain `fetch` works from the live site, or JSONP takes over
-- whether the address lookup works on the owner's iPhone
-- how well the new rules fit the owner's real emails
+- Try the keyword rules for a week first.
+- If they miss too much, let Gemini read only company emails the rules can't place, with
+  codes and account numbers removed. Never friends' emails. The rules stay as the backup.
+- It would plug in at `BRAIN`, with a free API key in Script Properties. Whether Apps
+  Script can reach Gemini is untested.
+- Privacy: free use normally lets Google improve its products with the content, and people
+  may read it. Its terms (effective 23 March 2026) say the stricter paid rules also cover
+  free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
-An AI classifier (Gemini) through `BRAIN` was discussed but not approved. Don't build it
-until the owner says so.
+## What's left
 
-Then write `SETUP.md` section 3. `doPost` already accepts the odd lists Shortcuts makes
-(nested, a single item, or one JSON text per line); the fields are in `README.md`.
+**Phase 2, waiting for the owner:**
 
-The Shortcut opens the app in Safari. A web app added to the home screen keeps separate
-storage from Safari, so the owner should stick to one of them.
+- Paste the newest `Code.gs`, allow access, and redeploy.
+- Report what `explainEmails` gets wrong. The last report, on 12 December 2026, was from
+  before the new rules.
+- Confirm on the iPhone that the app connects (by `fetch` or JSONP) and that "Test:
+  haircut" from `addTestMissions` gets a blip. Both only work in our own tests so far.
+- Decide about the AI classifier, after about a week.
+
+**Phase 3, once the email rules fit:** `SETUP.md` section 3, with step-by-step guides for:
+
+- The iOS Shortcut: send today's reminders and events to `doPost`, then open the app.
+  `doPost` already accepts the odd lists Shortcuts makes (nested, a single item, or one
+  JSON text per line). The fields are in `README.md`. The Shortcut opens Safari, and a home
+  screen web app has separate storage, so the owner should stick to one of them.
+- The 8:00 notification, such as "4 missions today · 2 wanted stars". `doGet` doesn't know
+  which missions are finished, because that is only saved in the app. Decide how to handle
+  that.
+
+**Phase 4, polish:** smoother animations, and a better look for what already works simply:
+"No missions. Lay low.", "Location is off", and the notice when offline.
 
 ## Testing
 
@@ -139,7 +203,7 @@ in WebKit and Chromium, installed outside the repo, at 375×553, 393×659 and 44
 a simulated location. Cases covered: location denied, being far from Copenhagen, the map
 blocked, reload, undo, and HTML in mission text.
 
-Test the script with `node --test tests/*.test.mjs`. Phase 2's app side was checked with
+Run the tests with `node --test tests/*.test.mjs`. Phase 2's app side was checked with
 Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
 switching to the demo and back, and forgetting the key. Address lookups were checked the

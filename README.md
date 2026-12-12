@@ -76,7 +76,7 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | Failed or declined payment | Fix your Musik payment | Right away, or 3 days before the deadline |
 | Trial ending, renewal, price increase | Decide on Musik before 20 Dec | 3 days before |
 | Reminder, final notice, debt collection | Settle your Musik debt | 3 days before the deadline, then overdue (2 stars) |
-| Unpaid bill | Pay Musik | On the due date, then overdue |
+| Unpaid bill | Pay Musik | 3 days before the due date, then overdue |
 | Parcel or order ready for pickup | Grab the Musik parcel | Right away, until the last pickup day |
 | Booking | Haircut at Salon Saks | On the day |
 | Bike repair, swap, return or pickup | Bike repair at Swapfiets | On the day |
