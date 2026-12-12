@@ -77,7 +77,8 @@ never put it in this repo.
 
 Your real game starts at $0. The demo keeps its own cash.
 
-Use either Safari or the home screen icon, not both. They don't share their saved data.
+Safari and a home screen icon each need to be connected once. After that they show the same
+game, because your cash and finished missions are saved in the script.
 
 ### See some missions right away
 
@@ -112,8 +113,8 @@ a new address.
   [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
   sent.
-- The script also remembers which missions you finished, by id, so the 8:00 notification
-  doesn't count them.
+- The script also keeps your game: which missions you finished, by id, when, and for how
+  much. That makes it the same in every browser, and the 8:00 notification leaves them out.
 - Your phone's browser keeps the script's address, the key, the last list and the places
   it found. **Forget this connection** in the settings removes them.
 
@@ -206,9 +207,10 @@ This shortcut has your key in it, so don't share it with anyone.
 
 It takes a few seconds to open, because it sends everything first.
 
-The shortcut opens the app in **Safari**. If you added the app itself to your home screen
-before, that one has its own cash and finished missions, so remove it and only use the
-shortcut. The first time, Safari may ask you to connect again (see section 2).
+The shortcut opens the app in **Safari**. The first time, Safari may ask you to connect (see
+section 2). Your cash and finished missions then come from the script, so a home screen icon
+you made before shows the same game. That icon opens faster, but doesn't send your reminders
+and calendar.
 
 ### Shortcut 3: the 8:00 notification
 

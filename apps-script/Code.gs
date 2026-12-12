@@ -94,14 +94,19 @@ const BRAIN = {
 
 // The app reads missions here: GET ?key=...  Add &callback=... for JSONP.
 // It also tells which missions I finished or undid since the last time, with
-// &done=id,id&undone=id. That is part of the GET because JSONP can't do a POST.
+// &done=id.reward.seconds,...&undone=id,... That is part of the GET because JSONP can't
+// do a POST. The answer has the whole game, so every browser shows the same one.
 function doGet(e) {
   return respond_(e, (params) => {
     const today = today_();
-    const saved = saveDone_(params, today);
+    saveDone_(params);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
-    return Object.assign({ date: today, generatedAt: new Date().toISOString(), saved, missions }, count_(missions, data.done));
+    // Only what the app can show: the finished ones that are on today's list.
+    const ids = missions.reduce((all, m) => all.concat(m.id, m.aliases), []);
+    const done = Object.fromEntries(ids.filter((id) => data.done.has(id)).map((id) => [id, data.done.get(id)]));
+    const now = new Date().toISOString();
+    return Object.assign({ date: today, generatedAt: now, missions, done, cash: data.cash }, count_(missions, data.done));
   });
 }
 
@@ -297,34 +302,46 @@ function load_(name, fallback, all) {
 
 function loadAll_() {
   const all = PropertiesService.getScriptProperties().getProperties();
+  const done = new Map(Object.keys(all).filter((k) => k.startsWith(DONE)).map((k) => [k.slice(DONE.length), readDone_(all[k])]));
   return {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
-    done: new Set(Object.keys(all).filter((k) => k.startsWith(DONE)).map((k) => k.slice(DONE.length))),
+    done,
+    cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
 }
 
-// Finished missions, one property each: "done:mail-18c2..." holds the day. That way, two
-// requests at the same time can't overwrite each other.
+// Finished missions, one property each: "done:mail-18c2..." holds when, and the reward. That
+// way, two requests at the same time can't overwrite each other. My cash is the sum, so a
+// mission that two browsers finished, or sent twice, only pays once.
 const DONE = 'done:';
+const OLD_CASH = 'cash'; // what the missions paid that are forgotten by now
 
-// Returns how many ids it took in. The app sends them again until it gets an answer.
-function saveDone_(params, today) {
-  const ids = (list) => String(list || '').split(',').filter((id) => /^(mail|reminder|event)-[\w-]{1,60}$/.test(id)).slice(0, 100);
+function readDone_(value) {
+  const [at, reward] = value.split(' ');
+  return { at, reward: Number(reward) || 0 };
+}
+
+// The app sends changes again until it gets an answer, so this can run twice for one.
+function saveDone_(params) {
+  const read = (list) => String(list || '').split(',').slice(0, 100)
+    .map((text) => text.match(/^((?:mail|reminder|event)-[\w-]{1,60})(?:\.(\d{1,4})\.(\d{10}))?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
-  const done = ids(params.done);
-  const undone = ids(params.undone);
-  if (done.length) props.setProperties(Object.fromEntries(done.map((id) => [DONE + id, today])));
-  undone.forEach((id) => props.deleteProperty(DONE + id));
-  return done.length + undone.length;
+  const done = read(params.done).map(([, id, reward, seconds]) => {
+    const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
+    return [DONE + id, `${at.toISOString()} ${reward || 0}`];
+  });
+  if (done.length) props.setProperties(Object.fromEntries(done));
+  read(params.undone).forEach(([, id]) => props.deleteProperty(DONE + id));
 }
 
 function forgetOldDone_() {
   const props = PropertiesService.getScriptProperties();
   const oldest = addDays_(today_(), -DONE_DAYS);
-  Object.entries(props.getProperties())
-    .filter(([k, day]) => k.startsWith(DONE) && day < oldest)
-    .forEach(([k]) => props.deleteProperty(k));
+  Object.entries(props.getProperties()).filter(([k, v]) => k.startsWith(DONE) && v < oldest).forEach(([k, v]) => {
+    props.setProperty(OLD_CASH, String((Number(props.getProperty(OLD_CASH)) || 0) + readDone_(v).reward));
+    props.deleteProperty(k);
+  });
 }
 
 // An earlier version looked addresses up here and saved the results. The app does that now.

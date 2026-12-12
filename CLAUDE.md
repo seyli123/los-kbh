@@ -14,7 +14,7 @@ fake cash; overdue chores raise a wanted level.
 | --- | --- |
 | 1. App with sample data, on GitHub Pages | Done |
 | 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done. On the owner's iPhone the app connects, and the test haircut gets a blip |
-| 3. iOS Shortcut guide and 8:00 notification guide, and finished missions sent to the script | Built. **The owner has to test it on the iPhone** |
+| 3. iOS Shortcut guide and 8:00 notification guide, and the game saved in the script | Built. **The owner has to test it on the iPhone** |
 | 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -41,7 +41,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   icon blips, red pulse on overdue ones, dashed waypoint line, detail card.
 - **Missions:** the day in chapters, with check, undo, and the same detail card.
 - **Game:** cash, wanted stars and the "MISSION PASSED" banner. Progress is in
-  `localStorage`.
+  `localStorage`, and since phase 3 also in the script.
 - **Data:** ten made-up missions from `js/sample-data.js`, dated relative to today and
   given new ids each day.
 
@@ -56,7 +56,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Settings screen** on first run, reopened from the end of the Missions list, with the
   demo as the other choice.
 - **Syncing** (`js/sync.js`): the last list shows first, then `fetch`, with JSONP as the
-  fallback. It syncs again when the app comes back after 5 minutes. `loadMissions()` in
+  fallback. It syncs again every time the app comes back. `loadMissions()` in
   `js/missions.js` is still the only place missions come from.
 - **Address lookup on the phone** (`js/places.js`), one address at a time.
 - **New categories:** `subscription`, `bike`, `plans` and `debt`, with their own icons.
@@ -66,8 +66,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 - **`SETUP.md` section 3:** three shortcuts. `Missions Sync` posts, `Missions` runs it and
   opens the app, `Missions Morning` runs it at 8:00 and shows the answer.
-- **Finished missions go to the script** (`js/sync.js`, `saveDone_`), so it can count what is
-  left. `doGet` and `doPost` both return `left`, `stars` and `text`.
+- **The game is in the script too** (`js/sync.js`, `saveDone_`): finished missions and cash.
+  Safari and the home screen app show the same one, and the script can count what is left.
+  `doGet` and `doPost` both return `left`, `stars` and `text`.
 
 ## Decisions
 
@@ -131,10 +132,19 @@ Where these differ from the original brief, these win.
 ### Finished missions and the notification
 
 - **Changes travel with the normal GET** (`&done=`, `&undone=`), not a POST, because JSONP
-  can only do a GET. They wait in `localStorage` (`missions.unsent.v1`) until the script
-  answers with `saved`, so nothing is lost offline or while the script is an old version.
-- **Only changes are sent,** never the app's whole state. Otherwise a second browser with its
-  own storage would undo everything.
+  can only do a GET. They wait in `localStorage` (`missions.unsent.v2`) until the script
+  answers with `cash`, so nothing is lost offline or while the script is an old version.
+- **The script's game wins** once a browser has sent all its changes. Until then, the app
+  shows its own copy, so it opens at once and works offline.
+- **Only changes are sent,** never the app's whole state, or two browsers would undo each
+  other's. The exception is the first sync after connecting, which sends everything finished
+  in that browser. That is how progress from before was combined.
+- **Cash is the sum of the finished missions,** not a number the app sends. So the same
+  mission in two browsers, or sent twice, pays once. What forgotten missions paid is kept in
+  the `cash` property.
+- **Undo clears all ids of a mission** (`ids` in `normalise`), because two browsers can have
+  finished it under different ones.
+- **The demo's game stays in the browser.**
 - **One Script Property per finished mission** (`done:<id>`), so requests at the same time
   can't overwrite each other, without a lock. Kept for 400 days, like in the app.
 - **The 8:00 shortcut posts first** and shows the `text` from the answer. With only a GET, the
@@ -229,7 +239,8 @@ Run the tests with `node --test tests/*.test.mjs`. Phase 2's app side was checke
 Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
 switching to the demo and back, and forgetting the key. Phase 3 was checked the same way:
-finishing and undoing missions, with `fetch` and JSONP, offline and after a reload. Address
+finishing and undoing missions, with `fetch` and JSONP, offline and after a reload, and two
+separate browsers sharing one game. Address
 lookups were checked the same way with the real Photon and Nominatim, and with each one
 blocked.
 

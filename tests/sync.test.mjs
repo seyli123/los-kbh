@@ -1,4 +1,4 @@
-// Tests for js/sync.js: telling the script what is finished. Run: node --test tests/*.test.mjs
+// Tests for js/sync.js: the same game in every browser. Run: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -10,88 +10,149 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } }); // a failed fetch doesn't try JSONP
 
-const { connect, hasUnsent, noteChange, sync } = await import('../js/sync.js');
-const { complete, openGame, undo } = await import('../js/store.js');
+const { connect, noteChange, sync } = await import('../js/sync.js');
+const { complete, getCash, isDone, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
 const KEY = 'test-key-0123456789abcdef';
 const mission = (id, aliases = []) => ({ id, aliases, title: id, category: 'other', reward: 100 });
+const list = [mission('mail-a'), mission('mail-b', ['event-b']), mission('mail-c')];
+
+// A stand-in for the script's side, which is tested for real in code.test.mjs
+let game;
 let requests;
 let answer;
+function script({ done, undone }) {
+  for (const text of done?.split(',') || []) {
+    const [id, reward, seconds] = text.split('.');
+    game[id] = { reward: Number(reward), at: new Date(seconds * 1000).toISOString() };
+  }
+  for (const id of undone?.split(',') || []) delete game[id];
+  const known = list.flatMap((m) => [m.id, ...m.aliases]);
+  const cash = Object.values(game).reduce((sum, d) => sum + d.reward, 0);
+  return { ok: true, missions: list, cash, done: Object.fromEntries(Object.entries(game).filter(([id]) => known.includes(id))) };
+}
 globalThis.fetch = async (address) => {
-  const params = Object.fromEntries(new URL(address).searchParams);
-  assert.equal(params.key, KEY);
-  const { done, undone } = params;
-  requests.push({ ...(done && { done }), ...(undone && { undone }) });
+  const { key, ...params } = Object.fromEntries(new URL(address).searchParams);
+  assert.equal(key, KEY);
+  const ids = (text) => text.split(',').map((t) => t.split('.')[0]).join();
+  requests.push(Object.fromEntries(Object.entries(params).map(([name, text]) => [name, ids(text)])));
   return { json: async () => answer(params) };
 };
-const list = [mission('mail-a'), mission('mail-b', ['event-b']), mission('mail-c')];
-const good = () => ({ ok: true, saved: 1, missions: list });
+
+const finish = (m) => { complete(m); noteChange(m.id); };
+const unfinish = (id) => { undo(id); noteChange(id); };
+const newBrowser = () => { saved.clear(); openGame('live'); };
+const open = () => connect({ url: URL_, key: KEY });
 
 beforeEach(async () => {
-  saved.clear();
-  openGame('live');
+  game = {};
   requests = [];
-  answer = good;
-  await connect({ url: URL_, key: KEY });
+  answer = script;
+  newBrowser();
+  await open();
   requests = [];
 });
 
 test('tells the script once about a finished and an undone mission', async () => {
-  complete(list[0]);
-  noteChange('mail-a', true);
-  assert.ok(hasUnsent());
+  finish(list[0]);
   await sync();
   await sync();
-  undo('mail-a');
-  noteChange('mail-a', false);
+  unfinish('mail-a');
   await sync();
   assert.deepEqual(requests, [{ done: 'mail-a' }, {}, { undone: 'mail-a' }]);
-  assert.ok(!hasUnsent());
+  assert.equal(getCash(), 0);
+});
+
+test('Safari and the home screen app show the same game', async () => {
+  finish(list[0]);
+  await sync();
+  const safari = new Map(saved);
+
+  newBrowser();
+  assert.equal(getCash(), 0);
+  await open();
+  assert.equal(getCash(), 100);
+  assert.ok(isDone('mail-a'));
+  unfinish('mail-a');
+  finish(list[1]);
+  finish(list[2]);
+  await sync();
+
+  saved.clear();
+  safari.forEach((v, k) => saved.set(k, v));
+  openGame('live');
+  assert.ok(isDone('mail-a'), 'still the old game, until it has synced');
+  await sync();
+  assert.equal(getCash(), 200);
+  assert.deepEqual(['mail-a', 'mail-b', 'mail-c'].map(isDone), [false, true, true]);
+  openGame('live');
+  assert.equal(getCash(), 200, 'and it is saved');
+});
+
+test('adds up what was finished before the game was shared', async () => {
+  // Both browsers have played on their own, and both finished mail-a.
+  newBrowser();
+  for (const m of [list[0], mission('mail-from-last-week')]) complete(m);
+  await open();
+  assert.equal(getCash(), 200);
+  newBrowser();
+  for (const m of [list[0], list[2]]) complete(m);
+  await open();
+  assert.equal(getCash(), 300);
 });
 
 test('keeps changes while offline, and only sends the last one', async () => {
   answer = () => { throw new TypeError('no network'); };
-  noteChange('mail-a', true);
+  finish(list[0]);
   await assert.rejects(sync(), { code: 'offline' });
-  noteChange('mail-a', false);
-  noteChange('mail-c', true);
-  answer = good;
+  unfinish('mail-a');
+  finish(list[2]);
+  assert.equal(getCash(), 100);
+  answer = script;
   requests = [];
   await sync();
   assert.deepEqual(requests, [{ done: 'mail-c', undone: 'mail-a' }]);
+  assert.equal(getCash(), 100);
 });
 
 test('sends a change made during a sync right after it', async () => {
-  noteChange('mail-a', true);
-  answer = () => { answer = good; noteChange('mail-a', false); return good(); };
+  finish(list[0]);
+  answer = (params) => { answer = script; unfinish('mail-a'); return script(params); };
   await sync();
   assert.deepEqual(requests, [{ done: 'mail-a' }, { undone: 'mail-a' }]);
+  assert.ok(!isDone('mail-a'));
 });
 
-test('waits for a script that is too old to understand it', async () => {
-  noteChange('mail-a', true);
-  answer = () => ({ ok: true, missions: list });
+test('keeps its own game with a script that is too old to have one', async () => {
+  for (const old of [{ ok: true, missions: list }, { ok: true, missions: list, saved: 0 }]) {
+    answer = () => old;
+    if (!isDone('mail-a')) finish(list[0]);
+    requests = [];
+    await sync();
+    assert.equal(requests.length, 1);
+    assert.equal(getCash(), 100);
+  }
+  answer = script;
   await sync();
-  assert.equal(requests.length, 1);
-  assert.ok(hasUnsent());
-  answer = good;
-  await sync();
-  assert.ok(!hasUnsent());
+  assert.equal(game['mail-a'].reward, 100);
 });
 
-test('a new connection hears what was finished before', async () => {
-  complete(list[0]);
-  complete(mission('event-b'));
-  complete(mission('mail-from-last-week'));
-  await connect({ url: URL_, key: KEY });
-  requests = [];
+test('the demo keeps its own cash', async () => {
+  finish(list[0]);
+  openGame('demo');
+  complete(mission('demo-1'));
+  complete(mission('demo-2'));
   await sync();
-  assert.deepEqual(requests, [{ done: 'mail-a,event-b' }]);
+  assert.equal(getCash(), 200);
+  assert.deepEqual(Object.keys(game), ['mail-a']);
+  openGame('live');
+  assert.equal(getCash(), 100);
 });
 
 test('sends many changes in parts', async () => {
-  for (let i = 0; i < 90; i++) noteChange(`mail-${i}`, true);
+  for (let i = 0; i < 90; i++) finish(mission(`mail-${i}`));
   await sync();
   assert.deepEqual(requests.map((r) => r.done.split(',').length), [40, 40, 10]);
+  assert.equal(getCash(), 9000);
 });

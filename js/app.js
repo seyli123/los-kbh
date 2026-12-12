@@ -7,7 +7,7 @@ import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere
 import { isLooking, lookUpMissing } from './places.js';
 import { PROBLEMS, openSettings } from './settings-screen.js';
 import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
-import { getCached, getSettings, hasUnsent, isLive, noteChange, sync } from './sync.js';
+import { getCached, getSettings, isLive, noteChange, sync } from './sync.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -25,7 +25,6 @@ const state = {
   day: new Date().toDateString(),
 };
 let map = null;
-const SYNC_EVERY = 5 * 60000; // when I come back to the app after this long
 const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.css
 
 const dollars = (n) => `$${n.toLocaleString('en-US')}`;
@@ -204,9 +203,11 @@ function toggle(id) {
   const m = find(id);
   if (!m) return;
   const wasDone = isDone(id);
-  if (wasDone) undo(id); else complete(m);
+  // Two browsers can have finished it under different ids, so undo all of them.
+  const changed = wasDone ? m.ids.filter(isDone) : [id];
+  if (wasDone) changed.forEach(undo); else complete(m);
   if (isLive()) {
-    noteChange(id, !wasDone);
+    changed.forEach(noteChange);
     syncNow(); // a sync that is already running takes it along
   }
   closeCard();
@@ -285,11 +286,12 @@ async function changeSettings() {
   showMissions();
 }
 
-// The app can stay open for days on a phone.
+// The app can stay open for days on a phone. Sync every time I come back to it, because I
+// may have finished something in the other browser.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !getSettings()) return;
   if (state.day !== new Date().toDateString()) showMissions();
-  if (hasUnsent() || Date.now() - (getCached()?.at || 0) > SYNC_EVERY) syncNow();
+  syncNow();
 });
 window.addEventListener('online', syncNow);
 

@@ -30,13 +30,14 @@ function located(m) {
 function normalise(m) {
   // The same errand can come back under another id, e.g. first from an email and
   // then from the calendar. Use the id it was finished under.
-  const id = [m.id, ...(m.aliases || [])].find(isDone) ?? m.id;
+  const ids = [m.id, ...(m.aliases || [])];
+  const id = ids.find(isDone) ?? m.id;
   const category = Object.hasOwn(CATEGORIES, m.category) ? m.category : 'other';
   const chapter = m.overdue ? 'heat'
     : CHAPTERS.some((c) => c.id === m.chapter && c.id !== 'heat') ? m.chapter
     : 'anytime';
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
-  return { ...m, ...located(m), id, category, chapter, reward };
+  return { ...m, ...located(m), id, ids, category, chapter, reward };
 }
 
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);

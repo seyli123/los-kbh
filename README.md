@@ -32,9 +32,9 @@ node --test tests/*.test.mjs
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
-| `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and telling it what is finished |
+| `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
-| `js/store.js` | Cash and finished missions, separate for the demo and real life |
+| `js/store.js` | Cash and finished missions in this browser, separate for the demo and real life |
 | `js/storage.js` | `localStorage` as JSON |
 | `js/html.js` | Templates that escape every value (mission text will come from emails) |
 | `js/icons.js` | Icons |
@@ -93,10 +93,13 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, saved, missions, left, stars, text }`. Add
+- **GET** returns `{ ok, date, generatedAt, missions, done, cash, left, stars, text }`. Add
   `&callback=name` for JSONP.
-  - `&done=id,id` and `&undone=id` say which missions were finished or undone in the app,
-    up to 100 ids each. `saved` is how many ids were accepted. Sending them twice is fine.
+  - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
+    time in seconds. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
+    in between. Sending them twice is fine.
+  - `cash` is the total of everything finished. `done` is `{ id: { at, reward } }`, only for
+    the missions in this answer.
   - `missions` still has the finished ones, because the app shows them for the rest of the
     day. `left`, `stars` and `text` don't count them.
   - `text` is the 8:00 notification: `4 missions today · 2 wanted stars`.

@@ -222,13 +222,30 @@ test('counts what is left for the notification', () => {
   const { missions } = s.get();
   const id = (title) => missions.find((m) => m.title === title).id;
   const tell = (params) => s.get({ key: KEY, ...params });
-  has(tell({ done: `${id('Rykker from the gym')},${id('Team sync')}` }), { saved: 2, left: 2, stars: 1, text: '2 missions today · 1 wanted star' });
+  has(tell({ done: `${id('Rykker from the gym')},${id('Team sync')}` }), { left: 2, stars: 1, text: '2 missions today · 1 wanted star' });
   has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' });
   has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' }); // sent twice
   has(tell({ undone: id('Clean the kitchen') }), { text: '2 missions today · 1 wanted star' });
   assert.equal(tell({}).missions.length, 4, 'the app still gets the finished ones, for undo');
   // The Shortcut sends everything again the next time; finished missions stay finished.
   has(s.post({ reminders }), { missions: 4, left: 2, text: '2 missions today · 1 wanted star' });
+});
+
+test('keeps the game, so every browser gets the same cash and finished missions', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY }, { title: 'Clean the kitchen', due: TODAY }] });
+  has(s.get(), { cash: 0, done: {} });
+  const [milk, kitchen] = s.get().missions.map((m) => m.id);
+  const at = '2026-12-14T07:30:00.000Z';
+  const seconds = Date.parse(at) / 1000;
+  const tell = (params) => s.get({ key: KEY, ...params });
+  // An old mission counts for the cash, but the app doesn't need it any more.
+  const first = tell({ done: `${milk}.200.${seconds},mail-old.350.1764000000` });
+  has(first, { cash: 550, done: { [milk]: { at, reward: 200 } } });
+  has(tell({ done: `${milk}.200.${seconds + 60}` }), { cash: 550 }); // finished in both browsers
+  has(tell({ done: `${kitchen}.150.${seconds}` }), { cash: 700, left: 0 });
+  has(tell({ undone: milk }), { cash: 500, left: 1, done: { [kitchen]: { at, reward: 150 } } });
+  has(s.get(), { cash: 500 });
 });
 
 test('a mission stays finished under its other id', () => {
@@ -243,11 +260,13 @@ test('a mission stays finished under its other id', () => {
 test('finished missions need the key, a real id, and are forgotten in the end', () => {
   const s = server();
   assert.equal(s.get({ key: 'nope', done: 'mail-a' }).ok, false);
-  has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x', undone: 'KEY,../KEY' }), { saved: 0 });
+  has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x,mail-a.99999.1764000000,mail-a.1.2', undone: 'KEY,../KEY' }), { cash: 0 });
   assert.deepEqual([...s.props.keys()], ['KEY']);
-  s.props.set('done:mail-old', '2025-01-01');
-  s.props.set('done:mail-new', '2026-12-01');
+  s.props.set('done:mail-old', '2025-01-01T10:00:00.000Z 350');
+  s.props.set('done:mail-new', '2026-12-01T10:00:00.000Z 200');
   s.context.refresh();
+  s.context.refresh();
+  has(s.get(), { cash: 550 }); // the cash stays
   assert.ok(!s.props.has('done:mail-old') && s.props.has('done:mail-new'));
 });
 

@@ -1,4 +1,5 @@
-// Saved progress: cash, finished missions, and the last known position.
+// Saved progress: cash, finished missions, and the last known position. For my real
+// missions, the script has the game too, see sync.js. This copy works without internet.
 import { read, write } from './storage.js';
 
 // The demo and my real missions each have their own game, so real life starts at $0.
@@ -11,10 +12,13 @@ let game;
 
 export function openGame(mode) {
   key = GAME_KEYS[mode];
-  const saved = read(key);
+  game = readGame(key);
+}
+function readGame(from) {
+  const saved = read(from);
   const oldest = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString();
   const done = Object.entries(saved?.done || {}).filter(([, d]) => d.at > oldest);
-  game = { cash: saved?.cash || 0, done: Object.fromEntries(done) };
+  return { cash: saved?.cash || 0, done: Object.fromEntries(done) };
 }
 openGame('demo');
 
@@ -22,8 +26,18 @@ export const getCash = () => game.cash;
 export const isDone = (id) => Object.hasOwn(game.done, id);
 export const doneAt = (id) => (isDone(id) ? new Date(game.done[id].at) : null);
 
-// Also for the game that isn't open right now.
-export const finishedIds = (mode) => Object.keys(read(GAME_KEYS[mode])?.done || {});
+// My real game, also while the demo is open: { id: { reward, at } }
+export const liveDone = () => readGame(GAME_KEYS.live).done;
+
+// Takes over the game from the script. It only knows about the missions in `ids`.
+export function updateLiveGame({ cash, done }, ids) {
+  const live = { cash, done: liveDone() };
+  for (const id of ids) {
+    if (Object.hasOwn(done, id)) live.done[id] = done[id]; else delete live.done[id];
+  }
+  write(GAME_KEYS.live, live);
+  if (key === GAME_KEYS.live) game = live;
+}
 
 export function complete(mission) {
   if (isDone(mission.id)) return;
