@@ -1,0 +1,77 @@
+// Made-up missions at real Copenhagen streets. No personal data.
+// Dates are relative to today so the demo always looks fresh.
+
+function day(offset) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function sampleMissions() {
+  const today = day(0);
+  const missions = [
+    {
+      id: 'kitchen', title: 'Clean the kitchen', category: 'home', chapter: 'heat',
+      time: null, area: 'Nørrebro', place: 'The safehouse', lat: 55.68658, lng: 12.55742,
+      cost: 'Free', tip: 'Start with the sink. The rest follows.',
+      reward: 300, overdue: true, dueDate: day(-1), source: 'reminder',
+    },
+    {
+      id: 'laundry', title: 'Laundry run', category: 'laundry', chapter: 'heat',
+      time: null, area: 'Nørrebro', place: 'Laundromat, Griffenfeldsgade 30', lat: 55.68763, lng: 12.55382,
+      cost: '≈ 60 kr', tip: 'Bring detergent and a bag for the clean stuff.',
+      reward: 250, overdue: true, dueDate: day(-3), source: 'reminder',
+    },
+    {
+      id: 'dentist', title: 'Dentist check-up', category: 'health', chapter: 'morning',
+      time: '09:15', area: 'Østerbro', place: 'Dental clinic, Trianglen', lat: 55.69925, lng: 12.57705,
+      cost: '≈ 450 kr', tip: 'Bring your health card.',
+      reward: 500, overdue: false, dueDate: today, source: 'calendar',
+    },
+    {
+      id: 'sync', title: 'Team sync', category: 'work', chapter: 'morning',
+      time: '11:00', area: 'Kødbyen', place: 'The office, Høkerboderne 10', lat: 55.66837, lng: 12.55738,
+      cost: 'Free', tip: 'Have one update ready and keep it short.',
+      reward: 400, overdue: false, dueDate: today, source: 'calendar',
+    },
+    {
+      id: 'haircut', title: 'Haircut on Jægersborggade', category: 'barber', chapter: 'afternoon',
+      time: '13:30', area: 'Nørrebro', place: 'Barber shop, Jægersborggade 20', lat: 55.69251, lng: 12.54443,
+      cost: '≈ 350 kr', tip: 'Save a photo of the cut you want.',
+      reward: 350, overdue: false, dueDate: today, source: 'email',
+    },
+    {
+      id: 'parcel', title: 'Grab the parcel', category: 'parcel', chapter: 'afternoon',
+      time: '15:00', area: 'Nørrebro', place: 'Parcel shop, Nørrebrogade 160', lat: 55.69575, lng: 12.54696,
+      cost: 'Already paid', tip: 'Show the pickup code from the email.',
+      reward: 250, overdue: false, dueDate: today, source: 'email',
+    },
+    {
+      id: 'jacket', title: 'Pick up the winter jacket', category: 'clothes', chapter: 'afternoon',
+      time: '16:15', area: 'Indre By', place: 'Clothes shop, Købmagergade 30', lat: 55.68028, lng: 12.57889,
+      cost: '≈ 1.200 kr', tip: 'Try it on over a thick sweater.',
+      reward: 300, overdue: false, dueDate: today, source: 'reminder',
+    },
+    {
+      id: 'groceries', title: 'Stock up on groceries', category: 'groceries', chapter: 'evening',
+      time: '17:30', area: 'Nørrebro', place: 'Supermarket, Nørrebrogade 52', lat: 55.6897, lng: 12.55624,
+      cost: '≈ 250 kr', tip: 'Bring bags and the empty bottles for pant.',
+      reward: 200, overdue: false, dueDate: today, source: 'reminder',
+    },
+    {
+      id: 'gym', title: 'Leg day', category: 'gym', chapter: 'evening',
+      time: '19:00', area: 'Vesterbro', place: 'Gym, Vesterbrogade 100', lat: 55.67205, lng: 12.54705,
+      cost: 'Already paid', tip: 'Pack a towel and a padlock.',
+      reward: 300, overdue: false, dueDate: today, source: 'calendar',
+    },
+    {
+      id: 'electricity', title: 'Pay the electricity bill', category: 'bill', chapter: 'anytime',
+      time: null, area: null, place: null, lat: null, lng: null,
+      cost: '642 kr', tip: 'Pay it from your banking app.',
+      reward: 150, overdue: false, dueDate: day(4), source: 'email',
+    },
+  ];
+  // A new id each day, so tomorrow's demo starts unfinished.
+  return missions.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
+}

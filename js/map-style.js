@@ -1,0 +1,57 @@
+// A small MapLibre style on OpenFreeMap's OpenMapTiles data: only water, parks,
+// buildings, rails, roads and district names. No shops, no street names.
+import { MAP } from './config.js';
+
+const c = MAP.colors;
+const classIn = (...names) => ['match', ['get', 'class'], names, true, false];
+const width = (z11, z14, z18) => ['interpolate', ['exponential', 1.5], ['zoom'], 11, z11, 14, z14, 18, z18];
+
+const fill = (id, layer, color, filter, extra = {}) => ({
+  id, type: 'fill', source: 'osm', 'source-layer': layer,
+  ...(filter && { filter }), paint: { 'fill-color': color }, ...extra,
+});
+const road = (id, classes, lineWidth, extra = {}) => ({
+  id, type: 'line', source: 'osm', 'source-layer': 'transportation',
+  filter: ['all', classIn(...classes), ['!=', ['get', 'brunnel'], 'tunnel']],
+  layout: { 'line-cap': 'round', 'line-join': 'round' },
+  paint: { 'line-color': c.road, 'line-width': lineWidth, ...extra.paint },
+  ...(extra.minzoom && { minzoom: extra.minzoom }),
+});
+
+export const mapStyle = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+    waypoint: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+  },
+  layers: [
+    { id: 'land', type: 'background', paint: { 'background-color': c.land } },
+    fill('wood', 'landcover', c.park, classIn('wood', 'grass')),
+    fill('park', 'park', c.park),
+    fill('cemetery', 'landuse', c.park, classIn('cemetery')),
+    fill('water', 'water', c.water, ['!=', ['get', 'brunnel'], 'tunnel']),
+    { id: 'waterway', type: 'line', source: 'osm', 'source-layer': 'waterway',
+      filter: ['!=', ['get', 'brunnel'], 'tunnel'],
+      paint: { 'line-color': c.water, 'line-width': width(1, 2, 8) } },
+    fill('building', 'building', c.building, null, { minzoom: 13.5 }),
+    road('rail', ['rail', 'transit'], width(0.6, 1, 2), { paint: { 'line-opacity': 0.7 } }),
+    road('path', ['path', 'pedestrian'], width(0.2, 0.7, 4), { minzoom: 13.5, paint: { 'line-opacity': 0.6 } }),
+    road('minor', ['minor', 'service', 'track'], width(0.3, 1.5, 12), { minzoom: 11.5, paint: { 'line-opacity': 0.8 } }),
+    road('major', ['tertiary', 'secondary', 'primary', 'trunk'], width(1.2, 4, 22)),
+    road('motorway', ['motorway'], width(2, 5, 26)),
+    { id: 'waypoint-glow', type: 'line', source: 'waypoint',
+      layout: { 'line-cap': 'round' },
+      paint: { 'line-color': c.waypoint, 'line-width': 12, 'line-opacity': 0.22, 'line-blur': 8 } },
+    { id: 'waypoint', type: 'line', source: 'waypoint',
+      paint: { 'line-color': c.waypoint, 'line-width': 4, 'line-dasharray': [2, 1.4] } },
+    { id: 'district', type: 'symbol', source: 'osm', 'source-layer': 'place',
+      minzoom: 10, maxzoom: 16, filter: classIn('suburb', 'quarter', 'borough'),
+      layout: {
+        'text-field': ['coalesce', ['get', 'name:da'], ['get', 'name']],
+        'text-font': ['Noto Sans Bold'], 'text-size': 10, 'text-transform': 'uppercase',
+        'text-letter-spacing': 0.18, 'text-max-width': 8, 'text-padding': 12,
+      },
+      paint: { 'text-color': c.label, 'text-halo-color': c.land, 'text-halo-width': 1.4 } },
+  ],
+};

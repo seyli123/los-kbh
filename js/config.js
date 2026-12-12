@@ -1,0 +1,51 @@
+// Everything you might want to tweak lives here.
+
+// To add a category: pick an icon name from icons.js, a colour, and a default
+// reward (used when a mission arrives without one).
+export const CATEGORIES = {
+  barber:    { label: 'Barber',      icon: 'scissors',  color: '#ff5c9d', reward: 350 },
+  health:    { label: 'Dentist & doctor', icon: 'tooth',     color: '#ff5c9d', reward: 500 },
+  clothes:   { label: 'Clothes shop', icon: 'shirt',    color: '#ffd23d', reward: 300 },
+  groceries: { label: 'Supermarket', icon: 'cart',      color: '#ffd23d', reward: 200 },
+  parcel:    { label: 'Parcel pickup', icon: 'box',     color: '#ffd23d', reward: 250 },
+  work:      { label: 'Work',        icon: 'briefcase', color: '#ffae6b', reward: 400 },
+  gym:       { label: 'Gym',         icon: 'dumbbell',  color: '#2de2c9', reward: 300 },
+  laundry:   { label: 'Laundry',     icon: 'washer',    color: '#7aa7ff', reward: 250 },
+  home:      { label: 'Safehouse',   icon: 'house',     color: '#7aa7ff', reward: 200 },
+  bill:      { label: 'Payment',     icon: 'banknote',  color: '#b46bff', reward: 150 },
+  other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
+};
+
+// The order is the order of the story. Overdue missions always go in `heat`.
+export const CHAPTERS = [
+  { id: 'heat',      label: 'The heat is on' },
+  { id: 'morning',   label: 'Morning' },
+  { id: 'afternoon', label: 'Afternoon' },
+  { id: 'evening',   label: 'Evening' },
+  { id: 'anytime',   label: 'Anytime' },
+];
+
+export const MAX_STARS = 5;
+
+export const MAP = {
+  // Where the map opens until the phone reports a position (Nørrebro).
+  fallbackCenter: [12.5535, 55.6905],
+  zoom: 13.4,
+  colors: {
+    land: '#0d0a14',
+    building: '#15101f',
+    water: '#1a2a46',
+    park: '#17271f',
+    road: '#2e2540',
+    label: '#8d82a1',
+    waypoint: '#b46bff',
+  },
+};
+
+export const TRAVEL = {
+  detour: 1.3,        // streets are longer than a straight line
+  bikeKmh: 15,
+  walkKmh: 5,
+  walkUnderKm: 0.5,   // closer than this: walk
+  maxBikeMinutes: 90, // further than this: show the distance instead
+};

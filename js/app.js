@@ -1,0 +1,255 @@
+import { CATEGORIES, MAX_STARS } from './config.js';
+import { travelText, watchPosition } from './geo.js';
+import { html, raw, render } from './html.js';
+import { icon } from './icons.js';
+import { createMap } from './map.js';
+import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere } from './missions.js';
+import { complete, getCash, getLastPosition, isDone, saveLastPosition, undo } from './store.js';
+
+const $ = (selector) => document.querySelector(selector);
+const app = $('#app');
+const card = $('#card');
+const banner = $('#banner');
+
+const state = {
+  tab: 'map',
+  missions: [],
+  selectedId: null,
+  me: null,
+  locationOff: false,
+};
+let map = null;
+const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.css
+
+const dollars = (n) => `$${n.toLocaleString('en-US')}`;
+const svg = (...args) => raw(icon(...args));
+const find = (id) => state.missions.find((m) => m.id === id);
+
+/* ---------- Header and tabs ---------- */
+
+let shownCash = getCash();
+let cashFrame = 0;
+
+function renderHud() {
+  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const left = countLeft(state.missions);
+  const onMap = state.tab === 'map';
+  $('#hud-title').textContent = onMap ? 'KØBENHAVN' : "TODAY'S STORY";
+  render($('#hud-sub'), onMap
+    ? date
+    : html`${date}<br><span class="left">${left} ${left === 1 ? 'mission' : 'missions'} left</span>`);
+
+  const level = wantedLevel(state.missions);
+  const stars = $('#stars');
+  stars.setAttribute('aria-label', `Wanted level ${level} of ${MAX_STARS}`);
+  render(stars, Array.from({ length: MAX_STARS }, (_, i) =>
+    html`<span class="${i < level ? 'on' : ''}">${svg('star', 16, 2)}</span>`));
+
+  for (const button of document.querySelectorAll('[data-tab-btn]')) {
+    const tab = button.dataset.tabBtn;
+    button.toggleAttribute('aria-current', tab === state.tab);
+    render(button, tab === 'map'
+      ? html`${svg('map', 20)}<span>Map</span>`
+      : html`${svg('list', 20)}<span>Missions</span>${left > 0 && html`<b class="badge">${left}</b>`}`);
+  }
+  countCash();
+}
+
+// Roll the number towards the real total instead of snapping to it.
+function countCash() {
+  cancelAnimationFrame(cashFrame);
+  const from = shownCash;
+  const to = getCash();
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, Math.max(0, (now - start) / 600));
+    shownCash = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
+    $('#cash').textContent = dollars(shownCash);
+    if (t < 1 && from !== to) cashFrame = requestAnimationFrame(step);
+  };
+  step(start);
+}
+
+function setTab(tab) {
+  if (tab === state.tab) {
+    if (tab === 'map') { closeCard(); map?.recenter(); }
+    else $('#missions-view').scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  state.tab = tab;
+  app.dataset.tab = tab;
+  // Going to the map with a card open keeps it, so the route shows up.
+  const selected = find(state.selectedId);
+  if (tab === 'missions' || (selected && !hasLocation(selected))) closeCard();
+  renderHud();
+}
+
+/* ---------- Missions tab ---------- */
+
+function renderStory() {
+  render($('#story'), byChapter(state.missions).map((chapter) => html`
+    <section class="chapter ${chapter.id}">
+      <h2>${chapter.label}</h2>
+      <ul>${chapter.missions.map(row)}</ul>
+    </section>`));
+}
+
+function row(m) {
+  const done = isDone(m.id);
+  const category = CATEGORIES[m.category];
+  return html`
+    <li class="row ${done && 'done'} ${m.overdue && 'overdue'}" style="--color:${category.color}">
+      <button type="button" class="row-main" data-open="${m.id}">
+        <span class="disc">${svg(category.icon, 20, 2.2)}</span>
+        <span class="row-text">
+          <span class="row-title">${m.title}</span>
+          <span class="row-when">${whenWhere(m)}</span>
+        </span>
+        <span class="row-reward">+${dollars(m.reward)}</span>
+      </button>
+      <button type="button" class="row-check" data-toggle="${m.id}" aria-pressed="${done}"
+              aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}"><span>${svg('check', 16, 3)}</span></button>
+    </li>`;
+}
+
+/* ---------- Detail card ---------- */
+
+function gettingThere(m) {
+  if (!hasLocation(m)) return 'From anywhere';
+  if (state.locationOff) return 'Location is off';
+  return state.me ? travelText(state.me, m) : 'Finding you…';
+}
+
+function openCard(id) {
+  const m = find(id);
+  if (!m) return;
+  state.selectedId = id;
+  const done = isDone(id);
+  const category = CATEGORIES[m.category];
+  card.style.setProperty('--color', category.color);
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg(category.icon, 18, 2.4)}</span>
+      <span class="card-category">${category.label}</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    <h2 class="card-title">${m.title}</h2>
+    <p class="card-when ${m.overdue && 'overdue'}">${whenWhere(m)}</p>
+    <div class="card-facts">
+      <div><span>Cost</span><strong>${m.cost || 'Unknown'}</strong></div>
+      <div><span>Getting there</span><strong id="travel">${gettingThere(m)}</strong></div>
+    </div>
+    ${(m.place || m.tip) && html`<div class="card-info">
+      ${m.place && html`<p class="card-place">${m.place}</p>`}
+      ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
+    </div>`}
+    <button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
+      ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
+    </button>`);
+  card.inert = false;
+  app.classList.add('card-open');
+  showRoute(m);
+}
+
+function showRoute(m) {
+  const onMap = hasLocation(m) && !isDone(m.id);
+  map?.select(onMap ? m : null, card.offsetHeight + TAB_BAR_AND_GAP);
+}
+
+function closeCard() {
+  if (state.selectedId === null) return;
+  state.selectedId = null;
+  card.inert = true;
+  app.classList.remove('card-open');
+  map?.select(null);
+}
+
+/* ---------- Completing ---------- */
+
+function toggle(id) {
+  const m = find(id);
+  if (!m) return;
+  const wasDone = isDone(id);
+  if (wasDone) undo(id); else complete(m);
+  closeCard();
+  renderHud();
+  renderStory();
+  syncBlips();
+  if (wasDone) hideBanner(); else showBanner(m);
+}
+
+const syncBlips = () => map?.setMissions(state.missions.filter((m) => hasLocation(m) && !isDone(m.id)));
+
+let bannerTimer = 0;
+function showBanner(m) {
+  clearTimeout(bannerTimer);
+  render(banner, html`
+    <div class="banner-in">
+      <strong>Mission passed</strong>
+      <span class="banner-title">${m.title}</span>
+      <span class="banner-cash">+${dollars(m.reward)}</span>
+    </div>`);
+  banner.classList.add('show');
+  bannerTimer = setTimeout(hideBanner, 2000);
+}
+function hideBanner() {
+  clearTimeout(bannerTimer);
+  banner.classList.remove('show');
+}
+
+/* ---------- Start ---------- */
+
+app.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-close], #scrim');
+  if (!target) return;
+  const { tabBtn, open, toggle: toggleId } = target.dataset;
+  if (tabBtn) setTab(tabBtn);
+  else if (open) openCard(open);
+  else if (toggleId) toggle(toggleId);
+  else closeCard();
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
+
+function startLocation() {
+  const refreshTravel = () => {
+    const selected = find(state.selectedId);
+    if (selected) $('#travel').textContent = gettingThere(selected);
+  };
+  watchPosition((position) => {
+    state.me = position;
+    state.locationOff = false;
+    saveLastPosition(position);
+    map?.setMe(position);
+    refreshTravel();
+  }, (error) => {
+    // A timeout just means the fix is slow; only a refusal (or no GPS) is "off".
+    if (!error || error.code === error.PERMISSION_DENIED) state.locationOff = true;
+    refreshTravel();
+  });
+}
+
+async function start() {
+  renderHud();
+  startLocation();
+  state.missions = await loadMissions();
+  renderHud();
+  renderStory();
+
+  // The map is the heavy part; the rest of the app works without it.
+  try {
+    map = await createMap($('#map'), {
+      start: getLastPosition(),
+      onBlip: openCard,
+      onBackground: closeCard,
+    });
+  } catch (error) {
+    console.error('The map could not load', error);
+    return;
+  }
+  syncBlips();
+  if (state.me) map.setMe(state.me);
+  const selected = find(state.selectedId);
+  if (selected) showRoute(selected);
+}
+
+start();

@@ -1,0 +1,7 @@
+# Never commit secrets or personal data
+.env
+.env.*
+*.local.*
+secrets*
+node_modules/
+.DS_Store
