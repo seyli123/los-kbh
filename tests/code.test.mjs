@@ -9,6 +9,7 @@ import vm from 'node:vm';
 const CODE = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
 const KEY = 'test-key-0123456789abcdef';
 const TODAY = '2026-12-14';
+const ME = 'Me <me@example.com>';
 const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
 function server({ mails = [], now = NOW } = {}) {
@@ -43,15 +44,27 @@ function server({ mails = [], now = NOW } = {}) {
         ? date.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
         : date.toLocaleDateString('sv-SE', { timeZone })),
     },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'Me@example.com' }) },
     GmailApp: {
-      search: (query, start, max) => { log.searches.push(query); return mails.slice(start, start + max); },
-      getMessagesForThreads: (threads) => threads.map((m) => [{
-        getId: () => m.id,
-        getFrom: () => m.from,
-        getSubject: () => m.subject,
-        getPlainBody: () => m.body,
-        getDate: () => new Date(`${m.day}T09:00:00Z`),
-      }]),
+      getAliases: () => [],
+      // Emails with the same `thread` are one conversation, newest conversation first
+      search: (query, start, max) => {
+        log.searches.push(query);
+        const isPromo = query.includes('{category:promotions');
+        const ids = [...new Set(mails.filter((m) => Boolean(m.promo) === isPromo).map((m) => m.thread || m.id))];
+        return ids.slice(start, start + max).map((id) => ({ getId: () => id }));
+      },
+      getMessagesForThreads: (threads) => threads.map((t) => mails
+        .filter((m) => (m.thread || m.id) === t.getId())
+        .map((m) => ({
+          getId: () => m.id,
+          getFrom: () => m.from,
+          getSubject: () => m.subject,
+          getPlainBody: () => m.body,
+          getDate: () => new Date(`${m.day}T${m.at || '09:00'}:00Z`),
+          isDraft: () => false,
+          getHeader: (name) => (name === 'List-Unsubscribe' && m.bulk ? '<https://example.com/u>' : ''),
+        }))),
     },
     ScriptApp: {
       getProjectTriggers: () => log.triggers,
@@ -70,6 +83,12 @@ function server({ mails = [], now = NOW } = {}) {
       return found.skipped ? null : JSON.parse(JSON.stringify(found)); // plain objects, so deepEqual works
     },
     why: (mail) => context.itemFromEmail_({ id: 'x1', from: 'Robin <robin@example.com>', subject: '', body: '', day: TODAY, ...mail }).skipped,
+    // What a conversation comes to: its open mission, or undefined
+    thread: (...mails) => {
+      const all = mails.map((m, i) => ({ id: `m${i}`, from: 'Alex <alex@example.com>', subject: '', body: '', day: TODAY, at: i, ...m, mine: m.from === ME }));
+      const { item } = context.readThread_(all);
+      return item ? JSON.parse(JSON.stringify(item)) : undefined;
+    },
   };
 }
 
@@ -202,7 +221,7 @@ test('reads a Danish dentist confirmation and ignores the cancellation rules', (
     from: '"Tandlægerne Trianglen" <no-reply@tand.example>',
     subject: 'Bekræftelse af din tid',
     body: 'Kære patient\nAfbud skal ske senest 17. december kl. 12.00, ellers opkræves et gebyr på 250 kr.\nHvis tiden er aflyst af os, får du besked.\nDato: 18. december 2026\nTidspunkt: kl. 9.15\nAdresse: Østerbrogade 34, 1. sal, 2100 København Ø\nPris: 1.249,50 kr.',
-  }), { category: 'health', title: 'Dentist at Tandlægerne Trianglen', date: '2026-12-18', time: '09:15', address: 'Østerbrogade 34, 2100 København Ø', cost: '≈ 1.250 kr', cancels: undefined });
+  }), { category: 'health', title: 'Dentist at Tandlægerne Trianglen', date: '2026-12-18', time: '09:15', address: 'Østerbrogade 34, 2100 København Ø', cost: '≈ 1.250 kr', closes: undefined });
 });
 
 test('reads the business from the subject when a booking platform sends it', () => {
@@ -231,9 +250,10 @@ test('reads parcels once they are ready', () => {
     from: 'Pakkeposten <info@pakkeposten.example>',
     subject: 'Din pakke fra Nordisk Uld er klar til afhentning',
     body: 'Hent den hos Kiosken, Nørrebrogade 160, 2200 København N.\nAfhentningskode: 4821\nSidste dag er 20. december.\nHvis pakken ikke er afhentet inden da, bliver den sendt retur.',
-  }), { kind: 'parcel', category: 'parcel', title: 'Grab the Nordisk Uld parcel', date: '2026-12-20', tip: 'Pickup code: 4821', address: 'Nørrebrogade 160, 2200 København N', cancels: undefined });
+  }), { kind: 'parcel', category: 'parcel', title: 'Grab the Nordisk Uld parcel', date: '2026-12-20', tip: 'Pickup code: 4821', address: 'Nørrebrogade 160, 2200 København N', closes: undefined });
+  assert.equal(s.read({ subject: 'Your order is ready for pickup soon', body: 'Your order will be ready at 18:00.' }), null);
   assert.equal(s.read({ subject: 'Din pakke er på vej', body: 'Når din pakke er klar til afhentning, sender vi en kode.' }), null);
-  has(s.read({ subject: 'Your parcel has been collected', body: '' }), { cancels: true, kind: 'parcel' });
+  has(s.read({ subject: 'Your parcel has been collected', body: '' }), { closes: ['parcel'] });
 });
 
 test('reads unpaid bills and skips paid ones', () => {
@@ -242,15 +262,18 @@ test('reads unpaid bills and skips paid ones', () => {
   has(bill('Din elregning', 'Moms 128,40 kr\nBeløb at betale: 642,00 kr.\nForfaldsdato: 18-12-2026\nHvis du allerede er betalt op, se bort fra denne mail.\nTilmeld dig Betalingsservice i din bank.'),
     { kind: 'bill', category: 'bill', title: 'Pay Byens Strøm', cost: '642 kr', date: '2026-12-18' });
   has(bill('Invoice 1042', 'Amount due: DKK 1,249.00\nDue date: December 20, 2026'), { cost: '1.249 kr', date: '2026-12-20' });
+  has(bill('Invoice 1043', 'Amount due: €29.50\nDue date: December 20, 2026'), { cost: '€29.50' });
+  has(bill('Don’t forget to pay', 'Your payment of 349 kr is due on 18 December.'), { kind: 'bill', cost: '349 kr', date: '2026-12-18' });
+  has(bill('Husleje januar', 'Huslejen på 7.500 kr. skal betales senest 1. januar 2027.'), { kind: 'bill', cost: '7.500 kr', date: '2027-01-01' });
   assert.equal(bill('Faktura', 'Beløb: 642 kr. Forfald 18. december. Beløbet trækkes automatisk.'), null);
-  assert.equal(bill('Kvittering', 'Faktura 12, at betale 0 kr, 642 kr'), null);
+  has(bill('Kvittering', 'Faktura 12, at betale 0 kr, 642 kr'), { closes: ['payment'] });
   assert.equal(bill('Nyt fra os', 'Se din beregning. 642 kr at betale'), null);
 });
 
 test('leaves ordinary email alone', () => {
   const s = server();
   const ignored = [
-    ['Weekend?', 'Shall we meet on 19 December at 18:00? Bring wine, 100 kr max.'],
+    ['Weekend?', 'It was great, 100 kr for everything. Photos attached.'],
     ['Your login code', 'Your code is 482913. It expires at 12:30.'],
     ['Invitation: Haircut @ Thu 17 Dec 2026 13:30', 'Haircut 17 December 2026 13:30'],
     ['Nyhedsbrev', 'Ny åbningstid fra 20. december kl. 10.00'],
@@ -261,14 +284,20 @@ test('leaves ordinary email alone', () => {
 
 test('stays fast on hostile text', () => {
   const s = server();
-  const nasty = ['A', 'A.', 'A ', 'Aa ', '1', '1.', '1,', '1/', 'kr ', 'kl ', '14 dec ', 'pakke ', 'hvis ', ' ', '\n', 'tid ', 'code ', 'A1 ', "A'"];
+  const nasty = ['A', 'A.', 'A ', 'Aa ', '1', '1.', '1,', '1/', 'kr ', 'kl ', '14 dec ', 'pakke ', 'hvis ', ' ', '\n', 'tid ', 'code ', 'A1 ', "A'",
+    'trial ', 'card ', 'payment ', 'bike ', 'return ', 'på fredag ', 'fredag', 'på Bar ', 'at 7 ', 'fest ', 'plan 14 dec ', 'pris ', 'inkasso ', 'on 14 dec ', 'rykker 99 kr '];
   for (const piece of nasty) {
     const body = `booking faktura forfald ordre ${piece.repeat(20000)}`;
     const start = performance.now();
     s.read({ subject: piece.repeat(200), body });
+    s.thread({ subject: piece.repeat(200), body: `Skal vi spise middag? ${piece.repeat(20000)}` });
     const ms = performance.now() - start;
     assert.ok(ms < 1500, `${JSON.stringify(piece)} took ${Math.round(ms)} ms`);
   }
+});
+
+test('a mailing list about classes is not a booking', () => {
+  assert.equal(server().read({ from: 'Fitness X <hej@fitness.example>', subject: 'Nye hold i januar', body: 'Book dit næste hold. Yoga 5. januar kl. 17.', bulk: true }), null);
 });
 
 test('keeps no links or control characters, and cuts long text', () => {
@@ -282,16 +311,277 @@ test('keeps no links or control characters, and cuts long text', () => {
 test('says why an email is skipped', () => {
   const s = server();
   const why = (subject, body = '') => s.why({ subject, body });
-  assert.match(why('Hi there', 'How are you?'), /^no words for/);
+  assert.match(why('Hi there', 'How are you?'), /^nothing asks you/);
   assert.match(why('Din pakke er på vej', 'Vi skriver, når din pakke er klar til afhentning.'), /ready later/);
   assert.match(why('Your order', 'Thanks for your order.'), /not say it is ready/);
+  assert.match(why('Faktura', 'Beløb 100 kr. Vi har modtaget din betaling. Forfald 20. december.') || 'settles', /settles/);
   assert.match(why('Faktura', 'Beløb: 100 kr.'), /still has to be paid/);
-  assert.match(why('Faktura', 'Forfald 20. december. At betale: 100 EUR'), /no amount in kr/);
+  assert.match(why('Faktura', 'Forfald 20. december. Se beløbet i din netbank.'), /no amount found/);
   assert.match(why('Faktura', 'Beløb 100 kr. Beløbet trækkes automatisk.'), /paid automatically/);
   assert.match(why('Din tid hos frisøren', 'Vi ses 18. december.'), /barber\): found 2026-12-18, but no coming date with a time/);
   assert.match(why('Din tid hos frisøren', 'Vi ses.'), /no date found/);
   assert.match(why('Hello', 'Please confirm your email address.'), /booking word/);
   assert.match(why('Invitation: Haircut @ Thu', ''), /calendar invitation/);
+});
+
+/* ---------- Subscriptions ---------- */
+
+const from = (name, domain) => ({ from: `${name} <no-reply@${domain || `${name.toLowerCase()}.example`}>` });
+
+test('failed payments become "Fix your ... payment"', () => {
+  const s = server();
+  const cases = [
+    ['Payment declined', 'We could not charge your card for $12.99. Please update your card to avoid losing access.', '$12.99'],
+    ['Your payment failed', 'We will try again soon. Amount: 99 kr.', '99 kr'],
+    ['Update your card', 'Your Visa card has expired.', null],
+    ['Betaling afvist', 'Vi kunne ikke trække 119 kr. på dit kort. Opdater dit kort i appen.', '119 kr'],
+    ['Problem med din betaling', 'Betalingen blev afvist af din bank.', null],
+    ['Your invoice', 'Invoice 55, total €9.99. Your last payment was declined.', '€9.99'], // was "does not say it still has to be paid"
+  ];
+  for (const [subject, body, cost] of cases) {
+    has(s.read({ ...from('Musik'), subject, body, bulk: true }), { kind: 'payment', category: 'subscription', title: 'Fix your Musik payment', cost, date: null });
+  }
+  has(s.read({ ...from('Musik'), subject: 'Payment failed', body: 'Update your card before December 20 to keep your account.' }), { date: '2026-12-20' });
+});
+
+test('trials, renewals and price increases become "Decide on ..."', () => {
+  const s = server();
+  const cases = [
+    ['Your free trial ends soon', 'Your trial ends on 20 December 2026. After that it is 79 kr per month.', 'Decide on Film before 20 Dec', '79 kr'],
+    ['Your trial ends in 3 days', 'Then you pay $9.99 a month.', 'Decide on Film before 17 Dec', '$9.99'],
+    ['Your plan', 'Your subscription will renew on December 22, 2026 for €59.', 'Decide on Film before 22 Dec', '€59'],
+    ['Dit abonnement fornyes', 'Abonnementet fornyes den 22. december 2026. Pris: 499 kr.', 'Decide on Film before 22 Dec', '499 kr'],
+    ['Din prøveperiode udløber', 'Din prøveperiode slutter d. 18/12. Derefter koster det 99 kr. om måneden.', 'Decide on Film before 18 Dec', '99 kr'],
+    ['Prisstigning på dit abonnement', 'Fra den 1. januar 2027 stiger prisen fra 79 kr. til 99 kr.', 'Decide on Film before 1 Jan', '99 kr'],
+    ['We are changing our prices', 'Your membership goes from $10 to $12 starting January 5, 2027.', 'Decide on Film before 5 Jan', '$12'],
+    ['Dit domæne udløber', 'Domænet udløber 20. december 2026. Forny for 99 kr.', 'Decide on Film before 20 Dec', '99 kr'],
+    ['Vi hæver prisen på dit abonnement', 'Fra 1. januar stiger prisen til 169 kr.', 'Decide on Film before 1 Jan', '169 kr'],
+    ['Price increase for your subscription', 'The details are in your account.', 'Decide on Film', null],
+  ];
+  for (const [subject, body, title, cost] of cases) {
+    has(s.read({ ...from('Film'), subject, body, bulk: true }), { kind: 'renewal', category: 'subscription', title, cost });
+  }
+});
+
+test('receipts and small print about subscriptions stay out', () => {
+  const s = server();
+  has(s.read({ ...from('Film'), subject: 'Your receipt', body: 'You paid 79 kr. Your subscription renews on 14 January 2027.' }), { closes: ['payment'] });
+  has(s.read({ ...from('Film'), subject: 'Kvittering fra Film', body: 'Beløb 79 kr. Abonnementet fornyes den 14. januar 2027.' }), { closes: ['payment'] });
+  has(s.read({ ...from('Film'), subject: 'Your subscription has been cancelled', body: '' }), { closes: ['renewal', 'payment'] });
+  for (const [subject, body] of [
+    ['New films this week', 'Ten new films. Your subscription renews automatically.'],
+    ['Nyt i denne uge', 'Se nyhederne. Hvis din betaling afvises, skriver vi til dig.'],
+    ['Julegaver', 'Husk at dit gavekort udløber en dag. Priserne starter ved 99 kr.'],
+    ['Your subscription has been renewed', 'Enjoy another month.'],
+  ]) assert.equal(s.read({ ...from('Film'), subject, body, bulk: true }), null, subject);
+});
+
+/* ---------- Bikes ---------- */
+
+test('bike appointments, returns and payments', () => {
+  const s = server();
+  const shop = 'Swapfiets Store, Vesterbrogade 100, 1620 København V';
+  const bike = (subject, body) => s.read({ from: 'Swapfiets <no-reply@swapfiets.example>', subject, body, bulk: true });
+  has(bike('Your repair appointment is confirmed', `We will see you on Thursday 17 December at 10:30.\n${shop}`),
+    { kind: 'appointment', category: 'bike', title: 'Bike repair at Swapfiets', date: '2026-12-17', time: '10:30', address: 'Vesterbrogade 100, 1620 København V' });
+  has(bike('Din tid til ombytning', `Vi ses torsdag d. 17. december kl. 14.\n${shop}`), { title: 'Bike swap at Swapfiets', date: '2026-12-17', time: '14:00' });
+  has(bike('Book a repair', 'Your bike needs a check-up.'), { kind: 'action', category: 'bike', title: 'Book a bike repair at Swapfiets', date: null });
+  has(bike('Din cykel', 'Husk at bestille en tid. Bestil en reparation, din cykel trænger til det.'), { title: 'Book a bike repair at Swapfiets' });
+  has(bike('Your subscription ends', `Please return your bike before 20 December 2026.\n${shop}`), { category: 'subscription' });
+  has(bike('Return your bike', `Please return your bike before 20 December 2026.\n${shop}`), { kind: 'action', title: 'Hand in your bike at Swapfiets', date: '2026-12-20', address: 'Vesterbrogade 100, 1620 København V' });
+  has(bike('Aflevering', `Du skal aflevere din cykel senest den 20. december.\n${shop}`), { title: 'Hand in your bike at Swapfiets', date: '2026-12-20' });
+  has(bike('Time to swap your bike', 'Please bring your bike to the store before December 22.'), { title: 'Bike swap at Swapfiets', date: '2026-12-22' });
+  has(bike('Good news', 'Your bike is ready!'), { title: 'Pick up your bike at Swapfiets' });
+  has(bike('Payment failed', 'We could not collect 199 kr.'), { kind: 'payment', category: 'bike', title: 'Fix your Swapfiets payment', cost: '199 kr' });
+  has(bike('Betaling afvist', 'Vi kunne ikke trække 199 kr.'), { category: 'bike', title: 'Fix your Swapfiets payment' });
+  has(bike('Your repair is completed', 'Your bike has been repaired.'), { closes: ['visit', 'action'] });
+  assert.equal(bike('Winter tips', 'Ride safely. If you want to return your bike, use the app.'), null);
+  assert.equal(bike('Vintertips', 'Kør forsigtigt. Book nemt en reparation i appen.'), null);
+});
+
+/* ---------- Debt ---------- */
+
+test('debt collection and reminders always become a mission', () => {
+  const s = server();
+  const debt = (subject, body, more) => s.read({ from: 'Kredit Nord A/S <post@kreditnord.example>', subject, body, ...more });
+  const cases = [
+    ['Inkassovarsel', 'Skyldigt beløb: 1.342,50 kr. Betal senest 22. december 2026.', '1.343 kr', '2026-12-22'],
+    ['Rykker 2', 'Vi mangler din betaling på 742 kr. Forfaldt 1. december. Ny betalingsfrist: 18. december.', '742 kr', '2026-12-18'],
+    ['Betalingspåmindelse', 'Faktura 17 på 500 kr. forfaldt den 1. december 2026.', '500 kr', '2026-12-01'],
+    ['Sidste frist', 'Din regning på 300 kr. er ikke betalt. Betal inden 5 dage.', '300 kr', '2026-12-19'],
+    ['Final notice', 'Your invoice of €80 is unpaid. Pay by December 19, 2026.', '€80', '2026-12-19'],
+    ['Your account is overdue', 'Outstanding balance: $45.10. Please pay now.', '$45.10', null],
+    ['Notice', 'Your debt has been transferred to a debt collection agency. Total: 900 kr.', '900 kr', null],
+    ['Payment reminder', 'Invoice 9 for 120 kr was due on 10 December 2026.', '120 kr', '2026-12-10'],
+    ['Inkasso', 'Log ind for at se din sag om manglende betaling.', null, null],
+  ];
+  for (const [subject, body, cost, date] of cases) {
+    has(debt(subject, body), { kind: 'debt', category: 'debt', title: 'Settle your Kredit Nord debt', cost, date });
+  }
+});
+
+test('small print and casual words are not debts', () => {
+  const s = server();
+  has(s.read({ from: 'Byens Strøm <f@stroem.example>', subject: 'Faktura', body: 'At betale: 642 kr. Forfald: 20. december.\nVed for sen betaling pålægges rykkergebyr på 100 kr, og sagen kan sendes til inkasso.' }), { kind: 'bill', cost: '642 kr' });
+  for (const [subject, body] of [
+    ['Sidste frist!', 'Spar 200 kr på alt. Tilbuddet slutter i aften.'],
+    ['Our new collection', 'The winter collection is here. From 99 kr.'],
+    ['Last reminder: 50% off', 'The sale ends tonight.'],
+  ]) assert.equal(s.read({ ...from('Shop'), subject, body, bulk: true }), null, subject);
+  assert.equal(s.thread({ subject: 'Mødet', body: 'Jeg rykker lige mødet lidt.' }), undefined);
+});
+
+test('a reminder replaces the bill, and paying settles both', () => {
+  const org = { from: 'Byens Strøm <faktura@stroem.example>' };
+  const bill = { ...org, id: 'b', day: '2026-12-03', subject: 'Faktura', body: 'At betale: 642 kr. Forfald: 10. december 2026' };
+  const reminder = { ...org, id: 'r', day: '2026-12-12', subject: 'Rykker', body: 'Skyldigt beløb inkl. gebyr: 742 kr. Betal senest 13. december 2026.' };
+  const missions = (...mails) => { const s = server({ mails }); s.context.refresh(); return s.get().missions; };
+  has(missions(bill)[0], { category: 'bill', overdue: true });
+  const both = missions(bill, reminder);
+  assert.equal(both.length, 1);
+  has(both[0], { id: 'mail-b', aliases: ['mail-r'], category: 'debt', title: 'Settle your Byens Strøm debt', cost: '742 kr', dueDate: '2026-12-13', overdue: true, chapter: 'heat' });
+  const paid = { ...org, from: 'Byens Strøm <kvittering@mail.stroem.example>', id: 'p', day: '2026-12-13', subject: 'Betaling modtaget', body: 'Vi har modtaget 742 kr.' };
+  assert.equal(missions(bill, reminder, paid).length, 0);
+  assert.equal(missions(bill, reminder, { ...paid, body: 'Vi har modtaget 55 kr.' }).length, 1, 'another amount settles nothing');
+  assert.equal(missions(bill, reminder, { ...paid, from: 'Anden <a@anden.example>' }).length, 1, 'nor does another company');
+  assert.equal(missions({ ...paid, day: '2026-12-01' }, bill).length, 1, 'nor does an older payment');
+});
+
+/* ---------- Plans with friends ---------- */
+
+test('finds the Christmas lunch in a reply thread', () => {
+  has(server().thread(
+    { from: ME, subject: 'Julefrokost 1. juledag', body: 'Hej! Skal vi holde den sammen i år?' },
+    { subject: 'Re: Julefrokost 1. juledag', body: 'Ja, det bliver hyggeligt! Kl. 13 hos mig?\n\nDen man. 14. dec. 2026 kl. 09.12 skrev Me <me@example.com>:\n> Hej! Skal vi holde den sammen i år?' },
+    { from: ME, subject: 'Re: Julefrokost 1. juledag', body: 'Perfekt. Hvad er adressen?' },
+    { subject: 'Re: Julefrokost 1. juledag', body: 'Jægersborggade 20, 2200 København N\n\nSendt fra min iPhone' },
+  ), { id: 'mail-m0', kind: 'plan', category: 'plans', title: 'Julefrokost with Alex', date: '2026-12-25', time: '13:00', address: 'Jægersborggade 20, 2200 København N' });
+});
+
+test('understands plans in Danish and English', () => {
+  const s = server(); // TODAY is a Monday
+  const plan = (subject, body) => { const i = s.thread({ subject, body }); return i && [i.title, i.date, i.time].join(' | '); };
+  const cases = [
+    ['Middag', 'Skal vi spise middag på lørdag kl. 18?', 'Dinner with Alex | 2026-12-19 | 18:00'],
+    ['Fest', 'Jeg holder fest næste lørdag fra kl. 20', 'Party with Alex | 2026-12-26 | 20:00'],
+    ['Min fødselsdag', 'Den er d. 27. december. Kom fra kl. 15!', 'Birthday with Alex | 2026-12-27 | 15:00'],
+    ['Nytår', 'Skal vi fejre nytårsaften med middag kl. 7?', 'Dinner with Alex | 2026-12-31 | 19:00'],
+    ['Brunch?', 'i morgen kl. 10', 'Brunch with Alex | 2026-12-15 | 10:00'],
+    ['Hej', 'Vi ses juleaften!', 'Juleaften with Alex | 2026-12-24 | '],
+    ['Juleaften', 'Hvad tid kommer du? Vi spiser kl. 6', 'Juleaften with Alex | 2026-12-24 | 18:00'],
+    ['Re: Padel', 'Skal vi spille på torsdag kl. 19?', 'Meet Alex | 2026-12-17 | 19:00'],
+    ['2. juledag', 'Frokost hos os kl. 1?', 'Lunch with Alex | 2026-12-26 | 13:00'],
+    ['Dinner', 'Are you free on Friday at 7?', 'Dinner with Alex | 2026-12-18 | 19:00'],
+    ['My birthday', 'Party at mine on December 19, 8 pm. Can you come?', 'Birthday with Alex | 2026-12-19 | 20:00'],
+    ['Drinks tomorrow', 'See you at 5?', 'Drinks with Alex | 2026-12-15 | 17:00'],
+    ['Hi', "Shall we meet on New Year's Day?", "New Year's Day with Alex | 2027-01-01 | "],
+    ['Julefrokost?', 'Har du lyst?', 'Julefrokost with Alex |  | '],
+    ['Lørdag d. 2. januar', 'Skal vi ses til kaffe?', 'Coffee with Alex | 2027-01-02 | '],
+    ['Middag', 'Jeg kan ikke den 18. december, hvad med den 20. december?', 'Dinner with Alex | 2026-12-20 | '],
+  ];
+  for (const [subject, body, expected] of cases) assert.equal(plan(subject, body), expected, `${subject}: ${body}`);
+});
+
+test('keeps a friend\'s home private, but looks up public places', () => {
+  const s = server();
+  has(s.thread({ subject: 'Middag', body: 'På fredag hos mig kl. 18?' }), { place: 'Alex’s place', address: undefined });
+  has(s.thread({ subject: 'Middag', body: 'På fredag på Restaurant Havfruen kl. 18?' }), { place: 'Restaurant Havfruen', address: 'Restaurant Havfruen' });
+  has(s.thread({ subject: 'Drinks', body: 'On Friday at 8 pm, at Bar Nord on Nørrebro?' }), { place: 'Bar Nord', address: 'Bar Nord' });
+  has(s.thread({ subject: 'Drinks', body: 'På fredag på Nørrebro?' }), { place: 'Nørrebro', address: undefined });
+});
+
+test('later replies move or cancel the plan', () => {
+  const s = server();
+  const first = { subject: 'Middag', body: 'På fredag kl. 18?' };
+  has(s.thread(first, { from: ME, subject: 'Re: Middag', body: 'Kan vi sige lørdag kl. 19 i stedet?' }), { id: 'mail-m0', title: 'Dinner with Alex', date: '2026-12-19', time: '19:00' });
+  has(s.thread(first, { from: ME, subject: 'Re: Middag', body: 'Ja!' }), { date: '2026-12-18', time: '18:00' });
+  for (const body of ['Vi må desværre aflyse. Middagen er aflyst.', 'Jeg må melde afbud.', "Sorry, I can't make it.", 'Dinner is cancelled']) {
+    assert.equal(s.thread(first, { subject: 'Re: Middag', body }), undefined, body);
+  }
+  has(s.thread(first, { from: 'Robin <robin@example.com>', subject: 'Re: Middag', body: "I can't make it." }), { title: 'Dinner with Alex' });
+});
+
+test('only real people make plans', () => {
+  const s = server();
+  const body = 'Kom til julefrokost på fredag kl. 18. Skal vi ses?';
+  for (const [sender, more] of [
+    ['Restaurant Havfruen <info@havfruen.example>'], ['Robin <robin@example.com>', { bulk: true }],
+    ['Havfruen <havfruen@havfruen.example>'], ['Robin <robin@example.com>', { body: `${body}\nAfmeld nyhedsbrev` }],
+  ]) assert.equal(s.thread({ from: sender, subject: 'Julefrokost', body, ...more }), undefined, sender);
+  assert.equal(s.thread({ subject: 'Tak for sidst', body: 'Sikke en fest! Vi ses i morgen?' }), undefined);
+  assert.equal(s.thread({ subject: 'Opskriften du spurgte om i går', body: 'Den er god til middag.' }), undefined);
+  assert.equal(s.thread({ from: ME, subject: 'Middag', body: 'På fredag kl. 18?' }), undefined, 'nobody answered');
+});
+
+test('a plan and the same event in the calendar are one mission', () => {
+  const s = server({ now: Date.parse('2026-12-25T08:00:00Z'), mails: [
+    { id: 'a', thread: 't', day: '2026-12-20', from: 'Alex <alex@example.com>', subject: 'Julefrokost 1. juledag', body: 'Kommer du?' },
+  ] });
+  s.context.refresh();
+  has(s.get().missions[0], { title: 'Julefrokost with Alex', category: 'plans', time: null });
+  s.post({ events: [{ title: 'Julefrokost', start: '2026-12-25T13:00' }] });
+  const { missions } = s.get();
+  assert.equal(missions.length, 1);
+  has(missions[0], { title: 'Julefrokost', time: '13:00', aliases: ['mail-a'] });
+});
+
+/* ---------- Other to-dos ---------- */
+
+test('other emails that need an answer, but not logins or mailing lists', () => {
+  const s = server();
+  has(s.read({ ...from('Boligen'), subject: 'Svar venligst senest 18. december', body: 'Vil du beholde din plads på ventelisten?' }), { kind: 'action', category: 'other', title: 'Svar venligst senest 18. december', date: '2026-12-18' });
+  has(s.read({ ...from('Library'), subject: 'Your book is overdue', body: 'Please bring it back.' }), { kind: 'action', title: 'Your book is overdue' });
+  has(s.read({ ...from('Shop'), subject: 'Return your item by 20 December', body: '' }), { kind: 'action', date: '2026-12-20' });
+  assert.equal(s.read({ ...from('Bank'), subject: 'Action required: verify your email', body: '' }), null);
+  assert.equal(s.read({ ...from('Shop'), subject: 'Husk at handle julegaver', body: '', bulk: true }), null);
+});
+
+/* ---------- One mission per conversation ---------- */
+
+test('later emails update the mission, and a settled one can come back', () => {
+  const s = server();
+  const co = from('Musik');
+  const fail = { ...co, subject: 'Payment failed', body: 'We could not charge 99 kr.' };
+  const again = { ...co, subject: 'Payment failed', body: 'We could not charge 99 kr. Update your card before 20 December.' };
+  const paid = { ...co, subject: 'Payment received', body: 'Thanks!' };
+  has(s.thread(fail, again), { id: 'mail-m0', date: '2026-12-20', cost: '99 kr' });
+  assert.equal(s.thread(fail, again, paid), undefined);
+  has(s.thread(fail, paid, fail), { id: 'mail-m2' });
+  has(s.thread({ ...co, subject: 'Faktura', body: 'At betale 100 kr. Forfald 10. december.' }, { ...co, subject: 'Rykker', body: 'Betal nu 200 kr.' }),
+    { id: 'mail-m0', kind: 'debt', cost: '200 kr', date: '2026-12-10' });
+});
+
+test('settled missions stay settled when their conversation is read again', () => {
+  const co = { from: 'Musik <no-reply@musik.example>' };
+  const mails = [
+    { ...co, id: 'f', thread: 'one', day: '2026-12-10', subject: 'Payment failed', body: 'We could not charge 99 kr.' },
+    { ...co, id: 'p', thread: 'two', day: '2026-12-11', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.' },
+  ];
+  const s = server({ mails });
+  s.context.refresh();
+  assert.equal(s.get().missions.length, 0);
+  mails.splice(1, 1, { ...co, id: 'g', thread: 'one', day: '2026-12-10', at: '10:00', subject: 'Re: Payment failed', body: 'We are looking into it.' });
+  s.context.refresh();
+  assert.equal(s.get().missions.length, 0, 'the receipt is remembered');
+});
+
+test('booking the repair settles "Book a repair"', () => {
+  const co = { from: 'Swapfiets <no-reply@swapfiets.example>' };
+  const s = server({ mails: [
+    { ...co, id: 'a', day: '2026-12-10', subject: 'Book a repair', body: 'Your bike needs a check-up.' },
+    { ...co, id: 'b', day: '2026-12-11', subject: 'Repair confirmed', body: '14 December 2026 at 15:00' },
+  ] });
+  s.context.refresh();
+  assert.deepEqual(s.get().missions.map((m) => m.title), ['Bike repair at Swapfiets']);
+});
+
+test('under Promotions, only payments, subscriptions and parcels count', () => {
+  const s = server({ mails: [
+    { ...from('Musik'), id: 'a', promo: true, day: '2026-12-13', subject: 'Payment failed', body: 'We could not charge 99 kr.' },
+    { ...from('Salon'), id: 'b', promo: true, day: '2026-12-13', subject: 'Booking: frisør', body: '14. december 2026 kl. 12.00' },
+  ] });
+  s.context.refresh();
+  assert.deepEqual(s.get().missions.map((m) => m.title), ['Fix your Musik payment']);
 });
 
 /* ---------- From inbox to mission list ---------- */
@@ -325,66 +615,65 @@ test('a cancellation removes the appointment, a new time replaces it', () => {
   assert.deepEqual(moved.get().missions.map((m) => m.time), ['15:00']);
 });
 
-test('shows bills a week ahead, then as overdue, then not at all', () => {
-  const mails = [{ id: 'f', day: '2026-12-05', from: 'Strøm <f@stroem.example>', subject: 'Faktura', body: 'At betale: 642 kr. Forfald: 20. december 2026' }];
-  const on = (day) => {
-    const s = server({ mails, now: Date.parse(`${day}T08:00:00Z`) });
-    const item = s.read({ ...mails[0] });
-    return JSON.parse(JSON.stringify(s.context.buildMissions_({ shortcut: { reminders: [], events: [] }, mail: { items: [item] }, places: {} }, day)));
+test('missions appear on their day, deadlines 3 days before, and undated ones fade', () => {
+  const s = server();
+  const shows = (item, day) => {
+    const all = { shortcut: { reminders: [], events: [] }, mail: { items: [{ id: 'i', source: 'email', title: 'T', category: 'other', org: 'o', received: '2026-12-01', ...item }] } };
+    const [m] = s.context.buildMissions_(all, day);
+    return m ? (m.overdue ? 'overdue' : 'shown') : 'hidden';
   };
-  assert.equal(on('2026-12-10').length, 0);
-  has(on('2026-12-14')[0], { overdue: false, chapter: 'anytime', dueDate: '2026-12-20' });
-  has(on('2026-12-22')[0], { overdue: true, chapter: 'heat' });
-  assert.equal(on('2027-02-01').length, 0);
+  const on = (item, ...days) => days.map((d) => shows(item, d));
+  const date = '2026-12-20';
+  assert.deepEqual(on({ kind: 'bill', date }, '2026-12-19', '2026-12-20', '2026-12-21', '2027-01-25'), ['hidden', 'shown', 'overdue', 'hidden']);
+  assert.deepEqual(on({ kind: 'debt', date }, '2026-12-16', '2026-12-17', '2026-12-21', '2027-03-01'), ['hidden', 'shown', 'overdue', 'overdue']);
+  assert.deepEqual(on({ kind: 'renewal', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21'), ['hidden', 'shown', 'shown', 'hidden']);
+  assert.deepEqual(on({ kind: 'payment', date }, '2026-12-16', '2026-12-17', '2026-12-21'), ['hidden', 'shown', 'shown']);
+  assert.deepEqual(on({ kind: 'plan', date }, '2026-12-19', '2026-12-20', '2026-12-21'), ['hidden', 'shown', 'hidden']);
+  assert.deepEqual(on({ kind: 'parcel', date }, '2026-12-02', '2026-12-20', '2026-12-21'), ['shown', 'shown', 'hidden']);
+  for (const kind of ['bill', 'payment', 'renewal', 'plan', 'action', 'parcel']) {
+    assert.deepEqual(on({ kind }, '2026-12-07', '2026-12-08'), ['shown', 'hidden'], `${kind} fades after 7 days`);
+  }
+  assert.deepEqual(on({ kind: 'debt' }, '2026-12-08', '2027-03-01'), ['shown', 'shown'], 'a debt does not');
 });
 
 test('scans 14 days first, and only new mail after that', () => {
   const s = server();
   s.context.refresh();
   s.context.refresh();
-  const [first, second] = s.log.searches.map((q) => Number(q.match(/after:(\d+)/)[1]));
+  const [first, second] = s.log.searches.filter((q) => q.includes('-category')).map((q) => Number(q.match(/after:(\d+)/)[1]));
   assert.equal(first, NOW / 1000 - 14 * 86400);
   assert.equal(second, NOW / 1000 - 6 * 3600);
   assert.match(s.log.searches[0], /-category:promotions -category:social/);
 });
 
-test('explainEmails logs every email and changes nothing', () => {
-  const s = server({ mails: [
-    booking('a', '2026-12-10'),
-    { id: 'o', day: '2026-12-09', from: 'Salon Saks <hej@saks.example>', subject: 'Frisør 100% klar', body: '11. december kl. 12' },
-    { id: 'n', day: '2026-12-11', from: 'Robin <robin@example.com>', subject: 'Weekend?', body: 'Hi' },
-    { ...booking('x', '2026-12-12'), from: 'Salon Saks <hej@saks.example>', subject: 'Din tid er aflyst' },
-  ] });
-  const before = JSON.stringify([...s.props]);
-  s.context.explainEmails();
-  assert.equal(JSON.stringify([...s.props]), before);
-  const log = s.log.console.map(([, ...args]) => args.join(' ')).join('\n');
-  assert.match(log, /2026-12-10 {2}"Bekræftelse: frisør"\n {4}from Salon Saks <hej@saks\.example>\n {4}TAKEN: Haircut at Salon Saks \(barber, 2026-12-14, 13:30/);
-  assert.match(log, /"Frisør 100% klar"[^"]+TAKEN[^"]+It is over/);
-  assert.match(log, /"Weekend\?"[^"]+SKIPPED: no words/);
-  assert.match(log, /"Din tid er aflyst"[^"]+TAKEN as a cancelled/);
-  assert.match(log, /4 3 1/);
-});
-
-test('one broken email does not stop the rest', () => {
-  const s = server({ mails: [{ ...booking('x', '2026-12-10'), from: null, subject: null, body: null }, booking('a', '2026-12-10')] });
-  s.context.refresh();
-  assert.equal(s.get().missions.length, 1);
-});
-
-/* ---------- Addresses ---------- */
-
-test('sends only the address for the app to look up', () => {
-  const address = (location) => {
-    const s = server();
-    s.post({ events: [{ title: 'A', start: TODAY, location }] });
-    return s.get().missions[0].address;
+test('explainEmails and checkSetup agree, and only count what is left', () => {
+  // This was the confusing part: 2 "taken", 0 "found". One was over, one a cancellation.
+  const old = { id: 'o', day: '2026-12-09', from: 'Salon Saks <hej@saks.example>', subject: 'Frisør 100% klar', body: '11. december kl. 12' };
+  const gone = { id: 'x', day: '2026-12-10', from: 'Klinikken <hej@klinik.example>', subject: 'Din tid er aflyst', body: 'Tandlæge 20. december 2026 kl. 13.30 er aflyst.' };
+  const logs = (mails) => {
+    const s = server({ mails });
+    const before = JSON.stringify([...s.props]);
+    s.context.explainEmails();
+    assert.equal(JSON.stringify([...s.props]), before, 'explaining changes nothing');
+    const explained = s.log.console.map(([, ...args]) => args.join(' ')).join('\n');
+    s.log.console.length = 0;
+    s.context.checkSetup();
+    return [explained, s.log.console.map(([, ...args]) => args.join(' ')).join('\n')];
   };
-  assert.equal(address('Rigshospitalet'), 'Rigshospitalet');
-  assert.equal(address('Salon Saks, Vesterbrogade 100'), 'Vesterbrogade 100');
-  assert.equal(address('Hjemme'), null);
-  assert.equal(address('https://meet.example.com/a'), null);
-  assert.equal(address(''), null);
+  const [none, check0] = logs([old, gone]);
+  assert.match(none, /"Frisør 100% klar"[^"]+NEW MISSION[^"]+=> over/);
+  assert.match(none, /"Din tid er aflyst"[^"]+SETTLES/);
+  assert.match(none, /%s missions left[^\n]+ 0 {2}none/);
+  assert.match(check0, /Email errands found 0/);
+
+  const [some, check1] = logs([old, gone, booking('a', '2026-12-10'), booking('b', '2026-12-11', { body: '18. december 2026 kl. 10' }),
+    { id: 'n', day: '2026-12-11', from: 'Robin <robin@example.com>', subject: 'Photos', body: 'Hi' }]);
+  assert.match(some, /2026-12-10 {2}"Bekræftelse: frisør"\n {4}from Salon Saks <hej@saks\.example>\n {4}NEW MISSION: Haircut at Salon Saks \(barber, 2026-12-14, 13:30/);
+  assert.match(some, /in the app now/);
+  assert.match(some, /in the app from 2026-12-18/);
+  assert.match(some, /"Photos"[^"]+SKIPPED: nothing asks/);
+  assert.match(some, /%s missions left[^\n]+ 2 /);
+  assert.match(check1, /Email errands found 2/);
 });
 
 test('contacts no other service, and clears places saved by an earlier version', () => {

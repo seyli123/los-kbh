@@ -137,7 +137,9 @@ export function partsOf(address) {
 // better than a wrong one, so it has to be the right street or place, in Denmark.
 export function bestHit(hits, wanted) {
   const same = (a, b) => Boolean(a && b) && plain(a) === plain(b);
-  const isPlace = (h) => plain(wanted.name).length > 2 && Boolean(h.name) && plain(h.name).startsWith(plain(wanted.name));
+  // "Rigshospitalet" may be "Rigshospitalet Glostrup", but "Fyn" isn't "Fynsgade".
+  const words = (name) => `${name.split(/[^\p{L}\d]+/u).filter(Boolean).map(plain).join(' ')} `;
+  const isPlace = (h) => plain(wanted.name).length > 2 && Boolean(h.name) && words(h.name).startsWith(words(wanted.name));
   const right = hits.filter((h) => h.country?.toUpperCase() === 'DK'
     && (!wanted.postcode || !h.postcode || h.postcode === wanted.postcode)
     && (wanted.street ? same(h.street, wanted.street) : isPlace(h)));

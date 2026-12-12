@@ -80,8 +80,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Tab bar** is 84px including the iPhone's bottom safe area.
 - **Separate games:** the demo and real life each have their own cash and finished
   missions, so real life starts at $0 and the demo's cash isn't lost.
-- **Overdue** is only for unfinished reminders and unpaid bills dated before today. A
-  reminder from earlier today isn't overdue yet.
+- **Overdue** is only for unfinished reminders, unpaid bills and debts dated before today.
+  A reminder from earlier today isn't overdue yet. An overdue debt is worth 2 stars.
 - **Finished missions** stay crossed out for the rest of the day, then disappear.
 - **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
   hash of title and date. Merged duplicates carry the other ids in `aliases`.
@@ -98,19 +98,33 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   setup to pasting one file. The script must never send, change or delete email.
 - **JSONP runs what the server returns**, so the app only accepts
   `https://script.google.com/.../exec` addresses.
-- **Emails are parsed cautiously:** an appointment needs a date with a time next to it, a
-  parcel must be ready, and a bill needs an amount and a sign that it's unpaid.
+- **Emails are read per conversation**, oldest first (`readThread_`). An email opens a
+  mission, updates it, or settles it. The mission keeps the id of the email that opened it.
+  Settling emails are saved as `closers`, so a mission stays closed when its conversation
+  is read again.
+- **The owner's anti-clutter rules:** one mission per conversation, a settling email closes
+  it, no date means gone after 7 days (except debts), and missions appear on their day.
+  Debts and subscriptions appear 3 days before. A parcel shows as soon as it's ready.
+- **Small print doesn't count.** Many bills mention inkasso or a rykkergebyr, so body text
+  only counts in a sentence without "if", "not" or "for late payment" (`says_`).
+- **Plans come only from real people** (`isPerson_`): no mailing list, no role address, and
+  a private mail domain, a matching name, or a reply from the owner. A friend's home is
+  never looked up by name, because that would send the friend's name to Photon.
+- **Promotions and Social** are only searched for telling subjects, and only payments,
+  subscriptions and parcels count there.
 
 ## Next: phase 3
 
-The owner's first `checkSetup` (12 December 2026): key and trigger OK, 0 email errands,
-Nominatim refused. The second: Photon unreachable too, which moved lookups to the app.
-`explainEmails` was added to find out what the email rules miss. Wait for that feedback
+The owner's `explainEmails` on 12 December 2026: 128 emails, 2 taken, none of them still
+open. That led to the subscription, bike, debt and plans rules. Wait for feedback on those
 before phase 3. Not yet confirmed:
 
 - whether plain `fetch` works from the live site, or JSONP takes over
 - whether the address lookup works on the owner's iPhone
-- how well the email rules fit the owner's real emails
+- how well the new rules fit the owner's real emails
+
+An AI classifier (Gemini) through `BRAIN` was discussed but not approved. Don't build it
+until the owner says so.
 
 Then write `SETUP.md` section 3. `doPost` already accepts the odd lists Shortcuts makes
 (nested, a single item, or one JSON text per line); the fields are in `README.md`.

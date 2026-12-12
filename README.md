@@ -40,7 +40,7 @@ node --test tests/*.test.mjs
 | `js/icons.js` | Icons |
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
-| `tests/` | Tests for the Apps Script and the address lookup |
+| `tests/` | Tests for the Apps Script, the address lookup and the wanted level |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`.
@@ -52,7 +52,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `id` | string | Must stay the same between syncs; progress is saved against it |
 | `aliases` | string[] | Optional. Other ids for the same errand, e.g. its email when the calendar has it too |
 | `title` | string | Short and game-like, e.g. `Grab the parcel` |
-| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `other`. Unknown ones become `other` |
+| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `plans` `debt` `other`. Unknown ones become `other` |
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat` |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
@@ -63,9 +63,29 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `tip` | string or null | One short, useful sentence |
 | `reward` | number or null | Whole dollars, about 150–800. Null means the category's default plus `bonus`. The Apps Script always sends null, so rewards are set in `js/config.js` |
 | `bonus` | number | Optional. Extra dollars for effort, e.g. a long appointment |
-| `overdue` | boolean | Only reminders and unpaid bills from before today. Each unfinished overdue mission is one wanted star, up to 5 |
+| `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
 | `source` | string | `calendar` `email` `reminder`. Stored, never shown |
+
+## Which emails become missions
+
+Only emails that need something done. Receipts, newsletters and plain notifications don't.
+
+| Email | Mission | Shows |
+| --- | --- | --- |
+| Failed or declined payment | Fix your Musik payment | Right away, or 3 days before the deadline |
+| Trial ending, renewal, price increase | Decide on Musik before 20 Dec | 3 days before |
+| Reminder, final notice, debt collection | Settle your Musik debt | 3 days before the deadline, then overdue (2 stars) |
+| Unpaid bill | Pay Musik | On the due date, then overdue |
+| Parcel or order ready for pickup | Grab the Musik parcel | Right away, until the last pickup day |
+| Booking | Haircut at Salon Saks | On the day |
+| Bike repair, swap, return or pickup | Bike repair at Swapfiets | On the day |
+| A friend about meeting up | Julefrokost with Alex | On the day |
+| Anything else that asks for an answer in its subject | The subject | On the deadline |
+
+A conversation has one mission at a time, and later emails update it. A receipt, pickup or
+cancellation closes it, also from another conversation with the same sender. Without a date,
+a mission disappears 7 days after the last email about it, except a debt.
 
 ## Apps Script API
 

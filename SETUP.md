@@ -41,7 +41,8 @@ hands the app its missions. It's free and takes about 10 minutes, easiest on a c
    Copy the secret key it shows.
 
 Gmail only has one permission for scripts like this one, so Google's screen says it can
-read, send and delete email. The script only searches and reads.
+read, send and delete email. The script only searches and reads. It also asks to see your
+email address, to tell your own replies from your friends'.
 
 `setup` creates the key and the 30-minute trigger. The key is stored in **Project
 Settings** (the gear) **→ Script Properties → KEY**. You can change it there to one of
@@ -93,7 +94,7 @@ in your email.
 | --- | --- |
 | The app says "No answer" | Check that access is set to **Anyone**, and that the address ends in `/exec`, not `/dev` |
 | "Wrong key" | Copy `KEY` again from Script Properties, without spaces |
-| An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: taken, or skipped and why. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
+| An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: what it became, or why it was skipped, and which missions are left in the end. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
 | A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete |
 | The key leaked | Change `KEY` in Script Properties. The old one stops working at once |
 
@@ -106,7 +107,7 @@ a new address.
 ### What goes where
 
 - Your emails stay in Google. The script keeps only the errands it found, in its own
-  Script Properties.
+  Script Properties. A friend's first name can be part of one, as in "Dinner with Alex".
 - To find a place on the map, your phone sends its address to
   [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is

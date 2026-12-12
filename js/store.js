@@ -4,7 +4,7 @@ import { read, write } from './storage.js';
 // The demo and my real missions each have their own game, so real life starts at $0.
 const GAME_KEYS = { demo: 'missions.game.v1', live: 'missions.game.live.v1' };
 const POSITION_KEY = 'missions.position.v1';
-const KEEP_DAYS = 120; // forget finished missions after this; the cash stays
+const KEEP_DAYS = 400; // forget finished missions after this; the cash stays
 
 let key;
 let game;

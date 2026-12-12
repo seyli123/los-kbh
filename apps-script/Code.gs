@@ -18,13 +18,16 @@
 const TZ = 'Europe/Copenhagen';
 const MAIL_DAYS = 14;             // how far back the first email scan goes
 const MAIL_MAX_THREADS = 200;     // per scan
-const BILL_DAYS_AHEAD = 7;        // show a bill this many days before it is due
+const THREAD_DAYS = 60;           // how far back to read inside a conversation
+const FADE_DAYS = 7;              // forget an errand from an email without a date after this long
 const BILL_DAYS_AFTER = 30;       // forget an overdue bill after this long
-const PARCEL_DAYS = 14;           // forget a parcel without a deadline after this long
+const DEBT_DAYS = 180;            // debts don't fade; this only keeps the storage small
+// Missions appear on their day. These deadlines show up this many days before:
+const SHOW_DAYS_BEFORE = { debt: 3, payment: 3, renewal: 3 };
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
 
 // Raise this after changing the email rules, so the last 14 days are read again.
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 
 /* ========== Keyword rules ========== */
 
@@ -32,15 +35,19 @@ const RULES_VERSION = 2;
 // start of a word ("tandlæge" also finds "tandlægetid"). End it with "$" to match
 // the whole word only. The names are the categories in js/config.js.
 const CATEGORY_RULES = [
-  ['bill', ['regning', 'elregning', 'varmeregning', 'vandregning', 'telefonregning', 'faktura', 'invoice', 'bill$', 'bills$', 'betal', 'pay$', 'husleje', 'rent$', 'indbetaling', 'opkrævning', 'rykker$']],
+  ['debt', ['inkasso', 'rykker$', 'rykkerskrivelse', 'betalingspåmindelse', 'debt$']],
+  ['subscription', ['abonnement', 'subscription', 'medlemskab', 'membership', 'prøveperiode', 'free trial']],
+  ['bill', ['regning', 'elregning', 'varmeregning', 'vandregning', 'telefonregning', 'faktura', 'invoice', 'bill$', 'bills$', 'betal', 'pay$', 'husleje', 'rent$', 'indbetaling', 'opkrævning']],
   ['laundry', ['vasketøj', 'tøjvask', 'vaske tøj', 'vask tøj', 'vasketid', 'vaskeri', 'laundry', 'laundromat', 'renseri', 'dry clean', 'dry-clean']],
   ['parcel', ['hent pakke', 'hente pakke', 'pakke fra', 'pakken', 'pakkeshop', 'pakkeboks', 'parcel', 'package$', 'postnord', 'gls$', 'afhentning', 'pickup$']],
+  ['bike', ['cykel', 'cyklen', 'swapfiets', 'bike$', 'bikes$', 'bicycle']],
   ['barber', ['frisør', 'haircut', 'hairdresser', 'barber', 'klipning', 'herreklip', 'dameklip', 'klippetid', 'klippes', 'hair$', 'salon$']],
   ['health', ['tandlæge', 'tandklinik', 'tandeftersyn', 'tandrens', 'dentist', 'dental', 'læge', 'øjenlæge', 'speciallæge', 'doctor', 'doktor', 'klinik', 'clinic', 'fysioterap', 'physio', 'psykolog', 'hospital', 'vaccin', 'blodprøve', 'blood test', 'optiker', 'optician']],
   ['gym', ['gym$', 'fitness', 'træning', 'træne', 'workout', 'crossfit', 'yoga', 'pilates', 'svømning', 'svømme', 'swim', 'leg day', 'padel', 'løbetur']],
   ['clothes', ['jakke', 'jacket', 'tøj', 'sko$', 'shoes', 'bukser', 'kjole', 'skjorte', 'shirt', 'clothes', 'skrædder', 'tailor']],
   ['groceries', ['supermarked', 'supermarket', 'grocer', 'indkøb', 'købe ind', 'køb ind', 'handle ind', 'netto$', 'føtex', 'rema$', 'rema 1000', 'lidl', 'kvickly', 'meny$', 'mælk', 'milk']],
   ['home', ['rengør', 'gøre rent', 'gør rent', 'ryd op', 'rydde op', 'oprydning', 'støvsug', 'clean', 'vacuum', 'opvask', 'dishes', 'skrald', 'affald', 'trash', 'køkken', 'kitchen', 'vande blomster', 'vand blomster', 'water the plants']],
+  ['plans', ['julefrokost', 'middag', 'aftensmad', 'fest$', 'festen$', 'julefest', 'fødselsdag', 'frokost', 'brunch', 'drinks', 'kaffe med', 'dinner', 'lunch', 'party', 'birthday', 'wedding', 'bryllup']],
   ['work', ['møde', 'meeting', 'standup', 'stand-up', 'sync$', '1:1', 'workshop', 'kontor', 'office', 'arbejde', 'work$', 'interview', 'deadline']],
 ];
 
@@ -55,6 +62,10 @@ const TIPS = {
   laundry: 'Bring detergent and a bag for the clean stuff.',
   home: 'Put some music on. It goes faster.',
   bill: 'Check the sender, then pay from your banking app.',
+  debt: 'Check that it is real, then pay in your banking app. Fake reminders are common.',
+  subscription: 'Keep it, or cancel in time.',
+  bike: 'Bring the bike, the keys and your phone.',
+  plans: 'Say yes, then show up on time.',
   other: null,
 };
 
@@ -65,13 +76,14 @@ const FREE = ['home', 'work'];
  * over here. Swap either function for one with the same input and output.
  *
  *   category(text)  returns a category name, or "other"
- *   email(mail)     gets { id, from, subject, body, day: "YYYY-MM-DD" } and returns
- *                   an item (see itemFromEmail_), { cancels: true, ... }, or
- *                   { skipped: "the reason" } when the email isn't an errand
+ *   email(mail, context)  gets { from, subject, body, day: "YYYY-MM-DD", mine, bulk }
+ *                   and what is known about the conversation, such as the open mission.
+ *                   Returns an errand, { closes: [...] } when the email settles one, or
+ *                   { skipped: "why" }. See itemFromEmail_.
  */
 const BRAIN = {
   category: (text) => categoryFromRules_(text),
-  email: (mail) => itemFromEmail_(mail),
+  email: (mail, context) => itemFromEmail_(mail, context),
 };
 
 /* ========== Web app ========== */
@@ -163,8 +175,9 @@ function checkSetup() {
   check('Secret key', () => (isKey_(PropertiesService.getScriptProperties().getProperty('KEY')) ? 'OK' : 'MISSING or shorter than 16 characters. Run setup.'));
   check('30-minute trigger', () => (ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'refresh') ? 'OK' : 'MISSING. Run setup.'));
   check('Email errands found', () => {
-    const items = load_('mail', { items: [] }).items;
-    return `${items.length}${items.map((i) => `\n  - ${i.title} (${i.category}, ${i.date || 'no date'} ${i.time || ''})`).join('')}`;
+    refresh(); // read the newest emails first
+    const items = emailMissions_(load_('mail', { items: [] }).items || [], today_());
+    return `${items.length}${items.map((i) => `\n  - ${summary_(i)}, ${showsWhen_(i, today_())}`).join('')}`;
   });
   check('Missions today', () => buildMissions_(loadAll_(), today_()).length);
 }
@@ -174,29 +187,41 @@ function checkSetup() {
 function explainEmails() {
   const today = today_();
   const since = Date.now() - MAIL_DAYS * 86400000;
-  const { messages, isCut } = recentMail_(since);
-  let taken = 0;
-  const lines = messages.map((m) => {
-    let result;
-    try {
-      const found = BRAIN.email(mailFrom_(m)) || { skipped: 'not an errand' };
-      if (!found.skipped) taken++;
-      if (found.skipped) result = `SKIPPED: ${found.skipped}`;
-      else if (found.cancels) result = `TAKEN as a cancelled appointment or collected parcel (${found.date || 'no date'})`;
-      else {
-        result = `TAKEN: ${found.title} (${[found.category, found.date || 'no date', found.time, found.cost, found.place].filter(Boolean).join(', ')})`;
-        if (isExpired_(found, today)) result += '. It is over, so it is not a mission any more';
-      }
-    } catch (error) {
-      result = `FAILED: ${error.message}`;
+  const { items, threads, isCut, hidden } = readInbox_(since, {});
+  const missions = emailMissions_(items, today);
+  const count = { opened: 0, updated: 0, settled: 0, skipped: 0 };
+  const lines = [];
+  threads.forEach(({ id, mails, notes, item }) => mails.forEach((mail, i) => {
+    if (mail.at < since) return;
+    const note = notes[i];
+    const kind = note.skipped ? 'skipped' : note.closes ? 'settled' : note.updates ? 'updated' : 'opened';
+    count[kind]++;
+    let result = {
+      skipped: `SKIPPED: ${note.skipped}`,
+      settled: 'SETTLES earlier missions from this sender, such as a paid bill or a cancelled booking',
+      updated: `UPDATES the mission: ${summary_(note)}`,
+      opened: `NEW MISSION: ${summary_(note)}`,
+    }[kind];
+    // What became of it in the end
+    if (item && i === mails.length - 1) {
+      const left = items.find((x) => x.thread === id);
+      result += `\n    => ${left ? showsWhen_(left, today) : isExpired_(item, today) ? 'over, so not a mission any more' : 'settled by another email'}`;
     }
-    return `${day_(m.getDate())}  "${clean_(m.getSubject(), 120)}"\n    from ${clean_(m.getFrom(), 100)}\n    ${result}`;
-  });
-  for (let i = 0; i < lines.length; i += 10) console.log('%s', lines.slice(i, i + 10).join('\n\n'));
-  const hidden = GmailApp.search(`after:${Math.floor(since / 1000)} {category:promotions category:social}`, 0, 500).length;
-  console.log('%s emails scanned: %s taken, %s skipped.%s', lines.length, taken, lines.length - taken,
-    isCut ? ` Only the newest ${MAIL_MAX_THREADS} conversations were read.` : '');
-  console.log('%s conversations under Promotions or Social were not scanned.', hidden);
+    lines.push({ at: mail.at, text: `${mail.day}  "${clean_(mail.subject, 120)}"\n    from ${clean_(mail.from, 100)}\n    ${result}` });
+  }));
+  lines.sort((a, b) => a.at - b.at);
+  for (let i = 0; i < lines.length; i += 10) console.log('%s', lines.slice(i, i + 10).map((l) => l.text).join('\n\n'));
+  console.log('%s emails scanned: %s opened a mission, %s updated one, %s settled one, %s skipped.%s', lines.length,
+    count.opened, count.updated, count.settled, count.skipped, isCut ? ` Only the newest ${MAIL_MAX_THREADS} conversations were read.` : '');
+  console.log('%s missions left, without the ones that are over, settled or double:%s', missions.length,
+    missions.map((i) => `\n  - ${summary_(i)}, ${showsWhen_(i, today)}`).join('') || ' none');
+  console.log('%s conversations under Promotions or Social were not scanned.', hidden());
+}
+
+const summary_ = (item) => `${item.title} (${[item.category, item.date || 'no date', item.time, item.cost, item.place].filter(Boolean).join(', ')})`;
+
+function showsWhen_(item, today) {
+  return isForToday_(item, today) ? 'in the app now' : `in the app from ${addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0))}`;
 }
 
 function addTestMissions() {
@@ -205,10 +230,14 @@ function addTestMissions() {
     reminders: [
       { title: 'Clean the kitchen', due: addDays_(today, -1) },
       { title: 'Buy milk and bread', due: today },
+      { title: 'Test: rykker from the gym', due: addDays_(today, -1) },
+      { title: 'Test: decide on a subscription', due: today },
     ],
     events: [
       { title: 'Test: haircut', start: `${today}T13:30`, location: 'Jægersborggade 20, 2200 København N', notes: 'Made up by addTestMissions.' },
       { title: 'Test: team sync', start: `${today}T11:00`, location: 'https://meet.example.com/test' },
+      { title: 'Test: hand in the bike', start: `${today}T16:00`, location: 'Vesterbrogade 100, 1620 København V' },
+      { title: 'Test: dinner with Robin', start: `${today}T19:00` },
     ],
   });
   console.log('Added. Open the app to see them. Run removeTestMissions when you are done.');
@@ -292,38 +321,40 @@ function toList_(value) {
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
-// { id, kind, source, category, title, date, time, place, address, cost, tip,
-//   bonus, sender, code, received }
-// kind is "appointment", "parcel", "bill" or "todo". place is the text to show;
-// address is the part of it that the app looks up for the map.
+// { id, kind, source, category, title, date, time, place, address, cost, tip, bonus }
+// kind is "todo" for a reminder, or a key of FAMILY. place is the text to show; address
+// is the part of it that the app looks up for the map. Items from emails also have
+// { thread, org, at, received, value, code, moved }.
 
 function buildMissions_(data, today) {
   const items = [
     ...data.shortcut.events.map(itemFromEvent_),
     ...data.shortcut.reminders.map(itemFromReminder_),
-    ...data.mail.items,
-  ].filter((item) => item && isForToday_(item, today));
-  return merge_(items).map((item) => missionFromItem_(item, today));
+    ...(data.mail.items || []),
+  ].filter((item) => item && !isExpired_(item, today));
+  return merge_(items).filter((item) => isForToday_(item, today)).map((item) => missionFromItem_(item, today));
 }
 
+const emailMissions_ = (items, today) => merge_(items.filter((item) => !isExpired_(item, today)));
+
+// Missions appear on their day, or a few days before for some deadlines. A parcel that
+// is ready can be picked up right away; its date is the last day.
 function isForToday_(item, today) {
-  if (item.kind === 'appointment') return item.date === today;
-  if (item.kind === 'bill') return !isExpired_(item, today) && (!item.date || item.date <= addDays_(today, BILL_DAYS_AHEAD));
-  if (item.kind === 'parcel') return !isExpired_(item, today);
-  return !item.date || item.date <= today;
+  if (!item.date || item.kind === 'parcel') return true;
+  return addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0)) <= today;
 }
 
 function isExpired_(item, today) {
-  if (item.kind === 'appointment') return item.date < today;
-  if (item.kind === 'parcel') return (item.date || addDays_(item.received, PARCEL_DAYS)) < today;
-  if (item.kind === 'bill') return addDays_(item.date || item.received, BILL_DAYS_AFTER) < today;
-  return false;
+  if (item.kind === 'todo') return false;
+  if (item.kind === 'debt') return addDays_(item.received, DEBT_DAYS) < today;
+  if (!item.date) return addDays_(item.received, FADE_DAYS) <= today;
+  return addDays_(item.date, { bill: BILL_DAYS_AFTER, payment: FADE_DAYS }[item.kind] || 0) < today;
 }
 
-// Only chores can be overdue: reminders and unpaid bills from before today. An
-// appointment whose time has passed is not.
+// Only chores can be overdue: reminders, and bills and debts that should have been paid.
+// An appointment whose time has passed is not.
 function isOverdue_(item, today) {
-  return (item.kind === 'todo' || item.kind === 'bill') && Boolean(item.date) && item.date < today;
+  return ['todo', 'bill', 'debt'].includes(item.kind) && Boolean(item.date) && item.date < today;
 }
 
 function missionFromItem_(item, today) {
@@ -358,29 +389,47 @@ function chapter_(time) {
 function merge_(items) {
   const merged = [];
   items.forEach((item) => {
-    const twin = merged.find((other) => isSame_(other, item));
-    if (!twin) { merged.push(Object.assign({}, item, { aliases: [] })); return; }
-    twin.aliases.push(item.id);
+    const i = merged.findIndex((other) => isSame_(other, item));
+    if (i < 0) { merged.push(Object.assign({}, item, { aliases: [] })); return; }
+    const twin = merged[i];
+    const aliases = twin.aliases.concat(item.id);
+    // Between two emails about money, the newer one knows the amount and the deadline.
+    if (isSameMoney_(twin, item)) { merged[i] = Object.assign(updated_(twin, item), { aliases }); return; }
+    twin.aliases = aliases;
     ['time', 'place', 'address', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
   });
   return merged;
 }
 
 function isSame_(a, b) {
-  if (a.id === b.id) return true;
+  if (a.id === b.id || isSameMoney_(a, b)) return true;
   const bothMail = a.source === 'email' && b.source === 'email';
   if (a.source === b.source && !bothMail) return false;
   if (a.kind === 'parcel' && b.kind === 'parcel') {
-    if (a.sender !== b.sender) return false;
+    if (a.org !== b.org) return false;
     return a.code && b.code ? a.code === b.code : Boolean(a.place) && a.place === b.place;
-  }
-  if (a.kind === 'bill' && b.kind === 'bill') {
-    return a.sender === b.sender && a.cost === b.cost && a.date === b.date;
   }
   if (a.date !== b.date || !a.date) return false;
   if (a.title.toLowerCase() === b.title.toLowerCase() && a.time === b.time) return true;
-  return a.kind === 'appointment' && b.kind === 'appointment' && a.category === b.category
-    && Boolean(a.time && b.time) && Math.abs(minutes_(a.time) - minutes_(b.time)) <= 15;
+  const isVisit = (x) => x.kind === 'appointment' || x.kind === 'plan';
+  if (!isVisit(a) || !isVisit(b) || a.category !== b.category) return false;
+  if (!a.time || !b.time) return a.category === 'plans' && !bothMail; // "Julefrokost" in the calendar
+  return Math.abs(minutes_(a.time) - minutes_(b.time)) <= 15;
+}
+
+// Emails from one company about the same money: a bill and its reminders, with or
+// without a fee on top, or the same failed payment or renewal again.
+function isSameMoney_(a, b) {
+  if (!a.org || a.org !== b.org) return false;
+  const kinds = [a.kind, b.kind];
+  if (kinds.every((k) => k === 'renewal' || k === 'payment')) return a.kind === b.kind && a.title.split(' before ')[0] === b.title.split(' before ')[0];
+  if (!kinds.every((k) => k === 'bill' || k === 'debt' || k === 'payment')) return false;
+  if (kinds.every((k) => k === 'bill')) return a.value === b.value && a.date === b.date;
+  if (!kinds.includes('debt')) return false;
+  const [debt, other] = a.kind === 'debt' ? [a, b] : [b, a];
+  if (!debt.value || !other.value) return true;
+  const extra = other.kind === 'debt' ? Math.abs(debt.value - other.value) : debt.value - other.value;
+  return extra >= 0 && extra <= 400; // reminder fees are 100 kr each, 3 at most, plus 100 for collection
 }
 
 /* ========== Reminders and calendar events ========== */
@@ -428,182 +477,426 @@ function describe_(entry) {
   const cost = findPrice_(`${title}\n${notes}`);
   return {
     category: category === 'other' ? BRAIN.category(`${notes} ${location}`) : category,
-    title: title.charAt(0).toUpperCase() + title.slice(1),
+    title: sentence_(title),
     place: online ? 'Online' : location || address || null,
     address: online ? null : address || (location && !vague ? location : null),
-    cost: cost ? `≈ ${kroner_(cost)}` : null,
+    cost: cost ? `≈ ${cost.text}` : null,
     tip: firstNote || (online ? 'Use the link in your calendar.' : null),
   };
 }
 
 /* ========== Gmail ========== */
 
+// Emails are read per conversation, oldest first. An email can open a mission, update
+// it, or settle it, so a conversation never has more than one mission at a time.
+// A payment or cancellation in another conversation settles it too, see settle_.
+
 function scanMail_() {
   const now = Date.now();
-  const today = today_();
-  const saved = load_('mail', { items: [] });
+  const saved = load_('mail', {});
   const fresh = saved.rules !== RULES_VERSION;
-  // Overlap with the last scan by 6 hours. Reading an email twice changes nothing.
+  // Overlap with the last scan by 6 hours. Reading a conversation twice changes nothing.
   const oldest = now - MAIL_DAYS * 86400000;
   const since = fresh ? oldest : Math.max(oldest, (saved.scannedAt || 0) - 6 * 3600000);
-  const { messages } = recentMail_(since);
+  const inbox = readInbox_(since, fresh ? {} : saved);
+  save_('mail', {
+    rules: RULES_VERSION,
+    scannedAt: now,
+    items: inbox.items.slice(-MAX_ITEMS),
+    closers: inbox.closers.slice(-MAX_ITEMS),
+  });
+}
 
-  let items = fresh ? [] : saved.items;
-  messages.forEach((m) => {
+// Everything the scan and explainEmails have in common:
+// { items, closers, threads: [{ mails, notes, item }], isCut, hidden }
+function readInbox_(since, saved) {
+  const today = today_();
+  const { threads, isCut, hidden } = recentThreads_(since);
+  const read = threads.map((t) => Object.assign(t, readThread_(t.mails)));
+  const isNew = new Set(read.map((t) => t.id));
+  const old = (list) => (list || []).filter((x) => !isNew.has(x.thread));
+  const byTime = (a, b) => a.at - b.at;
+  const longAgo = Date.now() - DEBT_DAYS * 86400000;
+  const closers = old(saved.closers).concat(...read.map((t) => t.closers)).filter((c) => c.at > longAgo).sort(byTime);
+  const open = old(saved.items).concat(read.map((t) => t.item).filter(Boolean)).sort(byTime);
+  const items = settle_(open, closers).filter((item) => !isExpired_(item, today));
+  return { items, closers, threads: read, isCut, hidden };
+}
+
+function recentThreads_(since) {
+  const after = `after:${Math.floor(since / 1000)}`;
+  const me = [Session.getEffectiveUser().getEmail(), ...GmailApp.getAliases()].map((a) => a.toLowerCase());
+  const collect = (query, max, isPromo) => {
+    const found = [];
+    for (let start = 0; start < max; start += 50) {
+      const page = GmailApp.search(query, start, Math.min(50, max - start));
+      GmailApp.getMessagesForThreads(page).forEach((messages, i) => {
+        const mails = messages.filter((m) => !m.isDraft()).slice(-30).map((m) => mailFrom_(m, me, isPromo))
+          .filter((m) => m.at > Date.now() - THREAD_DAYS * 86400000);
+        if (mails.length) found.push({ id: page[i].getId(), mails });
+      });
+      if (page.length < 50) return { found, isCut: false };
+    }
+    return { found, isCut: true };
+  };
+  const main = collect(`${after} -category:promotions -category:social -in:chats -in:sent -in:drafts`, MAIL_MAX_THREADS, false);
+  // Gmail sometimes files a failed payment under Promotions. Only look at telling subjects.
+  const promos = `${after} {category:promotions category:social}`;
+  const telling = collect(`${promos} {${PROMO_SUBJECTS.map((w) => `subject:"${w}"`).join(' ')}}`, 50, true);
+  const known = new Set(main.found.map((t) => t.id));
+  const extra = telling.found.filter((t) => !known.has(t.id));
+  return {
+    threads: main.found.concat(extra),
+    isCut: main.isCut,
+    hidden: () => GmailApp.search(promos, 0, 500).length - extra.length,
+  };
+}
+
+function mailFrom_(m, me, isPromo) {
+  const from = m.getFrom() || '';
+  const address = addressOf_(from);
+  return {
+    id: m.getId(),
+    from,
+    subject: m.getSubject() || '',
+    body: m.getPlainBody() || '',
+    day: day_(m.getDate()),
+    at: m.getDate().getTime(),
+    mine: me.includes(address),
+    bulk: Boolean(m.getHeader('List-Unsubscribe')), // newsletters, but also some real ones
+    promo: isPromo,
+  };
+}
+
+// Plays a conversation back: { item, closers, notes }. The mission keeps the id of the
+// email that opened it. Once settled, a new problem in the same conversation is new.
+function readThread_(mails) {
+  const people = mails.filter((m) => !m.mine && isPerson_(m, mails.some((x) => x.mine)));
+  const context = {
+    thread: mails[0].id,
+    people: people.map((m) => m.id),
+    friend: people.length ? firstName_(people[0].from) : '',
+    isGroup: new Set(people.map((m) => addressOf_(m.from))).size > 1,
+  };
+  let item = null;
+  const closers = [];
+  const notes = mails.map((mail) => {
+    let found;
     try {
-      items = applyMail_(items, BRAIN.email(mailFrom_(m)));
+      found = BRAIN.email(mail, Object.assign({ open: item }, context)) || { skipped: 'nothing to do' };
     } catch (error) {
       console.warn('Skipped an email: %s', error.message);
+      return { skipped: `the script failed on it: ${error.message}` };
+    }
+    if (found.skipped) return found;
+    const stamp = { org: org_(mail.from), thread: context.thread, at: mail.at, received: mail.day };
+    if (found.closes) {
+      closers.push(Object.assign(stamp, found));
+      if (item && found.closes.includes(FAMILY[item.kind])) item = null;
+      return found;
+    }
+    const fresh = Object.assign({ id: `mail-${mail.id}`, source: 'email' }, stamp, found);
+    const updates = item && FAMILY[item.kind] === FAMILY[fresh.kind];
+    item = updates ? updated_(item, fresh) : fresh;
+    return Object.assign({ updates }, fresh);
+  });
+  return { item, closers, notes };
+}
+
+// The newer email wins where it says something, but a debt stays a debt.
+function updated_(old, newer) {
+  const next = Object.assign({}, old);
+  const keep = old.kind === 'debt' && newer.kind !== 'debt' ? ['id', 'org', 'kind', 'category', 'title', 'tip'] : ['id', 'org'];
+  Object.keys(newer).forEach((f) => {
+    if (!keep.includes(f) && newer[f] !== null && newer[f] !== undefined) next[f] = newer[f];
+  });
+  return next;
+}
+
+// What can settle what: a receipt settles the payments, a cancelled booking the visits.
+const FAMILY = {
+  bill: 'payment', debt: 'payment', payment: 'payment', renewal: 'renewal', parcel: 'parcel',
+  appointment: 'visit', plan: 'plan', action: 'action',
+};
+
+// Closes items that an email in another conversation settles. When it isn't clear which
+// one that is, all of them stay.
+function settle_(items, closers) {
+  let left = items;
+  closers.forEach((c) => {
+    const about = left.filter((i) => i.thread !== c.thread && i.org === c.org && i.at <= c.at
+      && c.closes.includes(FAMILY[i.kind]) && (!c.category || c.category === i.category)
+      && (!c.date || !i.date || c.date === i.date) && (!c.cost || !i.cost || c.cost === i.cost));
+    const first = about[about.length - 1];
+    if (about.length && about.every((i) => i === first || isSameMoney_(i, first))) {
+      // A bill and its reminder are the same debt, even with a fee on top.
+      left = left.filter((i) => !about.includes(i) && !(i.org === c.org && i.at <= c.at && isSameMoney_(i, first)));
     }
   });
-  items = items.filter((item) => !isExpired_(item, today)).slice(-MAX_ITEMS);
-  save_('mail', { rules: RULES_VERSION, scannedAt: now, items });
+  // A booking with a new time replaces the old one.
+  left.filter((i) => i.moved).forEach((i) => {
+    const old = left.filter((o) => o !== i && o.org === i.org && o.kind === i.kind && o.category === i.category && o.at < i.at);
+    if (old.length === 1) left = left.filter((o) => o !== old[0]);
+  });
+  // Once the repair is booked, "Book a repair" is done.
+  return left.filter((i) => i.kind !== 'action' || i.category !== 'bike'
+    || !left.some((o) => o.org === i.org && o.kind === 'appointment' && o.category === 'bike' && o.at > i.at));
 }
 
-// Oldest first, so a cancellation comes after the booking it is about.
-function recentMail_(since) {
-  const query = `after:${Math.floor(since / 1000)} -category:promotions -category:social -in:chats -in:sent -in:drafts`;
-  const messages = [];
-  let isCut = true;
-  for (let start = 0; start < MAIL_MAX_THREADS; start += 50) {
-    const threads = GmailApp.search(query, start, 50);
-    GmailApp.getMessagesForThreads(threads).forEach((thread) => thread.forEach((m) => {
-      if (m.getDate().getTime() >= since) messages.push(m);
-    }));
-    if (threads.length < 50) { isCut = false; break; }
-  }
-  messages.sort((a, b) => a.getDate() - b.getDate());
-  return { messages, isCut };
-}
+/* ---------- The rules for one email ---------- */
 
-const mailFrom_ = (m) => ({
-  id: m.getId(),
-  from: m.getFrom(),
-  subject: m.getSubject(),
-  body: m.getPlainBody(),
-  day: day_(m.getDate()),
-});
+// Subjects worth reading under Promotions and Social.
+const PROMO_SUBJECTS = ['inkasso', 'rykker', 'betalingspåmindelse', 'payment failed', 'payment declined', 'payment',
+  'betaling', 'betaling afvist', 'update your card', 'faktura', 'invoice', 'final notice', 'overdue', 'trial ends', 'trial is ending',
+  'prøveperiode', 'renewal', 'renews', 'will renew', 'fornyes', 'prisstigning', 'price increase', 'price change',
+  'klar til afhentning', 'ready for pickup'];
 
-// Adds an item, or removes the one that a cancellation is about.
-function applyMail_(items, found) {
-  if (!found || found.skipped) return items;
-  if (found.cancels) {
-    const about = items.filter((i) => i.sender === found.sender && i.kind === found.kind
-      && (!found.date || i.date === found.date) && i.received <= found.received);
-    // When it isn't clear which one it is, keep them all.
-    return about.length === 1 ? items.filter((i) => i !== about[0]) : items;
-  }
-  let rest = items.filter((i) => i.id !== found.id);
-  if (found.moved) {
-    const old = rest.filter((i) => i.sender === found.sender && i.kind === found.kind && i.category === found.category);
-    if (old.length === 1) rest = rest.filter((i) => i !== old[0]);
-  }
-  return rest.concat(found);
-}
-
+const PARCEL_WORD = /pakke|parcel|package|ordre|order|afhent|forsendelse|shipment/i;
 const PARCEL_READY = /(klar til (afhentning|at blive hentet)|kan (nu )?afhentes|(pakke|ordre)[^.\n]{0,40}(kan (nu )?hentes|ligger klar)|hent din (pakke|ordre)|din pakke venter|ready (for|to) (pick ?-?up|collect|be picked)|waiting (for you )?to be (picked up|collected)|pick up your (parcel|package|order)|collect your (parcel|package|order))/i;
 const PARCEL_NOT_YET = /(så snart|når) (din |den |pakken |ordren )+.{0,30}(er )?klar|(when|once|as soon as) (it|your (parcel|package|order)) (is|are) ready|(will be|bliver) (ready|klar)/i;
-const PARCEL_DONE = /(er|blev|er blevet) (nu )?(afhentet|udleveret)|(has been|was) (picked up|collected)/i;
-const BILL_WORD = /(?<!\p{L})(\p{L}*(?<!be|ud|til)regning(en)?|faktura(en)?|invoice|bill|rykker|betalingspåmindelse|opkrævning|payment reminder)(?!\p{L})/iu;
-const BILL_PAY = /forfald|betalingsfrist|skal betales|betales senest|at betale|betalingsdato|rettidig|amount due|due date|payment due|please pay|pay by|rykker/i;
-const BILL_PAID = /tak for (din )?betaling|er (allerede )?betalt|betaling(en)? (er )?(modtaget|gennemført)|has been paid|payment (was )?(received|successful)|already paid|trækkes automatisk|betales automatisk|(via|over|tilmeldt) betalingsservice|automatically (charged|paid|withdrawn)|direct debit/i;
+const PARCEL_SOON = /(will be|bliver) (ready|klar)/i;
+const PARCEL_DONE = /(er|blev|er blevet) (nu )?(afhentet|udleveret)|(has been|was) (picked up|collected)|you(['’]ve| have)? picked up/i;
+
+const BILL_WORD = /(?<!\p{L})(\p{L}*(?<!be|ud|til)regning(en)?|faktura(en)?|invoice|bill|opkrævning)(?!\p{L})/iu;
+const BILL_PAY = /forfald|betalingsfrist|skal betales|betales senest|at betale|betalingsdato|rettidig|betal (nu|senest|inden)|amount due|due date|payment due|please pay|pay (by|now)|\+71 ?<|kontonummer|reg\.? ?nr/i;
+// Says it all by itself, also without the word bill: "Your payment of 349 kr is due"
+const BILL_DUE = /skal betales|betales senest|husk at betale|(payment|rent|balance)[^.\n]{0,40}(?<!\p{L})(is|are) due(?!\p{L})|(remember|forget) to pay/iu;
+const RECEIPT = /kvittering|receipt|tak for (din )?betaling|thank(s| you) for your (payment|purchase)|betaling(en)? (er )?(modtaget|gennemført)|payment (received|successful|confirm)/i;
+const PAID = /tak for (din )?betaling|er (allerede |nu )?betalt|(modtaget|registreret) din (betaling|indbetaling)|betaling(en)? (er )?(nu )?(modtaget|gennemført|registreret)|has been paid|(received|processed) your payment|thank(s| you) for your payment|payment (was |has been |is )?(received|successful|completed)|already paid|paid in full|sag(en)? er (nu )?(afsluttet|lukket)/i;
+const AUTO_PAID = /trækkes automatisk|betales automatisk|(via|over|tilmeldt) betalingsservice|automatically (charged|paid|withdrawn)|direct debit/i;
+
+const DEBT = /(?<!\p{L})(inkasso\p{L}*|rykker(?:skrivelse|brev)?|betalings(?:påmindelse|erindring)|debt collect\p{L}*|collection (?:agency|notice|letter|case)|(?:sent|passed|transferred|handed)(?: over)? to (?:a )?(?:debt )?collections?)(?!\p{L})/iu;
+const DEBT_MAYBE = /sidste (frist|varsel|påmindelse|rykker)|final (notice|reminder|demand|warning)|last (notice|reminder)|past due|overdue|forfalden|payment reminder|ubetalt|unpaid|outstanding (balance|amount|invoice)|skyldigt beløb|restance/i;
+const DEBT_MONEY = /betal|faktura|regning|invoice|payment|saldo|balance|gæld|debt|skyld|gebyr/i;
+// Small print on ordinary bills: "late payment adds a rykkergebyr".
+const SMALL_PRINT = /(?<!\p{L})(hvis|såfremt|ved (?:for sen|forsinket|manglende)|for sen betaling|pålægges|påløber|kan (?:blive|overgå|sendes)|undgå|if|unless|late payment|may be|to avoid|avoid)(?!\p{L})/iu;
+
+const CARD = '(?<!\\p{L})(?<!gift )(?:card|kort(?:et)?)(?!\\p{L})';
+const FAILED = new RegExp([
+  `(?:payment|charge|transaction|betaling(?:en)?|${CARD})[^.\\n]{0,60}(?:declined|unsuccessful|failed|could ?n(?:o|['’])t be (?:processed|completed|charged)|was not (?:successful|processed|completed)|didn['’]t go through|afvist|mislykke\\p{L}*|fejlede|fejlet|gik ikke igennem|kunne ikke (?:gennemføres|trækkes|betales))`,
+  `(?:declined|failed|unsuccessful|afvist|mislykket|fejlet)[^.\\n]{0,20}(?:payment|betaling|${CARD})`,
+  `(?:update|opdat[eé]r) (?:your|dit|dine|din) (?:card|payment|billing|(?:betalings)?kort|betaling)`,
+  `${CARD}[^.\\n]{0,30}(?:has expired|is expiring|expires|er udløbet|udløber)`,
+  "problem with your (?:payment|billing)|problem(?:er)? med (?:din )?betaling",
+  "(?:couldn['’]t|could not|unable to) (?:charge|process|collect|take)|kunne ikke (?:trække|gennemføre)",
+].join('|'), 'iu');
+const ONLY_IF = /(?<!\p{L})(hvis|såfremt|if|in case)(?!\p{L})/iu;
+
+const SUBSCRIPTION = /abonnement|subscription|medlemskab|membership|prøveperiode|prøvemedlem|premium|(?<!\p{L})(trial|plan|licen[cs]e|domain|domæne)(?!\p{L})/iu;
+const ENDS = /(trial|prøveperiode\p{L}*|prøvemedlemskab\p{L}*|subscription|membership|abonnement\p{L}*|medlemskab\p{L}*|plan|domæne\p{L}*|domain|licen[cs]e|forsikring\p{L}*|insurance)[^.\n]{0,60}((?<!\p{L})(ends?|ending|expir(?:es?|ing|ation)|slutter|udløber|ophører)(?!\p{L}))/iu;
+const RENEWS = /(will|is about to|is set to)( be)?( automatically)? ?(auto-?)?renew|(?<!\p{L})(auto-?)?renews(?!\p{L})|(upcoming|annual|automatic) renewal|renewal (notice|reminder|date)|(?<!\p{L})fornyes(?!\p{L})|bliver (automatisk )?fornyet|fornyelse af/iu;
+const PRICE_UP = /prisstigning|prisforhøjelse|prisændring|price (increase|change|adjustment)|(?<!\p{L})pris(en|er|erne)?(?!\p{L})[^.\n]{0,40}(stiger|sættes op|ændres|hæves)|(?<!\p{L})(stiger|hæver|hæve|ændrer)[^.\n]{0,20}(?<!\p{L})pris(en|er|erne)?(?!\p{L})|(raising|increasing|updating|changing)[^.\n]{0,30}prices?|prices?[^.\n]{0,40}((is|are|will be) (going up|increasing|changing)|will (increase|change|go up))/iu;
+const SUBSCRIPTION_OVER = /(subscription|membership|trial|plan|abonnement\w*|medlemskab\w*|prøveperiode\w*)[^.\n]{0,40}(has been|is now|was|is|er|er nu|er blevet) (cancell?ed|opsagt|annulleret|stoppet)|du har opsagt|you(['’]ve| have) cancell?ed/i;
+
+const BIKE = /swapfiets|(?<!\p{L})(el)?cyk(el|len)\p{L}*|(?<!\p{L})(e-?)?bikes?(?!\p{L})|bicycle/iu;
+const BIKE_NAME = '(?:bike|bicycle|cykel|cyklen|swapfiets)';
+const BIKE_IN = new RegExp(`(return|hand ?in|hand over|hand back|bring(?: back| in)?|aflever\\p{L}*|indlever\\p{L}*|returner\\p{L}*)[^.\\n]{0,40}${BIKE_NAME}|${BIKE_NAME}[^.\\n]{0,40}(afleveres|indleveres|returneres|be (?:returned|handed in))`, 'iu');
+const BIKE_READY = new RegExp(`${BIKE_NAME}[^.\\n]{0,30}(is|er) (now |nu )?(ready|klar)`, 'iu');
+const BIKE_DONE = new RegExp(`${BIKE_NAME}[^.\\n]{0,30}(has been|was|er|er blevet|er nu) (repaired|swapped|returned|fixed|repareret|byttet|ombyttet|afleveret|returneret)|(received|modtaget) (your|din) (returned )?${BIKE_NAME}|(repair|swap|reparation\\p{L}*|ombytning\\p{L}*) (is|er) (complete|completed|done|færdig|afsluttet)`, 'iu');
+const BIKE_BOOK = /(?<!\p{L})(book|bestil|schedule|aftal)(?!\p{L})[^.\n]{0,40}(repair|reparation|service|swap|ombytning|tid|appointment|check)/iu;
+const NEED = /please|remember|you need|needs? a|time (to|for)|husk|du skal|på tide|trænger/i;
+
 const BOOKING = /bekræft|booking|reservation|reserveret|din tid|tidsbestilling|aftale|påmindelse|appointment|confirm|reminder/i;
 const CANCELLED = /(er|er blevet|er nu) (aflyst|annulleret)|(has been|is|was) cancell?ed/i;
 const CANCELLED_SUBJECT = /aflyst|aflysning|annuller|cancell?ed|cancellation/i;
 const MOVED = /(tid|aftale|booking|appointment)[^.\n]{0,30} (er|er blevet|has been) (flyttet|ændret|moved|changed|rescheduled)|ny tid|ændring af din|rescheduled/i;
 // "If your bill is paid..." and "not collected" don't count.
 const MAYBE = /(?<!\p{L})(hvis|såfremt|medmindre|når|ikke|if|unless|when|once|not|until)(?!\p{L})/iu;
+const IFS = /(?<!\p{L})(hvis|såfremt|medmindre|når|if|unless|when|once)(?!\p{L})/iu;
 const INVITE = /^(re:|sv:|fwd?:|vs:|\s)*(invitation|updated invitation|opdateret invitation|accepted|declined|accepteret|afvist)\b.*:/i;
 const EMAIL_APPOINTMENTS = ['barber', 'health', 'gym', 'clothes', 'laundry'];
 
-function itemFromEmail_(mail) {
+// Other things that need me, judged by the subject only.
+const ACTION = /action (required|needed)|handling (påkrævet|kræves)|kræver (din )?handling|svar (venligst|senest|udbedes)|svarfrist|please (reply|respond|confirm|complete|sign)|(?<!\p{L})(reply|respond|sign|return)(?!\p{L})[^.\n]{0,30} (by|before)(?!\p{L})|rsvp|(?<!\p{L})s\.u\.|vi mangler|sidste frist|overdue|husk at|underskriv|awaiting your|venter på (dig|dit|din)|needs your|we need your/iu;
+const SECURITY = /kode|(?<!\p{L})code(?!\p{L})|log ?in|sign-?in|password|adgangskode|verify|verif|bekræft din e-?mail|confirm your e-?mail|security alert/iu;
+
+const DEADLINE = /forfald\p{L}*|betalingsfrist|betalingsdato|betales|rettidig\p{L}*|senest|inden|frist|deadline|due( date)?|pay by|before|no later than|(?<!\p{L})by(?!\p{L})/iu;
+
+// { kind, category, title... } for an errand, { closes: [...] } when it settles one, or
+// { skipped: "why" }. kind is a key of FAMILY.
+function itemFromEmail_(mail, context) {
+  const { open, friend, people } = Object.assign({ people: [] }, context);
   const subject = clean_(mail.subject, 200);
   const body = readable_(mail.body);
   const text = `${subject}\n${body}`;
-  const base = {
-    id: `mail-${mail.id}`,
-    source: 'email',
-    sender: hash_((String(mail.from).match(/[^\s<>]+@[^\s<>]+/) || [''])[0].toLowerCase()),
-    received: mail.day,
-  };
   const name = senderName_(mail.from, subject);
+  const obvious = BRAIN.category(`${subject} ${mail.from}`);
   const why = []; // why this isn't an errand, for explainEmails
-  const address = findAddress_(body);
-  const where = address && { place: [name, address].filter(Boolean).join(', '), address };
 
-  // Parcels and click-and-collect orders, once they are ready
-  if (/pakke|parcel|package|ordre|order|afhent|forsendelse|shipment/i.test(text)) {
-    if (says_(PARCEL_DONE, text)) return Object.assign(base, { cancels: true, kind: 'parcel' });
-    if (PARCEL_READY.test(subject) || (PARCEL_READY.test(body) && !PARCEL_NOT_YET.test(body))) {
+  // Calendar invitations are in the calendar already.
+  if (INVITE.test(subject)) return { skipped: 'a calendar invitation, which is in the calendar already' };
+
+  if (friend && (mail.mine || people.includes(mail.id))) {
+    const plan = planFromEmail_(mail, context, obvious === 'barber' || obvious === 'health');
+    if (plan) return plan;
+  }
+  if (mail.mine) return { skipped: 'your own email' };
+
+  const address = findAddress_(body);
+  const where = address ? { place: [name, address].filter(Boolean).join(', '), address } : {};
+  const brand = senderName_(mail.from, subject, true); // who wants the money
+  const isBike = BIKE.test(`${subject} ${mail.from}`);
+  const amount = findBillAmount_(text);
+  const paid = () => ({ closes: ['payment'], cost: amount ? amount.text : null });
+
+  /* Money */
+  // "Kvittering for din booking" is an appointment, not a receipt.
+  const isReceipt = RECEIPT.test(subject) && !/booking|reserv|tidsbestilling|din tid|aftale/i.test(subject);
+  if (isReceipt && !FAILED.test(subject) && !DEBT.test(subject)) return paid();
+
+  // "Vi rykker mødet" only means moving a meeting.
+  const debtWords = DEBT_MONEY.test(text)
+    && (DEBT.test(subject) || says_(DEBT, body.replace(/(?<!\p{L})(vi|jeg) rykker/giu, ''), SMALL_PRINT));
+  const softDebt = () => DEBT_MONEY.test(text) && (amount || !mail.bulk)
+    && (DEBT_MAYBE.test(subject) || says_(DEBT_MAYBE, body, SMALL_PRINT));
+  const failed = says_(FAILED, text, ONLY_IF);
+  const isPaid = !failed && says_(PAID, text);
+  if (isPaid && (debtWords || softDebt())) return paid();
+  if (debtWords || (!failed && softDebt())) {
+    return {
+      kind: 'debt',
+      category: 'debt',
+      title: brand ? `Settle your ${brand} debt` : 'Settle a debt',
+      // The new deadline if there is one, or else the date it was due.
+      date: findLabelledDay_(text, DEADLINE, mail.day) || dayIn_(text, mail.day)
+        || findLabelledDay_(text, DEADLINE, addDays_(mail.day, -120)),
+      cost: amount ? amount.text : null,
+      value: amount ? amount.value : null,
+      tip: TIPS.debt,
+    };
+  }
+  if (failed) {
+    return {
+      kind: 'payment',
+      category: isBike ? 'bike' : 'subscription',
+      title: brand ? `Fix your ${brand} payment` : 'Fix a failed payment',
+      date: findLabelledDay_(text, /senest|inden|frist|deadline|before|until|(?<!\p{L})by(?!\p{L})/iu, mail.day) || dayIn_(text, mail.day),
+      cost: amount ? amount.text : null,
+      value: amount ? amount.value : null,
+      tip: 'Update your card in the app or on the website, not through a link in the email.',
+    };
+  }
+
+  /* Trials, renewals and higher prices */
+  if (says_(SUBSCRIPTION_OVER, text)) return { closes: ['renewal', 'payment'] };
+  const changes = [ENDS, RENEWS, PRICE_UP];
+  const inSubject = changes.find((p) => p.test(subject));
+  const change = inSubject || (!isPaid && changes.find((p) => p.test(body)));
+  if (change && (change !== PRICE_UP || SUBSCRIPTION.test(text))) {
+    const date = dayNear_(text, change, mail.day)
+      || (inSubject && (findDays_(body, mail.day).find((d) => d.day >= mail.day) || {}).day) || dayIn_(text, mail.day);
+    // Half of all newsletters say "renews automatically" at the bottom, so that needs a date.
+    if (inSubject || date) {
+      const price = change === PRICE_UP ? findNewPrice_(text) : findPrice_(text);
+      return {
+        kind: 'renewal',
+        category: 'subscription',
+        title: `Decide on ${brand || 'a subscription'}${date ? ` before ${shortDay_(date)}` : ''}`,
+        date,
+        cost: price ? price.text : null,
+        tip: change === PRICE_UP ? 'The price goes up. Keep it, or cancel before then.' : 'Keep it, or cancel before it renews.',
+      };
+    }
+    why.push('subscription: mentions a renewal or price, but not in the subject and without a date');
+  }
+
+  /* Parcels and click-and-collect orders, once they are ready */
+  if (PARCEL_WORD.test(text) && !isBike) {
+    if (says_(PARCEL_DONE, text)) return { closes: ['parcel'] };
+    if ((PARCEL_READY.test(subject) && !PARCEL_SOON.test(text)) || (PARCEL_READY.test(body) && !PARCEL_NOT_YET.test(body))) {
       const code = findCode_(body);
-      return Object.assign(base, where, {
+      return Object.assign({
         kind: 'parcel',
         category: 'parcel',
         title: name ? `Grab the ${name} parcel` : 'Grab the parcel',
         date: findLabelledDay_(text, /senest|inden|frem til|sidste (afhentnings)?dag|until|before|no later than|latest/i, mail.day),
-        time: null,
         cost: 'Already paid',
         tip: code ? `Pickup code: ${code}` : 'Show the pickup code from the email.',
         code,
-      });
+      }, where);
     }
     why.push(PARCEL_READY.test(body) ? 'parcel or order: only says it will be ready later' : 'parcel or order: does not say it is ready for pickup');
   }
 
-  // Bills that still have to be paid
-  if (BILL_WORD.test(text)) {
-    const amount = findBillAmount_(text);
-    if (/kvittering|receipt/i.test(subject)) why.push('bill: the subject says it is a receipt');
-    else if (says_(BILL_PAID, text)) why.push('bill: says it is paid, or paid automatically');
-    else if (!BILL_PAY.test(text)) why.push('bill: does not say it still has to be paid');
-    else if (!amount) why.push('bill: no amount in kr');
+  /* Bills that still have to be paid */
+  if (BILL_WORD.test(text) || (BILL_DUE.test(text) && amount)) {
+    if (isPaid) why.push('bill: says it is paid');
+    else if (says_(AUTO_PAID, text)) why.push('bill: is paid automatically');
+    else if (!BILL_PAY.test(text) && !BILL_DUE.test(text)) why.push('bill: does not say it still has to be paid');
+    else if (!amount) why.push('bill: no amount found');
     else {
-      return Object.assign(base, {
+      return {
         kind: 'bill',
         category: 'bill',
         title: name ? `Pay ${name}` : 'Pay the bill',
-        date: findLabelledDay_(text, /forfald\p{L}*|betalingsfrist|betalingsdato|betales|rettidig\p{L}*|senest|due( date)?|pay by/iu, addDays_(mail.day, -60)),
-        time: null,
-        cost: kroner_(amount),
+        date: findLabelledDay_(text, DEADLINE, addDays_(mail.day, -60)),
+        cost: amount.text,
+        value: amount.value,
         tip: TIPS.bill,
-      });
+      };
     }
   }
 
-  // Appointments. Calendar invitations are in the calendar already.
-  if (INVITE.test(subject)) return { skipped: 'a calendar invitation, which is in the calendar already' };
-  const obvious = BRAIN.category(`${subject} ${mail.from}`);
+  if (mail.promo && isPaid) return paid();
+  if (mail.promo) return { skipped: ['under Promotions or Social, where only payments, subscriptions and parcels count', ...why].join('; ') };
+
+  /* Bikes */
+  const isCancelled = CANCELLED_SUBJECT.test(subject) || says_(CANCELLED, text);
+  if (isBike) {
+    const bike = bikeFromEmail_(mail, { subject, body, text, name: brand, isCancelled });
+    if (bike) return Object.assign(bike, bike.closes ? {} : where);
+    why.push('bike: nothing to repair, swap, pick up or hand in');
+  }
+
+  /* Appointments */
   const booked = BOOKING.test(text);
-  let category = EMAIL_APPOINTMENTS.includes(obvious) ? obvious : null;
+  // A mailing list about yoga isn't a booking.
+  let category = EMAIL_APPOINTMENTS.includes(obvious) && (booked || !mail.bulk) ? obvious : null;
   if (!category && booked) {
     const guess = BRAIN.category(body.slice(0, 1500));
     if (EMAIL_APPOINTMENTS.includes(guess)) category = guess;
     else if (BOOKING.test(subject)) category = 'other';
   }
-  if (!category) {
-    if (booked) why.push('appointment: has a booking word, but no known kind of appointment, and the subject has no booking word');
-    return { skipped: why.join('; ') || 'no words for a parcel, a bill or an appointment' };
-  }
-  const when = findAppointment_(text, mail.day);
-  if (CANCELLED_SUBJECT.test(subject) || says_(CANCELLED, text)) {
-    return Object.assign(base, { cancels: true, kind: 'appointment', date: when && when.date });
-  }
-  if (!when) {
+  if (category) {
+    const when = findAppointment_(text, mail.day, people.includes(mail.id));
+    if (isCancelled) return { closes: ['visit'], date: when && when.date };
+    if (when) {
+      const price = findPrice_(body);
+      return Object.assign({
+        kind: 'appointment',
+        category,
+        title: appointmentTitle_(category, name, `${name} ${text}`),
+        date: when.date,
+        time: when.time,
+        cost: /forudbetalt|allerede betalt|prepaid|already paid/i.test(body) ? 'Already paid' : price ? `≈ ${price.text}` : null,
+        tip: TIPS[category],
+        moved: MOVED.test(text) || undefined,
+      }, where);
+    }
     const days = findDays_(text, mail.day).map((d) => d.day).slice(0, 5);
     why.push(`appointment (${category}): ${days.length ? `found ${days.join(', ')}, but no coming date with a time next to it` : 'no date found'}`);
-    return { skipped: why.join('; ') };
+  } else if (booked) {
+    why.push('appointment: has a booking word, but no known kind of appointment, and the subject has no booking word');
   }
-  const price = findPrice_(body);
-  return Object.assign(base, where, {
-    kind: 'appointment',
-    category,
-    title: appointmentTitle_(category, name, `${name} ${text}`),
-    date: when.date,
-    time: when.time,
-    cost: /forudbetalt|allerede betalt|prepaid|already paid/i.test(body) ? 'Already paid' : price ? `≈ ${kroner_(price)}` : null,
-    tip: TIPS[category],
-    moved: MOVED.test(text) || undefined,
-  });
+
+  if (isPaid) return paid();
+
+  /* Anything else that asks me to do something */
+  if (ACTION.test(subject)) {
+    if (mail.bulk) why.push('asks for something, but is a mailing list');
+    else if (SECURITY.test(subject)) why.push('asks for something, but is about logging in');
+    else {
+      return {
+        kind: 'action',
+        category: 'other',
+        title: subject.replace(/^((re|sv|fwd?|vs):\s*)+/i, '').slice(0, 70).trim(),
+        date: findLabelledDay_(text, DEADLINE, mail.day),
+        tip: brand ? `From ${brand}. The details are in the email.` : 'The details are in the email.',
+      };
+    }
+  }
+  if (open && isCancelled) return { closes: [FAMILY[open.kind]] };
+  return { skipped: why.join('; ') || 'nothing asks you to do something' };
 }
 
 function appointmentTitle_(category, name, text) {
@@ -618,11 +911,184 @@ function appointmentTitle_(category, name, text) {
   return name ? `${what} at ${name}` : category === 'other' ? 'Show up on time' : what;
 }
 
+function bikeFromEmail_(mail, { subject, body, text, name, isCancelled }) {
+  const at = (what) => ({ category: 'bike', title: name ? `${what} at ${name}` : what, tip: TIPS.bike });
+  const when = findAppointment_(text, mail.day, true);
+  if (isCancelled) return { closes: ['visit', 'action'], category: 'bike', date: when && when.date };
+  if (says_(BIKE_DONE, text)) return { closes: ['visit', 'action'], category: 'bike' };
+  const handIn = says_(BIKE_IN, text, IFS);
+  const ready = says_(BIKE_READY, text);
+  const isReturn = /return|hand|aflever|indlever/i.test(text);
+  const job = `${subject} ${body.slice(0, 800)}`;
+  const isSwap = /swap(?!fiets)|ombyt|bytte/i.test(job);
+  const isRepair = /repair|repar|service|mechanic|mekaniker/i.test(job);
+  if (when && (handIn || ready || isSwap || isRepair || BOOKING.test(text))) {
+    const what = handIn ? 'Hand in your bike' : ready ? 'Pick up your bike' : isSwap ? 'Bike swap' : isRepair ? 'Bike repair' : 'Bike appointment';
+    return Object.assign({ kind: 'appointment', date: when.date, time: when.time, moved: MOVED.test(text) || undefined }, at(what));
+  }
+  if (handIn) {
+    const date = dayNear_(text, BIKE_IN, mail.day) || findLabelledDay_(text, DEADLINE, mail.day);
+    return Object.assign({ kind: 'action', date }, at(!isReturn && isSwap ? 'Bike swap' : !isReturn && isRepair ? 'Bike repair' : 'Hand in your bike'));
+  }
+  if (ready) return Object.assign({ kind: 'action', date: findLabelledDay_(text, DEADLINE, mail.day) }, at('Pick up your bike'));
+  if (BIKE_BOOK.test(subject) || text.split(/[.!?\n]+/).some((s) => BIKE_BOOK.test(s) && NEED.test(s) && !IFS.test(s))) {
+    return Object.assign({ kind: 'action', date: findLabelledDay_(text, DEADLINE, mail.day) }, at(isSwap ? 'Book a bike swap' : 'Book a bike repair'));
+  }
+  return null;
+}
+
+/* ---------- Plans with friends ---------- */
+
+// What to call it, and how to recognise it.
+const PLANS = [
+  ['Julefrokost', /julefrokost\p{L}*/],
+  ['Christmas lunch', /christmas (?:lunch|party|dinner)/],
+  ['Birthday', /fødselsdag\p{L}*|birthday/],
+  ['Brunch', /brunch/],
+  ['Dinner', /middag|aftensmad|dinner/],
+  ['Lunch', /frokost|lunch/],
+  ['Drinks', /drinks|fredagsbar|en øl|øl|beers?/],
+  ['Coffee', /kaffe|coffee/],
+  ['Party', /fest|festen|\p{L}*årsfest|julefest|party|housewarming|bryllup|wedding/],
+].map(([label, words]) => [label, new RegExp(`(?<!\\p{L})(?:${words.source})(?!\\p{L})`, 'iu')]);
+const MEET = /(?<!\p{L})(ses|mødes|skal vi|meet(?: up)?|see you|hang out|catch up|shall we)(?!\p{L})/iu;
+const ASKS = /\?|(?<!\p{L})(skal vi|vil du|vil i|kan du|kan i|har du lyst|want to|would you|are you free|can you|join|invit\p{L}*)(?!\p{L})/iu;
+const PLAN_BEFORE = /tak for (sidst|i går|i lørdags|i fredags|en (dejlig|hyggelig|god|skøn))|thanks? (you )?for (last|yesterday|a (great|lovely|nice))/i;
+const PLAN_OFF = /(?<!\p{L})(aflys(?:t|er|es)|cancel(?:l?ed|ling)?|bliver ikke til noget|call(?:ing)? it off|called off)(?!\p{L})/iu;
+const I_CANT = /melde(r)? afbud|kan (desværre |alligevel )?ikke (komme|alligevel)|(can['’]t|cannot|won['’]t be able to) (make it|come)/i;
+const NO = /(?<!\p{L})(ikke|not|can['’]t|cannot|don['’]t|won['’]t|desværre|unfortunately)(?!\p{L})/iu;
+const EVENING = /middag|aftensmad|dinner|aften|evening|tonight|fest|party|drinks|fredagsbar|(?<!\p{L})øl(?!\p{L})/iu;
+const MORNING = /brunch|morgenmad|breakfast|formiddag|morning/i;
+
+// Reads one email of a conversation with a friend, mine included. Later emails can fill
+// in or change the day, the time and the place.
+function planFromEmail_(mail, { open, friend, isGroup }, isAppointment) {
+  const plan = open && open.kind === 'plan' ? open : null;
+  const body = readable_(mail.body);
+  const text = plan ? body : `${clean_(mail.subject, 200)}\n${body}`; // replies repeat the subject
+  if (PLAN_OFF.test(text) && !/cancel(l?ed)? (if|hvis)/i.test(text)) return plan ? { closes: ['plan'] } : null;
+  if (plan && I_CANT.test(text) && (mail.mine || !isGroup)) return { closes: ['plan'] };
+
+  // "I can't on the 24th, what about the 26th?"
+  const yes = text.split(/[!?\n]+|(?<!\d)\.(?=\s+\p{Lu})|,/u).filter((s) => !NO.test(s)).join('\n');
+  const day = (findDays_(yes, mail.day, true).find((d) => d.day >= mail.day) || {}).day || null;
+  const known = PLANS.find(([, words]) => words.test(text));
+  const time = planTime_(yes, `${plan ? plan.title : ''} ${text}`);
+  const holiday = (HOLIDAYS.map(([, names]) => yes.match(new RegExp(names.source, 'iu'))).find(Boolean) || [])[0];
+  if (!plan) {
+    if (PLAN_BEFORE.test(text) || (isAppointment && !known)) return null;
+    const isTopic = known && known[1].test(mail.subject) && mail.subject.trim().split(/\s+/).length <= 4;
+    const isPlan = known ? day || isTopic || ASKS.test(text) : day && (MEET.test(text) || (ASKS.test(text) && (time || holiday)));
+    if (!isPlan) return null;
+  }
+  const spot = planPlace_(body, mail.mine, friend);
+  if (plan && !day && !time && !spot.place) return null; // "Great, see you!"
+  return Object.assign({
+    kind: 'plan',
+    category: 'plans',
+    title: plan ? plan.title : known || holiday ? `${known ? known[0] : sentence_(holiday)} with ${friend}` : `Meet ${friend}`,
+    date: day,
+    time,
+    tip: day || (plan && plan.date) ? TIPS.plans : 'No date yet. Reply and settle on one.',
+  }, spot);
+}
+
+// "at 7" for dinner is 19:00, "kl. 1" for lunch is 13:00.
+function planTime_(text, about) {
+  const loose = text.match(/(?<!\p{L})(?:at|from|around|fra|omkring|ved)\s+(\d{1,2})(?:[:.](\d{2}))?(?![\d/]|\s*(?:%|kr|st|nd|rd|th|am|pm|people|personer|min)|\.?\s*(?:jan|feb|mar|apr|ma[jy]|jun|jul|aug|sep|o[kc]t|nov|dec))/iu);
+  const time = findTime_(text) || (loose && Number(loose[1]) < 24 ? `${pad_(loose[1])}:${loose[2] || '00'}` : null);
+  if (!time || /\d\s*[ap]\.?m\b/i.test(text)) return time;
+  const hour = Number(time.slice(0, 2));
+  const isLate = hour > 0 && !MORNING.test(about) && (hour < 6 || (hour < 12 && EVENING.test(about)));
+  return isLate ? `${hour + 12}${time.slice(2)}` : time;
+}
+
+// A friend's home is never looked up by name; only an address or a public place is.
+function planPlace_(body, isMine, friend) {
+  const address = findAddress_(body);
+  const home = /(?<!\p{L})(hos mig|hjemme hos (?:mig|os)|hos os|my place|at mine|our place)(?!\p{L})/iu.test(body);
+  const whose = isMine ? 'Your place' : `${friend}’s place`;
+  if (address) return { place: home ? `${whose}, ${address}` : address, address };
+  if (home) return { place: whose };
+  const word = "\\p{Lu}[\\p{L}\\d&'’-]*";
+  const venue = body.match(new RegExp(`(?<!\\p{L})(?:på|at|ved|i)\\s+(${word}(?:\\s(?:&|og|${word})){0,3})`, 'u'));
+  if (!venue || findDays_(venue[1], '2026-01-01', true).length) return {};
+  if (/^(messenger|facebook|instagram|zoom|teams|facetime|skype|whatsapp|danmark|denmark|københavn|copenhagen|jul|julen|christmas)$/i.test(venue[1])) return {};
+  const isArea = /^(nørrebro|vesterbro|østerbro|amager|frederiksberg|valby|indre by|christianshavn|nordvest|sydhavnen|vanløse|brønshøj|nordhavn)$/i.test(venue[1]);
+  return isArea ? { place: venue[1] } : { place: venue[1], address: venue[1] };
+}
+
+/* ---------- Who it's from ---------- */
+
+const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|icloud|me|mac|yahoo|proton|protonmail|pm|jubii|ofir|mail)\./;
+// Companies that send mail for many others, so the name matters too.
+const PLATFORM = /^(stripe|paypal|paddle|apple|google|mailchimp|shopify|klarna|chargebee|recurly)\./;
+const ROLE = /no-?reply|do-?not-?reply|^(info|hello|hej|hi|support|kontakt|contact|mail|kundeservice|service|booking|news|newsletter|nyhedsbrev|notifications?|billing|faktura|invoice|team|admin|sales|salg|post|reception|orders?|ordre|marketing|events?|payments?|account)([.+_-]|$)/i;
+const NO_NAME = /no-?reply|^(info|booking|support|kontakt|contact|mail|kundeservice|customer service|notifications?|service|bestilling|billing|payments?|team|faktura|invoice)$/i;
+
+const addressOf_ = (from) => (String(from).match(/[^\s<>"]+@[^\s<>"]+/) || [''])[0].toLowerCase();
+
+// "mail.swapfiets.dk" is "swapfiets.dk"
+function domainOf_(from) {
+  const parts = (addressOf_(from).split('@')[1] || '').split('.');
+  return parts.slice(/^(co|com|org|net)$/.test(parts[parts.length - 2]) ? -3 : -2).join('.');
+}
+
+// Which emails come from the same sender, as a fingerprint.
+function org_(from) {
+  const domain = domainOf_(from);
+  if (FREEMAIL.test(domain)) return hash_(addressOf_(from));
+  return hash_(PLATFORM.test(domain) ? `${domain} ${shownName_(from).toLowerCase()}` : domain);
+}
+
+function isPerson_(mail, isReplied) {
+  const [local, host] = addressOf_(mail.from).split('@');
+  if (!host || mail.bulk || ROLE.test(local)) return false;
+  if (/unsubscribe|afmeld|frameld/i.test(mail.body)) return false;
+  const shown = shownName_(mail.from);
+  if (/(?<!\p{L})(a\/s|aps|team|support|kundeservice|klinik|shop|butik)(?!\p{L})/iu.test(mail.from)) return false;
+  if (isReplied || FREEMAIL.test(domainOf_(mail.from))) return true;
+  const names = shown.toLowerCase().split(/[^\p{L}]+/u).filter((n) => n.length > 1);
+  return names.some((n) => local.includes(n) && !host.includes(n)); // alex@example.com, not shop@shop.dk
+}
+
+function firstName_(from) {
+  const shown = shownName_(from);
+  const raw = (shown.includes('@') ? '' : shown.split(/\s+/)[0]) || addressOf_(from).split(/[@.+_\d-]/)[0];
+  return sentence_(raw);
+}
+
+const shownName_ = (from) => clean_(String(from).replace(/<.*$/, ''), 80)
+  .replace(/^["']+|["']+$/g, '')
+  .replace(/\s+(via|from|fra)\s.*$/i, '')
+  .replace(/\s*[|(–,].*$/, '')
+  .replace(/\s+(a\/s|aps|i\/s|ivs)\.?$/i, '')
+  .replace(/^the (?=.* team$)/i, '')
+  .replace(/(?<=\S)\s+(team|billing|payments?|support|notifications?|kundeservice|customer service)$/i, '')
+  .replace(/[.\s-]+$/, '')
+  .slice(0, 32).trim();
+
+// "Haircut at X": from "hos X" in the subject, the sender's name, or the domain. For
+// money the sender comes first, because subjects say things like "with Visa".
+function senderName_(from, subject, senderFirst) {
+  const word = "[\\p{Lu}\\d][\\p{L}\\d&'’.-]*";
+  const hit = subject.match(new RegExp(`(?<!\\p{L})(?:hos|fra|from|at|with)\\s+(${word}(?:\\s(?:&|og|and|${word})){0,3})`, 'u'));
+  const isDate = hit && (/^\d+([:.]\d+)?$/.test(hit[1]) || new RegExp(`^${MONTH}|^(man|tirs|ons|tors|fre|lør|søn|mon|tue|wed|thu|fri|sat|sun)\\p{L}*day?|^\\d{1,2}[.:/]`, 'iu').test(hit[1]));
+  const inSubject = hit && !isDate ? shownName_(hit[1]) : '';
+  const shown = shownName_(from);
+  const sender = shown && !shown.includes('@') && !NO_NAME.test(shown) ? shown : '';
+  const isPlatform = PLATFORM.test(domainOf_(from)) || FREEMAIL.test(domainOf_(from));
+  const named = senderFirst && !isPlatform ? sender || inSubject : inSubject || sender;
+  if (named) return named;
+  const label = domainOf_(from).split('.')[0];
+  return !label || FREEMAIL.test(`${label}.`) ? '' : sentence_(label);
+}
+
 /* ========== Reading text ========== */
 
 // Whether one sentence states this, without an "if" or a "not".
-function says_(pattern, text) {
-  return text.split(/[.!?\n]+/).some((sentence) => pattern.test(sentence) && !MAYBE.test(sentence));
+function says_(pattern, text, doubt) {
+  return text.split(/[.!?\n]+/).some((sentence) => pattern.test(sentence) && !(doubt || MAYBE).test(sentence));
 }
 
 function categoryFromRules_(text) {
@@ -634,6 +1100,8 @@ function categoryFromRules_(text) {
   return rule ? rule[0] : 'other';
 }
 
+const sentence_ = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function clean_(value, max) {
   return String(value === undefined || value === null ? '' : value)
     .replace(/[\u0000-\u001f\u007f\u00a0\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g, ' ')
@@ -642,38 +1110,20 @@ function clean_(value, max) {
 
 // The email's own text: no links, quoted replies or invisible characters.
 function readable_(body) {
-  return String(body || '')
+  const text = String(body || '')
     .slice(0, 20000)
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/[\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\t]/g, ' ')
     .split(/\r?\n/)
-    .filter((line) => !/^\s*>/.test(line) && !/^\s*\*?(sent|sendt):/i.test(line))
+    .filter((line) => !/^\s*>/.test(line))
     .map((line) => line.replace(/\*/g, '').replace(/ {2,}/g, ' ').trim())
     .filter(Boolean)
-    .join('\n')
+    .join('\n');
+  // "On Tue, Dec 8, 2026 at 2:03 PM Alex wrote:" and Outlook's "Fra: ... Sendt: ..."
+  const quote = text.search(/^(on|den) [^\n]{5,200}\n?[^\n]{0,120}(wrote|skrev)[^\n]{0,120}:\s*$|^(fra|from): [^\n]+\n(sendt|sent|dato|date): /im);
+  return (quote > 0 ? text.slice(0, quote) : text)
+    .replace(/^(sent|sendt): .*$/gim, '')
     .slice(0, 6000);
-}
-
-// "Haircut at X": from "hos X" in the subject, the sender's name, or the domain.
-function senderName_(from, subject) {
-  const word = "[\\p{Lu}\\d][\\p{L}\\d&'’.-]*";
-  const inSubject = subject.match(new RegExp(`(?<!\\p{L})(?:hos|fra|from|at|with)\\s+(${word}(?:\\s(?:&|og|and|${word})){0,3})`, 'u'));
-  const tidy = (s) => clean_(s, 80)
-    .replace(/^["']+|["']+$/g, '')
-    .replace(/\s+(via|from|fra)\s.*$/i, '')
-    .replace(/\s*[|(–,].*$/, '')
-    .replace(/\s+(a\/s|aps|i\/s|ivs)\.?$/i, '')
-    .replace(/[.\s-]+$/, '')
-    .slice(0, 32).trim();
-  if (inSubject && !/^\d+([:.]\d+)?$/.test(inSubject[1]) && !/^(man|tirs|ons|tors|fre|lør|søn|mon|tue|wed|thu|fri|sat|sun)\p{L}*day?|^\d{1,2}[.:/]/iu.test(inSubject[1])) {
-    return tidy(inSubject[1]);
-  }
-  const shown = tidy(String(from).replace(/<.*$/, ''));
-  if (shown && !shown.includes('@') && !/no-?reply|^(info|booking|support|kontakt|contact|mail|kundeservice|customer service|notifications?|service|bestilling)$/i.test(shown)) return shown;
-  const domain = (String(from).match(/@([\w.-]+)/) || ['', ''])[1].toLowerCase().split('.');
-  const label = domain.length > 1 ? domain[domain.length - 2] : '';
-  if (!label || /^(gmail|hotmail|outlook|live|icloud|me|yahoo|mail)$/.test(label)) return '';
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /* ---------- Dates and times ---------- */
@@ -695,25 +1145,80 @@ const DATE_PATTERNS = [
 
 const monthNumber_ = (name) => MONTHS[name.slice(0, 3).toLowerCase()];
 
+const WEEKDAYS = ['søndag|sunday', 'mandag|monday', 'tirsdag|tuesday', 'onsdag|wednesday', 'torsdag|thursday', 'fredag|friday', 'lørdag|saturday'];
+const HOLIDAYS = [
+  ['12-23', 'lillejuleaften'], ['12-24', 'juleaften(?:sdag)?|christmas eve'],
+  ['12-25', '(?:1\\.?|første) juledag|christmas day'], ['12-26', '(?:2\\.?|anden) juledag|boxing day'],
+  ['12-31', "nytårsaften(?:sdag)?|new year['’]?s eve"], ['01-01', "nytårsdag|new year['’]?s day"],
+  ['02-14', "valentins?dag|valentine['’]?s day"], ['06-05', 'grundlovsdag'], ['06-23', 'sankt ?hans(?:aften)?|skt\\.? hans'],
+  ['10-31', 'halloween'], ['11-10', 'mortensaften'],
+].map(([date, names]) => [date, new RegExp(`(?<![\\p{L}\\d])(?:${names})(?!\\p{L})`, 'giu')]);
+
 // Every date in the text as { day: "YYYY-MM-DD", start, end }, in reading order.
-// Without a year, it's the one that puts the date closest after the email.
-function findDays_(text, mailDay) {
+// Without a year, it's the one that puts the date closest after the email. Informal
+// also finds weekdays and holidays, which mean too little in emails from companies.
+function findDays_(text, mailDay, informal) {
   const found = [];
+  const add = (day, m, margin) => {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (day && !found.some((f) => start - (margin || 0) < f.end && end + (margin || 0) > f.start)) found.push({ day, start, end });
+  };
+  const next = (month, d) => {
+    const day = isoDay_(mailDay.slice(0, 4), month, d);
+    return day && day < addDays_(mailDay, -60) ? isoDay_(Number(mailDay.slice(0, 4)) + 1, month, d) : day;
+  };
+  if (informal) {
+    HOLIDAYS.forEach(([date, names]) => {
+      for (const m of text.matchAll(names)) add(next(Number(date.slice(0, 2)), Number(date.slice(3))), m);
+    });
+  }
   DATE_PATTERNS.forEach(([pattern, parts]) => {
     for (const m of text.matchAll(pattern)) {
-      const start = m.index;
-      const end = start + m[0].length;
-      if (found.some((f) => start < f.end && end > f.start)) continue;
       const [d, month, year] = parts(m);
-      let day = isoDay_(year || mailDay.slice(0, 4), month, d);
-      if (day && !year && day < addDays_(mailDay, -60)) day = isoDay_(Number(mailDay.slice(0, 4)) + 1, month, d);
-      if (day) found.push({ day, start, end });
+      add(year ? isoDay_(year, month, d) : next(month, d), m);
     }
   });
-  for (const m of text.matchAll(/(?<!\p{L})(i morgen|tomorrow)(?!\p{L})/giu)) {
-    found.push({ day: addDays_(mailDay, 1), start: m.index, end: m.index + m[0].length });
+  for (const m of text.matchAll(/(?<!\p{L})(i morgen|tomorrow)(?!\p{L})/giu)) add(addDays_(mailDay, 1), m);
+  if (informal) {
+    for (const m of text.matchAll(/(?<!\p{L})(i dag|i aften|today|tonight)(?!\p{L})/giu)) add(mailDay, m);
+    for (const m of text.matchAll(/(?<!\p{L})i overmorgen(?!\p{L})/giu)) add(addDays_(mailDay, 2), m);
+    const today = new Date(`${mailDay}T12:00:00Z`).getUTCDay();
+    WEEKDAYS.forEach((names, weekday) => {
+      for (const m of text.matchAll(new RegExp(`(?<!\\p{L})(?:(sidste|forrige|last|næste|next)\\s+)?(?:${names})(?!\\p{L})`, 'giu'))) {
+        if (/^(sidste|forrige|last)$/i.test(m[1] || '')) continue;
+        const ahead = (weekday - today + 7) % 7 || 7;
+        // "Næste lørdag", said on a Monday, is the one in next week.
+        const isThisWeek = weekday !== today && (weekday || 7) > (today || 7);
+        // In "lørdag d. 19. december", the date counts.
+        add(addDays_(mailDay, ahead + (m[1] && isThisWeek ? 7 : 0)), m, 15);
+      }
+    });
   }
   return found.sort((a, b) => a.start - b.start);
+}
+
+// "Within 10 days", counted from the email
+function dayIn_(text, mailDay) {
+  const m = text.match(/(?<!\p{L})(?:inden for|inden|within|in|om) (\d{1,2}) (?:hverdage|dage|business days|days)(?!\p{L})/iu);
+  return m ? addDays_(mailDay, Number(m[1])) : null;
+}
+
+// The coming date closest to where the pattern is, after it if possible: "renews on 20 December"
+function dayNear_(text, pattern, mailDay) {
+  const days = findDays_(text, mailDay).filter((d) => d.day >= mailDay);
+  for (const m of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+    const end = m.index + m[0].length;
+    const hit = days.find((d) => d.end > m.index && d.start <= end + 80) || days.find((d) => d.end <= m.index && d.end >= m.index - 60);
+    if (hit) return hit.day;
+  }
+  return null;
+}
+
+// "20 Dec"
+function shortDay_(day) {
+  const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(day.slice(8))} ${names[Number(day.slice(5, 7)) - 1]}`;
 }
 
 function findTime_(text) {
@@ -732,8 +1237,8 @@ function findTime_(text) {
 }
 
 // The first date with a time next to it, skipping "cancel before..." dates.
-function findAppointment_(text, mailDay) {
-  const days = findDays_(text, mailDay);
+function findAppointment_(text, mailDay, informal) {
+  const days = findDays_(text, mailDay, informal);
   for (let i = 0; i < days.length; i++) {
     const { day, start, end } = days[i];
     const before = text.slice(Math.max(0, start - 45, i ? days[i - 1].end : 0), start)
@@ -784,30 +1289,45 @@ function isoDay_(y, m, d) {
 /* ---------- Money and codes ---------- */
 
 const NUMBER = '(\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{2})?|\\d+(?:[.,]\\d{2})?)(?!\\d)';
-const AMOUNT = new RegExp(`(?<!\\p{L})(?:kr\\.?|dkk)\\s*${NUMBER}|(?<![\\d.,])${NUMBER}\\s*(?:,-|kr(?!\\p{L})|kroner|dkk)`, 'giu');
+const CURRENCY = '(?:kr(?:oner)?(?!\\p{L})\\.?|dkk|,-|(?:us)?\\$|usd|€|eur(?:o)?(?!\\p{L})|£|gbp)';
+const AMOUNT = new RegExp(`(?<![\\p{L}])(${CURRENCY})\\s*${NUMBER}|(?<![\\d.,])${NUMBER}\\s*(${CURRENCY})`, 'giu');
 
+// Every amount in the text as { value, text: "1.249 kr" or "€9.99", before, after }
 function findAmounts_(text) {
-  return [...text.matchAll(AMOUNT)].map((m) => ({
-    value: Number((m[1] || m[2]).replace(/[.,](?=\d{3})/g, '').replace(',', '.')),
-    before: text.slice(Math.max(0, m.index - 50), m.index),
-    after: text.slice(m.index + m[0].length, m.index + m[0].length + 30),
-  })).filter((a) => a.value > 0);
+  return [...text.matchAll(AMOUNT)].map((m) => {
+    const value = Number((m[2] || m[3]).replace(/[.,](?=\d{3})/g, '').replace(',', '.'));
+    return {
+      value,
+      text: money_(value, (m[1] || m[4]).toLowerCase()),
+      before: text.slice(Math.max(0, m.index - 50), m.index),
+      after: text.slice(m.index + m[0].length, m.index + m[0].length + 30),
+    };
+  }).filter((a) => a.value > 0);
 }
 
-// What a visit costs: the one called a price, or else the first that isn't a fee.
+function money_(value, currency) {
+  const sign = /\$|usd/.test(currency) ? '$' : /€|eur/.test(currency) ? '€' : /£|gbp/.test(currency) ? '£' : null;
+  if (sign) return `${sign}${Number.isInteger(value) ? value : value.toFixed(2)}`;
+  return `${String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, '.')} kr`;
+}
+
+// What something costs: the amount called a price, or else the first that isn't a fee.
 function findPrice_(text) {
   const amounts = findAmounts_(text).filter((a) => !/gebyr|udebliv|no-?show|\bfee|depositum|deposit|rabat|discount/i.test(a.before + a.after));
-  const named = amounts.find((a) => /pris|price|total|i alt|beløb/i.test(a.before));
-  return (named || amounts[0] || {}).value || null;
+  return amounts.find((a) => /pris|price|total|i alt|beløb/i.test(a.before)) || amounts[0] || null;
+}
+
+// "From 79 kr to 99 kr"
+function findNewPrice_(text) {
+  const amounts = findAmounts_(text);
+  return amounts.find((a) => /(?<!\p{L})(til|to|new price[^\d]{0,15}|nye? pris[^\d]{0,15})\s*$/iu.test(a.before)) || findPrice_(text);
 }
 
 function findBillAmount_(text) {
   const amounts = findAmounts_(text);
-  const named = amounts.find((a) => /at betale|skal betales|til betaling|beløb|amount due|total|i alt|to pay/i.test(a.before));
-  return named ? named.value : Math.max(0, ...amounts.map((a) => a.value)) || null;
+  const named = amounts.find((a) => /(at betale|skal betales|til betaling|beløb|skyld\p{L}*|amount due|total|i alt|to pay|balance|saldo|outstanding)[^\d\n]{0,30}$/iu.test(a.before));
+  return named || amounts.sort((a, b) => b.value - a.value)[0] || null;
 }
-
-const kroner_ = (value) => `${String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, '.')} kr`;
 
 function findCode_(text) {
   const m = text.match(/(?:afhentnings?kode|hentekode|udleveringskode|pinkode|pin|kode|(?:pick-?\s?up|collection)\s+code|code)(?!\p{L})(?:\s+(?:er|is))?\s*[:#-]?\s*((?=[A-Z-]*\d)[A-Z\d][A-Z\d-]{2,11})(?![\p{L}\d])/iu);

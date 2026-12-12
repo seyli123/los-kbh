@@ -68,6 +68,7 @@ test('finds places by name, but not similar ones', async () => {
   assert.equal(await find('Rigshospitalet', [photon('Blegdamsvej', undefined, '2100', { name: 'Rigshospitalet' })]), '55.69251 Østerbro');
   assert.equal(await find('Salon Saks', [photon('Andengade', undefined, '2100', { name: 'Salon Andet' })]), 'missed');
   assert.equal(await find('Salon Saks', [], [nominatim('Andengade', '1', '2100', { name: 'Salon Saks' })]), '55.7 Østerbro');
+  assert.equal(await find('Fyn', [photon(undefined, undefined, '2100', { name: 'Fynsgade' })]), 'missed');
   assert.equal(await find('!', [photon('Andengade', '1', '2100', { name: 'Anything' })]), 'missed');
 });
 

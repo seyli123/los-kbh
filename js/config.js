@@ -13,6 +13,11 @@ export const CATEGORIES = {
   laundry:   { label: 'Laundry',     icon: 'washer',    color: '#7aa7ff', reward: 250 },
   home:      { label: 'Safehouse',   icon: 'house',     color: '#7aa7ff', reward: 200 },
   bill:      { label: 'Payment',     icon: 'banknote',  color: '#b46bff', reward: 150 },
+  subscription: { label: 'Subscription', icon: 'repeat', color: '#b46bff', reward: 200 },
+  bike:      { label: 'Bike',        icon: 'bike',      color: '#2de2c9', reward: 300 },
+  plans:     { label: 'Plans',       icon: 'glass',     color: '#ff5c9d', reward: 250 },
+  // `stars` is how much it raises the wanted level when overdue. The others count for 1.
+  debt:      { label: 'Debt',        icon: 'warning',   color: '#ff5c5c', reward: 500, stars: 2 },
   other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
 };
 

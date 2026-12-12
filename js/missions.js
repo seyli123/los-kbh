@@ -42,7 +42,9 @@ function normalise(m) {
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);
 export const countLeft = (missions) => missions.filter((m) => !isDone(m.id)).length;
 export const wantedLevel = (missions) =>
-  Math.min(MAX_STARS, missions.filter((m) => m.overdue && !isDone(m.id)).length);
+  Math.min(MAX_STARS, missions
+    .filter((m) => m.overdue && !isDone(m.id))
+    .reduce((level, m) => level + (CATEGORIES[m.category].stars || 1), 0));
 
 export function byChapter(missions) {
   return CHAPTERS
