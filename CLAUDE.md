@@ -13,8 +13,8 @@ fake cash; overdue chores raise a wanted level.
 | Phase | State |
 | --- | --- |
 | 1. App with sample data, on GitHub Pages | Done |
-| 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Built, pushed and live. The script runs in the owner's Google account; their feedback on the newest email rules is still to come |
-| 3. iOS Shortcut guide and 8:00 notification guide | **Next**, after the owner reports on phase 2 |
+| 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done. On the owner's iPhone the app connects, and the test haircut gets a blip |
+| 3. iOS Shortcut guide and 8:00 notification guide, and finished missions sent to the script | Built. **The owner has to test it on the iPhone** |
 | 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -61,6 +61,13 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Address lookup on the phone** (`js/places.js`), one address at a time.
 - **New categories:** `subscription`, `bike`, `plans` and `debt`, with their own icons.
 - **Tests** in `tests/`, without dependencies. Add a case when changing the email rules.
+
+## What phase 3 built
+
+- **`SETUP.md` section 3:** three shortcuts. `Missions Sync` posts, `Missions` runs it and
+  opens the app, `Missions Morning` runs it at 8:00 and shows the answer.
+- **Finished missions go to the script** (`js/sync.js`, `saveDone_`), so it can count what is
+  left. `doGet` and `doPost` both return `left`, `stars` and `text`.
 
 ## Decisions
 
@@ -121,6 +128,21 @@ Where these differ from the original brief, these win.
   existing deployment as a new version. A new deployment would change the address.
   `setup` doesn't have to run again.
 
+### Finished missions and the notification
+
+- **Changes travel with the normal GET** (`&done=`, `&undone=`), not a POST, because JSONP
+  can only do a GET. They wait in `localStorage` (`missions.unsent.v1`) until the script
+  answers with `saved`, so nothing is lost offline or while the script is an old version.
+- **Only changes are sent,** never the app's whole state. Otherwise a second browser with its
+  own storage would undo everything.
+- **One Script Property per finished mission** (`done:<id>`), so requests at the same time
+  can't overwrite each other, without a lock. Kept for 400 days, like in the app.
+- **The 8:00 shortcut posts first** and shows the `text` from the answer. With only a GET, the
+  script would still have yesterday's calendar.
+- **`STARS` and `MAX_STARS`** are in both `Code.gs` and `js/config.js`. A test compares them.
+- **Completed reminders** are also skipped by the script, because the filter in Find Reminders
+  is reported not to work for everyone.
+
 ### Emails to missions
 
 The goal, in the owner's words: as many real to-dos as possible, without clutter. Only
@@ -145,6 +167,14 @@ emails that need the owner to do something count. `README.md` has a table of the
   with the same sender. These are saved as `closers`, so it stays closed when its
   conversation is read again. When it isn't clear which mission is meant, all stay.
 - **A reminder replaces the bill** it is about, also with a fee on top (`isSameMoney_`).
+- **Quoted emails don't count** (`withoutQuote_`). Gmail wraps long "Den ... skrev ...:" lines,
+  often inside the address, so a header can be up to three lines.
+- **A plan keeps its day** unless a reply really moves it (`withoutOtherDays_`). "I'll shop
+  tomorrow" doesn't. Any other email from the friend still counts as part of the plan.
+- **Holidays are always the coming ones,** on or after the day of the email.
+- **Departments are cut from sender names** (`DEPARTMENT`): "Musik Transactions" is "Musik".
+- **Conversations are known by Gmail's thread id,** not by the first email's, which changes
+  when that email is deleted or gets too old.
 - **Small print doesn't count.** Many bills mention inkasso or a rykkergebyr, so body text
   only counts in a sentence without "if", "not" or "for late payment" (`says_`).
 - **Plans come only from real people** (`isPerson_`): no mailing list, no role address, and
@@ -174,24 +204,16 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**Phase 2, waiting for the owner:**
+**Phases 2 and 3, waiting for the owner:**
 
-- Paste the newest `Code.gs`, allow access, and redeploy.
-- Report what `explainEmails` gets wrong. The last report, on 12 December 2026, was from
-  before the new rules.
-- Confirm on the iPhone that the app connects (by `fetch` or JSONP) and that "Test:
-  haircut" from `addTestMissions` gets a blip. Both only work in our own tests so far.
+- Paste the newest `Code.gs` and redeploy as a new version.
+- Report what `explainEmails` gets wrong. The report of 12 December 2026 led to the rules for
+  quoted emails, holidays and sender names.
+- Make the three shortcuts. None of this could be tried on an iPhone here, so ask about:
+  the names in the guide, whether the lists arrive as text, and whether the 8:00 shortcut
+  can read reminders and the calendar while the phone is locked. If it can't, `SETUP.md`
+  has a fallback with a GET.
 - Decide about the AI classifier, after about a week.
-
-**Phase 3, once the email rules fit:** `SETUP.md` section 3, with step-by-step guides for:
-
-- The iOS Shortcut: send today's reminders and events to `doPost`, then open the app.
-  `doPost` already accepts the odd lists Shortcuts makes (nested, a single item, or one
-  JSON text per line). The fields are in `README.md`. The Shortcut opens Safari, and a home
-  screen web app has separate storage, so the owner should stick to one of them.
-- The 8:00 notification, such as "4 missions today · 2 wanted stars". `doGet` doesn't know
-  which missions are finished, because that is only saved in the app. Decide how to handle
-  that.
 
 **Phase 4, polish:** smoother animations, and a better look for what already works simply:
 "No missions. Lay low.", "Location is off", and the notice when offline.
@@ -206,8 +228,10 @@ blocked, reload, undo, and HTML in mission text.
 Run the tests with `node --test tests/*.test.mjs`. Phase 2's app side was checked with
 Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
-switching to the demo and back, and forgetting the key. Address lookups were checked the
-same way with the real Photon and Nominatim, and with each one blocked.
+switching to the demo and back, and forgetting the key. Phase 3 was checked the same way:
+finishing and undoing missions, with `fetch` and JSONP, offline and after a reload. Address
+lookups were checked the same way with the real Photon and Nominatim, and with each one
+blocked.
 
 Pages can take up to 10 minutes to show a push, because browsers cache the files.
 

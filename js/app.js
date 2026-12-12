@@ -7,7 +7,7 @@ import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere
 import { isLooking, lookUpMissing } from './places.js';
 import { PROBLEMS, openSettings } from './settings-screen.js';
 import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
-import { getCached, getSettings, isLive, sync } from './sync.js';
+import { getCached, getSettings, hasUnsent, isLive, noteChange, sync } from './sync.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -205,6 +205,10 @@ function toggle(id) {
   if (!m) return;
   const wasDone = isDone(id);
   if (wasDone) undo(id); else complete(m);
+  if (isLive()) {
+    noteChange(id, !wasDone);
+    syncNow(); // a sync that is already running takes it along
+  }
   closeCard();
   renderHud();
   renderStory();
@@ -285,7 +289,7 @@ async function changeSettings() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !getSettings()) return;
   if (state.day !== new Date().toDateString()) showMissions();
-  if (Date.now() - (getCached()?.at || 0) > SYNC_EVERY) syncNow();
+  if (hasUnsent() || Date.now() - (getCached()?.at || 0) > SYNC_EVERY) syncNow();
 });
 window.addEventListener('online', syncNow);
 

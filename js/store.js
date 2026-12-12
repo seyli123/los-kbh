@@ -22,6 +22,9 @@ export const getCash = () => game.cash;
 export const isDone = (id) => Object.hasOwn(game.done, id);
 export const doneAt = (id) => (isDone(id) ? new Date(game.done[id].at) : null);
 
+// Also for the game that isn't open right now.
+export const finishedIds = (mode) => Object.keys(read(GAME_KEYS[mode])?.done || {});
+
 export function complete(mission) {
   if (isDone(mission.id)) return;
   game.done[mission.id] = { reward: mission.reward, at: new Date().toISOString() };

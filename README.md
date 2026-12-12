@@ -15,7 +15,7 @@ python3 -m http.server 8000
 
 Open port 8000. Location needs `https` or `localhost`.
 
-Test the Apps Script and the address lookup, with stand-ins for the services they use
+Test the Apps Script, syncing and the address lookup, with stand-ins for the services they use
 (needs only Node):
 
 ```
@@ -32,7 +32,7 @@ node --test tests/*.test.mjs
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
-| `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result |
+| `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and telling it what is finished |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
 | `js/store.js` | Cash and finished missions, separate for the demo and real life |
 | `js/storage.js` | `localStorage` as JSON |
@@ -40,10 +40,10 @@ node --test tests/*.test.mjs
 | `js/icons.js` | Icons |
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
-| `tests/` | Tests for the Apps Script, the address lookup and the wanted level |
+| `tests/` | Tests for the Apps Script, syncing, the address lookup and the wanted level |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
-`CATEGORY_RULES` in `apps-script/Code.gs`.
+`CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
 
 ## Mission JSON
 
@@ -93,10 +93,16 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, missions }`. Add `&callback=name` for JSONP.
-- **POST** takes `{ "reminders": [...], "events": [...] }` and returns `{ ok, missions }`,
-  where `missions` is how many there are today. Each list replaces the one sent before;
-  a list that's left out is kept.
+- **GET** returns `{ ok, date, generatedAt, saved, missions, left, stars, text }`. Add
+  `&callback=name` for JSONP.
+  - `&done=id,id` and `&undone=id` say which missions were finished or undone in the app,
+    up to 100 ids each. `saved` is how many ids were accepted. Sending them twice is fine.
+  - `missions` still has the finished ones, because the app shows them for the rest of the
+    day. `left`, `stars` and `text` don't count them.
+  - `text` is the 8:00 notification: `4 missions today · 2 wanted stars`.
+- **POST** takes `{ "reminders": [...], "events": [...] }` and returns
+  `{ ok, missions, left, stars, text }`, where `missions` is how many there are today,
+  finished or not. Each list replaces the one sent before; a list that's left out is kept.
   - Reminder: `title`, `due`, `created`, `notes`, `location`, `completed`
   - Event: `title`, `start`, `end`, `allDay`, `notes`, `location`
   - Only `title` (and `start` for events) is required. Dates are ISO 8601.

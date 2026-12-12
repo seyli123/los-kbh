@@ -25,9 +25,13 @@ const DEBT_DAYS = 180;            // debts don't fade; this only keeps the stora
 // Missions appear on their day. These deadlines show up this many days before:
 const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
+const DONE_DAYS = 400;            // remember finished missions this long, like the app does
+// How much an overdue mission raises the wanted level, if not 1. Same as in js/config.js.
+const STARS = { debt: 2 };
+const MAX_STARS = 5;
 
 // Raise this after changing the email rules, so the last 14 days are read again.
-const RULES_VERSION = 3;
+const RULES_VERSION = 4;
 
 /* ========== Keyword rules ========== */
 
@@ -89,14 +93,15 @@ const BRAIN = {
 /* ========== Web app ========== */
 
 // The app reads missions here: GET ?key=...  Add &callback=... for JSONP.
+// It also tells which missions I finished or undid since the last time, with
+// &done=id,id&undone=id. That is part of the GET because JSONP can't do a POST.
 function doGet(e) {
-  return respond_(e, () => {
+  return respond_(e, (params) => {
     const today = today_();
-    return {
-      date: today,
-      generatedAt: new Date().toISOString(),
-      missions: buildMissions_(loadAll_(), today),
-    };
+    const saved = saveDone_(params, today);
+    const data = loadAll_();
+    const missions = buildMissions_(data, today);
+    return Object.assign({ date: today, generatedAt: new Date().toISOString(), saved, missions }, count_(missions, data.done));
   });
 }
 
@@ -104,13 +109,25 @@ function doGet(e) {
 //   reminder: { title, due, created, notes, location, completed }
 //   event:    { title, start, end, allDay, notes, location }
 // Dates are ISO 8601. Only the title is required. Each POST replaces the one
-// before it, but a list that isn't mentioned at all is kept.
+// before it, but a list that isn't mentioned at all is kept. The answer has the text
+// for the 8:00 notification.
 function doPost(e) {
   return respond_(e, () => {
     const body = JSON.parse((e.postData && e.postData.contents) || '{}');
     saveShortcut_(body);
-    return { missions: buildMissions_(loadAll_(), today_()).length };
+    const data = loadAll_();
+    const missions = buildMissions_(data, today_());
+    return Object.assign({ missions: missions.length }, count_(missions, data.done));
   });
+}
+
+// What's left today, counted like the app does: { left: 4, stars: 2, text: "4 missions today..." }
+function count_(missions, done) {
+  const open = missions.filter((m) => ![m.id, ...m.aliases].some((id) => done.has(id)));
+  const stars = Math.min(MAX_STARS, open.filter((m) => m.overdue).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
+  const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const text = open.length ? `${some(open.length, 'mission')} today${stars ? ` · ${some(stars, 'wanted star')}` : ''}` : 'No missions. Lay low.';
+  return { left: open.length, stars, text };
 }
 
 // Checks the key first. Apps Script can't set a status code, so errors are JSON too.
@@ -121,7 +138,7 @@ function respond_(e, work) {
     result = { ok: false, error: 'unauthorized' };
   } else {
     try {
-      result = Object.assign({ ok: true }, work());
+      result = Object.assign({ ok: true }, work(params));
     } catch (error) {
       console.error(error && error.stack || error);
       result = { ok: false, error: 'failed' };
@@ -163,6 +180,7 @@ function refresh() {
   try {
     scanMail_();
     forgetPlaces_();
+    forgetOldDone_();
   } finally {
     lock.releaseLock();
   }
@@ -179,7 +197,10 @@ function checkSetup() {
     const items = emailMissions_(load_('mail', { items: [] }).items || [], today_());
     return `${items.length}${items.map((i) => `\n  - ${summary_(i)}, ${showsWhen_(i, today_())}`).join('')}`;
   });
-  check('Missions today', () => buildMissions_(loadAll_(), today_()).length);
+  check('Notification', () => {
+    const data = loadAll_();
+    return count_(buildMissions_(data, today_()), data.done).text;
+  });
 }
 
 // Reads the last 14 days again and logs what happens to each email. Changes nothing.
@@ -279,7 +300,31 @@ function loadAll_() {
   return {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
+    done: new Set(Object.keys(all).filter((k) => k.startsWith(DONE)).map((k) => k.slice(DONE.length))),
   };
+}
+
+// Finished missions, one property each: "done:mail-18c2..." holds the day. That way, two
+// requests at the same time can't overwrite each other.
+const DONE = 'done:';
+
+// Returns how many ids it took in. The app sends them again until it gets an answer.
+function saveDone_(params, today) {
+  const ids = (list) => String(list || '').split(',').filter((id) => /^(mail|reminder|event)-[\w-]{1,60}$/.test(id)).slice(0, 100);
+  const props = PropertiesService.getScriptProperties();
+  const done = ids(params.done);
+  const undone = ids(params.undone);
+  if (done.length) props.setProperties(Object.fromEntries(done.map((id) => [DONE + id, today])));
+  undone.forEach((id) => props.deleteProperty(DONE + id));
+  return done.length + undone.length;
+}
+
+function forgetOldDone_() {
+  const props = PropertiesService.getScriptProperties();
+  const oldest = addDays_(today_(), -DONE_DAYS);
+  Object.entries(props.getProperties())
+    .filter(([k, day]) => k.startsWith(DONE) && day < oldest)
+    .forEach(([k]) => props.deleteProperty(k));
 }
 
 // An earlier version looked addresses up here and saved the results. The app does that now.
@@ -512,7 +557,7 @@ function scanMail_() {
 function readInbox_(since, saved) {
   const today = today_();
   const { threads, isCut, hidden } = recentThreads_(since);
-  const read = threads.map((t) => Object.assign(t, readThread_(t.mails)));
+  const read = threads.map((t) => Object.assign(t, readThread_(t.mails, t.id)));
   const isNew = new Set(read.map((t) => t.id));
   const old = (list) => (list || []).filter((x) => !isNew.has(x.thread));
   const byTime = (a, b) => a.at - b.at;
@@ -570,10 +615,10 @@ function mailFrom_(m, me, isPromo) {
 
 // Plays a conversation back: { item, closers, notes }. The mission keeps the id of the
 // email that opened it. Once settled, a new problem in the same conversation is new.
-function readThread_(mails) {
+function readThread_(mails, id) {
   const people = mails.filter((m) => !m.mine && isPerson_(m, mails.some((x) => x.mine)));
   const context = {
-    thread: mails[0].id,
+    thread: id || mails[0].id,
     people: people.map((m) => m.id),
     friend: people.length ? firstName_(people[0].from) : '',
     isGroup: new Set(people.map((m) => addressOf_(m.from))).size > 1,
@@ -598,7 +643,7 @@ function readThread_(mails) {
     const fresh = Object.assign({ id: `mail-${mail.id}`, source: 'email' }, stamp, found);
     const updates = item && FAMILY[item.kind] === FAMILY[fresh.kind];
     item = updates ? updated_(item, fresh) : fresh;
-    return Object.assign({ updates }, fresh);
+    return Object.assign({ updates }, item);
   });
   return { item, closers, notes };
 }
@@ -954,6 +999,9 @@ const PLANS = [
 const MEET = /(?<!\p{L})(ses|mødes|skal vi|meet(?: up)?|see you|hang out|catch up|shall we)(?!\p{L})/iu;
 const ASKS = /\?|(?<!\p{L})(skal vi|vil du|vil i|kan du|kan i|har du lyst|want to|would you|are you free|can you|join|invit\p{L}*)(?!\p{L})/iu;
 const PLAN_BEFORE = /tak for (sidst|i går|i lørdags|i fredags|en (dejlig|hyggelig|god|skøn))|thanks? (you )?for (last|yesterday|a (great|lovely|nice))/i;
+// A reply that gives the plan another day: "Can we say Saturday instead?"
+const MOVES_PLAN = /(?<!\p{L})(i stedet|instead|flyt\p{L}*|rykke?r?|move|hellere|rather|bedre|better|hvad med|what about|how about|passer|kan vi|kunne vi|skal vi|can we|could we|shall we|siger vi|lad os|let['’]?s|vi ses|mødes|see you|meet)(?!\p{L})/iu;
+const JUST_TALK = /(?<!\p{L})([Jj]eg|I|I['’](?:m|ll|ve)|[Ss]nakkes|[Tt]ales|[Rr]inges|[Ss]krives|talk|call|text)(?!\p{L})/u;
 const PLAN_OFF = /(?<!\p{L})(aflys(?:t|er|es)|cancel(?:l?ed|ling)?|bliver ikke til noget|call(?:ing)? it off|called off)(?!\p{L})/iu;
 const I_CANT = /melde(r)? afbud|kan (desværre |alligevel )?ikke (komme|alligevel)|(can['’]t|cannot|won['’]t be able to) (make it|come)/i;
 const NO = /(?<!\p{L})(ikke|not|can['’]t|cannot|don['’]t|won['’]t|desværre|unfortunately)(?!\p{L})/iu;
@@ -970,7 +1018,7 @@ function planFromEmail_(mail, { open, friend, isGroup }, isAppointment) {
   if (plan && I_CANT.test(text) && (mail.mine || !isGroup)) return { closes: ['plan'] };
 
   // "I can't on the 24th, what about the 26th?"
-  const yes = text.split(/[!?\n]+|(?<!\d)\.(?=\s+\p{Lu})|,/u).filter((s) => !NO.test(s)).join('\n');
+  const yes = (plan && plan.date ? withoutOtherDays_(text, mail.day, plan) : text).split(/[!?\n]+|(?<!\d)\.(?=\s+\p{Lu})|,/u).filter((s) => !NO.test(s)).join('\n');
   const day = (findDays_(yes, mail.day, true).find((d) => d.day >= mail.day) || {}).day || null;
   const known = PLANS.find(([, words]) => words.test(text));
   const time = planTime_(yes, `${plan ? plan.title : ''} ${text}`);
@@ -982,7 +1030,8 @@ function planFromEmail_(mail, { open, friend, isGroup }, isAppointment) {
     if (!isPlan) return null;
   }
   const spot = planPlace_(body, mail.mine, friend);
-  if (plan && !day && !time && !spot.place) return null; // "Great, see you!"
+  // "Great, see you!" still belongs to the plan, but changes nothing about it.
+  if (plan && !day && !time && !spot.place && mail.mine) return null;
   return Object.assign({
     kind: 'plan',
     category: 'plans',
@@ -991,6 +1040,16 @@ function planFromEmail_(mail, { open, friend, isGroup }, isAppointment) {
     time,
     tip: day || (plan && plan.date) ? TIPS.plans : 'No date yet. Reply and settle on one.',
   }, spot);
+}
+
+// A plan that has a day keeps it, unless a reply really moves it. "I'll do the shopping
+// tomorrow" names a day too, but says nothing about when the dinner is.
+function withoutOtherDays_(text, mailDay, plan) {
+  return text.split(/(?<=[!?\n])|(?<!\d)\.(?=\s+\p{Lu})/u).filter((sentence) => {
+    const other = findDays_(sentence, mailDay, true).some((d) => d.day !== plan.date);
+    const isShort = sentence.trim().split(/\s+/).length <= 6 && !JUST_TALK.test(sentence); // "Saturday at 7?"
+    return !other || isShort || MOVES_PLAN.test(sentence) || PLANS.some(([, words]) => words.test(sentence));
+  }).join('\n');
 }
 
 // "at 7" for dinner is 19:00, "kl. 1" for lunch is 13:00.
@@ -1024,7 +1083,10 @@ const FREEMAIL = /^(gmail|googlemail|hotmail|outlook|live|msn|icloud|me|mac|yaho
 // Companies that send mail for many others, so the name matters too.
 const PLATFORM = /^(stripe|paypal|paddle|apple|google|mailchimp|shopify|klarna|chargebee|recurly)\./;
 const ROLE = /no-?reply|do-?not-?reply|^(info|hello|hej|hi|support|kontakt|contact|mail|kundeservice|service|booking|news|newsletter|nyhedsbrev|notifications?|billing|faktura|invoice|team|admin|sales|salg|post|reception|orders?|ordre|marketing|events?|payments?|account)([.+_-]|$)/i;
-const NO_NAME = /no-?reply|^(info|booking|support|kontakt|contact|mail|kundeservice|customer service|notifications?|service|bestilling|billing|payments?|team|faktura|invoice)$/i;
+// Departments, which don't belong in a title: "Musik Transactions" is just Musik.
+const DEPARTMENT = '(?:team|billing|payments?|transactions?|transaktioner|betalinger|notifications?|notifikationer|alerts?|receipts?|invoices?|faktura|accounts?|subscriptions?|support|(?:customer|kunde) ?(?:service|support|care)|(?:no|do ?-?not)[ -]?reply|info)';
+const DEPARTMENT_LAST = new RegExp(`(?<=\\S)(?:[\\s_:·–-]+${DEPARTMENT})+$`, 'i');
+const NO_NAME = new RegExp(`no-?reply|^(${DEPARTMENT}|booking|kontakt|contact|mail|service|bestilling)$`, 'i');
 
 const addressOf_ = (from) => (String(from).match(/[^\s<>"]+@[^\s<>"]+/) || [''])[0].toLowerCase();
 
@@ -1062,9 +1124,10 @@ const shownName_ = (from) => clean_(String(from).replace(/<.*$/, ''), 80)
   .replace(/^["']+|["']+$/g, '')
   .replace(/\s+(via|from|fra)\s.*$/i, '')
   .replace(/\s*[|(–,].*$/, '')
-  .replace(/\s+(a\/s|aps|i\/s|ivs)\.?$/i, '')
   .replace(/^the (?=.* team$)/i, '')
-  .replace(/(?<=\S)\s+(team|billing|payments?|support|notifications?|kundeservice|customer service)$/i, '')
+  .replace(/^no-?reply[\s:-]+(?=\S)/i, '')
+  .replace(DEPARTMENT_LAST, '')
+  .replace(/\s+(a\/s|aps|i\/s|ivs)\.?$/i, '')
   .replace(/[.\s-]+$/, '')
   .slice(0, 32).trim();
 
@@ -1119,11 +1182,34 @@ function readable_(body) {
     .map((line) => line.replace(/\*/g, '').replace(/ {2,}/g, ' ').trim())
     .filter(Boolean)
     .join('\n');
-  // "On Tue, Dec 8, 2026 at 2:03 PM Alex wrote:" and Outlook's "Fra: ... Sendt: ..."
-  const quote = text.search(/^(on|den) [^\n]{5,200}\n?[^\n]{0,120}(wrote|skrev)[^\n]{0,120}:\s*$|^(fra|from): [^\n]+\n(sendt|sent|dato|date): /im);
-  return (quote > 0 ? text.slice(0, quote) : text)
+  return withoutQuote_(text)
     .replace(/^(sent|sendt): .*$/gim, '')
     .slice(0, 6000);
+}
+
+// Cuts off the older emails under a reply. Their dates would count as new ones.
+function withoutQuote_(text) {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line, i) => {
+    // "On Tue, Dec 8, 2026 at 2:03 PM Alex <alex@example.com> wrote:", "Den tirs. 8. dec. 2026
+    // kl. 14.03 skrev Alex <alex@example.com>:" or "Alex skrev den 8. dec. 2026 kl. 14.03:".
+    // Gmail wraps long lines, often in the middle of the address.
+    for (let n = 1; n <= 3 && i + n <= lines.length; n++) {
+      if (!/:$/.test(lines[i + n - 1])) continue;
+      const header = lines.slice(i, i + n).join(' ');
+      if (header.length > 400 || !/\d/.test(header)) continue;
+      const isDateFirst = /^(on|den|d\.) .*\d/i.test(line) && /(?<!\p{L})(wrote|skrev)(?!\p{L})/iu.test(header);
+      const isNameFirst = /[<@]|wrote|skrev/i.test(line) && /(?<!\p{L})(wrote|skrev) (on|den|d\.) /iu.test(header);
+      // "Den 25. passer fint!" right above the header is still part of the reply.
+      const startsLater = lines.slice(i + 1, i + n).some((l) => /^(on|den|d\.) .*\d/i.test(l));
+      if ((isDateFirst || isNameFirst) && !startsLater) return true;
+    }
+    return false;
+  });
+  const own = at >= 0 ? lines.slice(0, at).join('\n') : text;
+  // Outlook: "Fra: ... Sendt: ..." A forwarded email starts with that, and keeps its text.
+  const outlook = own.search(/^(fra|from): [^\n]+\n([^\n]+\n)?(sendt|sent|dato|date): /im);
+  return outlook > 0 ? own.slice(0, outlook) : own;
 }
 
 /* ---------- Dates and times ---------- */
@@ -1148,7 +1234,7 @@ const monthNumber_ = (name) => MONTHS[name.slice(0, 3).toLowerCase()];
 const WEEKDAYS = ['søndag|sunday', 'mandag|monday', 'tirsdag|tuesday', 'onsdag|wednesday', 'torsdag|thursday', 'fredag|friday', 'lørdag|saturday'];
 const HOLIDAYS = [
   ['12-23', 'lillejuleaften'], ['12-24', 'juleaften(?:sdag)?|christmas eve'],
-  ['12-25', '(?:1\\.?|første) juledag|christmas day'], ['12-26', '(?:2\\.?|anden) juledag|boxing day'],
+  ['12-26', '(?:2\\.?|anden) ?juledag|boxing day'], ['12-25', '(?:1\\.?|første) ?juledag|(?<!\\d\\.? ?)juledag|christmas day'],
   ['12-31', "nytårsaften(?:sdag)?|new year['’]?s eve"], ['01-01', "nytårsdag|new year['’]?s day"],
   ['02-14', "valentins?dag|valentine['’]?s day"], ['06-05', 'grundlovsdag'], ['06-23', 'sankt ?hans(?:aften)?|skt\\.? hans'],
   ['10-31', 'halloween'], ['11-10', 'mortensaften'],
@@ -1170,7 +1256,14 @@ function findDays_(text, mailDay, informal) {
   };
   if (informal) {
     HOLIDAYS.forEach(([date, names]) => {
-      for (const m of text.matchAll(names)) add(next(Number(date.slice(0, 2)), Number(date.slice(3))), m);
+      for (const m of text.matchAll(names)) {
+        const isPast = /(tak for|thanks? (you )?for|sidste|last|siden|since)\s+$/i.test(text.slice(0, m.index))
+          || /^\s+(var|was)(?!\p{L})/iu.test(text.slice(m.index + m[0].length));
+        if (isPast) continue;
+        // A holiday is always the coming one: "nytårsdag", said in December, is next year.
+        const day = `${mailDay.slice(0, 4)}-${date}`;
+        add(day < mailDay ? `${Number(mailDay.slice(0, 4)) + 1}-${date}` : day, m);
+      }
     });
   }
   DATE_PATTERNS.forEach(([pattern, parts]) => {

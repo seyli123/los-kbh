@@ -1,10 +1,14 @@
 // The connection to my Apps Script: its address and key, fetching missions,
-// and the last result. Everything is kept in this browser's localStorage.
+// telling it what I finished, and the last result. Everything is kept in this
+// browser's localStorage.
 import { forgetPlaces } from './places.js';
 import { read, remove, write } from './storage.js';
+import { finishedIds } from './store.js';
 
 const SETTINGS_KEY = 'missions.settings.v1';
 const CACHE_KEY = 'missions.cache.v1';
+const UNSENT_KEY = 'missions.unsent.v1';
+const SEND_AT_ONCE = 40; // ids, to keep the address short
 const FETCH_TIMEOUT = 30000; // a sleeping Apps Script can take a while to wake up
 const ADDRESS = /^https:\/\/script\.google\.com\/(?:macros(?:\/u\/\d+)?|a\/macros\/[\w.-]+|a\/[\w.-]+\/macros)\/s\/[\w-]+\/exec$/;
 
@@ -19,6 +23,7 @@ export function useDemo() {
 export function forget() {
   write(SETTINGS_KEY, { mode: 'demo' });
   remove(CACHE_KEY);
+  remove(UNSENT_KEY);
   forgetPlaces();
 }
 
@@ -39,6 +44,7 @@ export async function connect(connection) {
   const result = await request(connection);
   write(SETTINGS_KEY, { mode: 'live', ...connection });
   write(CACHE_KEY, { at: Date.now(), missions: result.missions });
+  remove(UNSENT_KEY); // a new script has to hear everything again, see getUnsent
 }
 
 // { at, missions } from the last sync, or null.
@@ -46,18 +52,53 @@ export const getCached = () => read(CACHE_KEY);
 
 export async function sync() {
   const { url, key } = getSettings();
-  const { missions } = await request({ url, key });
-  const now = getSettings();
-  if (now.url !== url || now.key !== key) return; // reconnected in the meantime
-  write(CACHE_KEY, { at: Date.now(), missions });
+  let more = true;
+  while (more) {
+    const sending = Object.entries(getUnsent()).slice(0, SEND_AT_ONCE);
+    const { missions, saved } = await request({ url, key }, sending);
+    const now = getSettings();
+    if (now.url !== url || now.key !== key) return; // reconnected in the meantime
+    write(CACHE_KEY, { at: Date.now(), missions });
+    // An older version of the script doesn't know about this. Then they wait for the new one.
+    if (saved === undefined) return;
+    const unsent = getUnsent();
+    for (const [id, done] of sending) if (unsent[id] === done) delete unsent[id]; // not if I changed it meanwhile
+    write(UNSENT_KEY, unsent);
+    more = Object.keys(unsent).length > 0;
+  }
 }
+
+/* ---------- What I finished ---------- */
+
+// The script counts the missions for the 8:00 notification, so it has to know which ones
+// are finished. Changes wait here until it has answered: { id: true (done) | false (undone) }.
+function getUnsent() {
+  const unsent = read(UNSENT_KEY);
+  if (unsent) return unsent;
+  // The first time, it needs everything on today's list that is finished already.
+  const finished = new Set(finishedIds('live'));
+  const ids = (getCached()?.missions || []).flatMap((m) => [m.id, ...(m.aliases || [])]);
+  return Object.fromEntries(ids.filter((id) => finished.has(id)).map((id) => [id, true]));
+}
+
+// Call this after finishing or undoing a mission, and then sync().
+export function noteChange(id, done) {
+  write(UNSENT_KEY, { ...getUnsent(), [id]: done });
+}
+
+export const hasUnsent = () => isLive() && Object.keys(getUnsent()).length > 0;
 
 export class SyncError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-async function request({ url, key }) {
-  const address = `${url}?key=${encodeURIComponent(key)}`;
+async function request({ url, key }, changes = []) {
+  const params = new URLSearchParams({ key });
+  for (const [name, wanted] of [['done', true], ['undone', false]]) {
+    const ids = changes.filter(([, done]) => done === wanted).map(([id]) => id);
+    if (ids.length) params.set(name, ids.join(','));
+  }
+  const address = `${url}?${params}`;
   let result;
   try {
     result = await viaFetch(address);

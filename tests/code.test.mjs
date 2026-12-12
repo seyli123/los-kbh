@@ -206,6 +206,58 @@ test('big lists fit in Script Properties and survive the round trip', () => {
   assert.ok(s.props.size < 10, 'old pieces are removed');
 });
 
+/* ---------- Finished missions and the notification ---------- */
+
+test('counts what is left for the notification', () => {
+  const s = server();
+  assert.equal(s.get().text, 'No missions. Lay low.');
+  const reminders = [
+    { title: 'Clean the kitchen', due: '2026-12-12' },
+    { title: 'Rykker from the gym', due: '2026-12-13' },
+    { title: 'Buy milk', due: TODAY },
+    { title: 'Done on the phone', due: TODAY, completed: 'Yes' },
+    { title: 'Next week', due: '2026-12-21' },
+  ];
+  has(s.post({ reminders, events: [{ title: 'Team sync', start: `${TODAY}T11:00` }] }), { ok: true, missions: 4, left: 4, stars: 3, text: '4 missions today · 3 wanted stars' });
+  const { missions } = s.get();
+  const id = (title) => missions.find((m) => m.title === title).id;
+  const tell = (params) => s.get({ key: KEY, ...params });
+  has(tell({ done: `${id('Rykker from the gym')},${id('Team sync')}` }), { saved: 2, left: 2, stars: 1, text: '2 missions today · 1 wanted star' });
+  has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' });
+  has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' }); // sent twice
+  has(tell({ undone: id('Clean the kitchen') }), { text: '2 missions today · 1 wanted star' });
+  assert.equal(tell({}).missions.length, 4, 'the app still gets the finished ones, for undo');
+  // The Shortcut sends everything again the next time; finished missions stay finished.
+  has(s.post({ reminders }), { missions: 4, left: 2, text: '2 missions today · 1 wanted star' });
+});
+
+test('a mission stays finished under its other id', () => {
+  const s = server({ now: Date.parse('2026-12-25T08:00:00Z'), mails: [
+    { id: 'a', thread: 't', day: '2026-12-20', from: 'Alex <alex@example.com>', subject: 'Julefrokost 1. juledag', body: 'Kommer du?' },
+  ] });
+  s.context.refresh();
+  has(s.get({ key: KEY, done: 'mail-a' }), { left: 0 });
+  has(s.post({ events: [{ title: 'Julefrokost', start: '2026-12-25T13:00' }] }), { missions: 1, left: 0 });
+});
+
+test('finished missions need the key, a real id, and are forgotten in the end', () => {
+  const s = server();
+  assert.equal(s.get({ key: 'nope', done: 'mail-a' }).ok, false);
+  has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x', undone: 'KEY,../KEY' }), { saved: 0 });
+  assert.deepEqual([...s.props.keys()], ['KEY']);
+  s.props.set('done:mail-old', '2025-01-01');
+  s.props.set('done:mail-new', '2026-12-01');
+  s.context.refresh();
+  assert.ok(!s.props.has('done:mail-old') && s.props.has('done:mail-new'));
+});
+
+test('the script and the app give the same number of stars', async () => {
+  const { CATEGORIES, MAX_STARS } = await import('../js/config.js');
+  const inApp = Object.fromEntries(Object.entries(CATEGORIES).filter(([, c]) => c.stars).map(([name, c]) => [name, c.stars]));
+  const { context } = server();
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([STARS, MAX_STARS])', context)), [inApp, MAX_STARS]);
+});
+
 /* ---------- Emails ---------- */
 
 test('reads a haircut email from a person', () => {
@@ -344,6 +396,16 @@ test('failed payments become "Fix your ... payment"', () => {
   has(s.read({ ...from('Musik'), subject: 'Payment failed', body: 'Update your card before December 20 to keep your account.' }), { date: '2026-12-20' });
 });
 
+test('keeps departments out of the name', () => {
+  const s = server();
+  const title = (from) => s.read({ from: `${from} <no-reply@musik.example>`, subject: 'Your payment was declined', body: 'We could not charge your card.' }).title;
+  for (const from of ['Musik Transactions', 'Musik Billing', 'Musik Payments', 'Musik Notifications', 'The Musik Team', 'Musik Team',
+    'Musik noreply', 'Musik No-Reply', 'no-reply Musik', 'Musik - Billing', 'Musik | Receipts', 'Musik Billing Support', 'Musik Customer Service',
+    '"Musik A/S Kundeservice"', 'Transactions', 'Billing Team', 'noreply']) assert.equal(title(from), 'Fix your Musik payment', from);
+  assert.equal(title('Team Nord'), 'Fix your Team Nord payment');
+  assert.equal(title('Transactional Records'), 'Fix your Transactional Records payment');
+});
+
 test('trials, renewals and price increases become "Decide on ..."', () => {
   const s = server();
   const cases = [
@@ -456,6 +518,69 @@ test('finds the Christmas lunch in a reply thread', () => {
     { from: ME, subject: 'Re: Julefrokost 1. juledag', body: 'Perfekt. Hvad er adressen?' },
     { subject: 'Re: Julefrokost 1. juledag', body: 'Jægersborggade 20, 2200 København N\n\nSendt fra min iPhone' },
   ), { id: 'mail-m0', kind: 'plan', category: 'plans', title: 'Julefrokost with Alex', date: '2026-12-25', time: '13:00', address: 'Jægersborggade 20, 2200 København N' });
+});
+
+// The thread that was "over" while it was still to come: the date of a quoted email
+// replaced 1. juledag, because Gmail wraps long "Den ... skrev ...:" lines.
+test('dates in quoted emails do not move the plan', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const headers = [
+    'Den tor. 10. dec. 2026 kl. 09.12 skrev Me <me@example.com>:',
+    'Den tor. 10. dec. 2026 kl. 09.12 skrev Me Myself Example <\nme@example.com>:',
+    'Den 10. dec. 2026 kl. 09.12 skrev Me Myself Example\n<me@example.com>:',
+    'Me Myself Example <me@example.com> skrev den tor. 10. dec. 2026 kl.\n09.12:',
+    'On Thu, Dec 10, 2026 at 9:12 AM Me Myself Example <\nme@example.com> wrote:',
+    'On 10 Dec 2026, at 09.12, Me <me@example.com> wrote:',
+    '________________________________\nFra: Me <me@example.com>\nSendt: 10. december 2026 09:12\nTil: Alex',
+  ];
+  for (const header of headers) {
+    const subject = 'Re: Julefrokost 1. juledag';
+    const mails = [
+      { id: 'a', day: '2026-12-08', subject: 'Julefrokost 1. juledag', body: 'Hej! Kommer du?' },
+      { id: 'b', day: '2026-12-10', from: ME, subject, body: 'Ja tak!' },
+      { id: 'c', day: '2026-12-10', at: '10:00', subject, body: `Super!\n\n${header}\n\n> Ja tak!` },
+      { id: 'd', day: '2026-12-12', subject, body: `Det bliver hyggeligt\n\n${header.replaceAll('10', '11')}\nJa tak!` },
+    ].map((m) => ({ from: 'Alex <alex@example.com>', thread: 't', ...m }));
+    const s = server({ now, mails });
+    const { threads: [{ item, notes }] } = s.context.readInbox_(now - 14 * 86400000, {});
+    has(item, { id: 'mail-a', title: 'Julefrokost with Alex', date: '2026-12-25', time: null });
+    assert.equal(notes[3].skipped, undefined, 'the plans rule takes the last reply too');
+    s.context.explainEmails();
+    const log = s.log.console.flat().join('\n');
+    assert.match(log, /UPDATES the mission: Julefrokost with Alex \(plans, 2026-12-25\)\n    => in the app from 2026-12-25/, header);
+    assert.doesNotMatch(log, /=> over/);
+  }
+});
+
+test('cuts off the quoted email, but nothing of the reply', () => {
+  const { readable_: read } = server().context;
+  const header = 'Den lør. 12. dec. 2026 kl. 10.22 skrev Alex <\nalex@example.com>:';
+  assert.equal(read(`Den 25. passer fint!\n${header}\nHej`), 'Den 25. passer fint!');
+  assert.equal(read(`Den 25. passer fint!\nVi ses\n${header}\nHej`), 'Den 25. passer fint!\nVi ses');
+  assert.equal(read(`${header}\nHej`), '', 'an empty reply');
+  assert.equal(read('Den 18. december er det:\nKl. 13'), 'Den 18. december er det:\nKl. 13');
+  assert.equal(read('Fra: Alex <alex@example.com>\nDato: 12. dec. 2026\n\nMiddag?'), 'Fra: Alex <alex@example.com>\nDato: 12. dec. 2026\nMiddag?', 'a forwarded email');
+});
+
+test('only a reply about the plan moves it to another day', () => {
+  const s = server();
+  const date = (body) => s.thread({ subject: 'Julefrokost 1. juledag', body: 'Kommer du?' }, { subject: 'Re: Julefrokost 1. juledag', body })?.date;
+  for (const body of ['Jeg handler ind i morgen.', 'Vi snakkes på lørdag!', 'Super! Jeg ringer til dig på fredag, så vi kan aftale maden']) assert.equal(date(body), '2026-12-25', body);
+  for (const body of ['Kan vi sige 2. juledag i stedet?', '2. juledag?', 'Jeg kan ikke 1. juledag, hvad med 2. juledag?', 'Så siger vi 2. juledag kl. 13']) assert.equal(date(body), '2026-12-26', body);
+});
+
+test('holidays are always the coming ones', () => {
+  const days = (text, day) => [...server().context.findDays_(text, day, true)].map((d) => d.day).join();
+  const cases = [
+    ['juleaften', '2026-12-12', '2026-12-24'], ['1. juledag', '2026-12-12', '2026-12-25'],
+    ['Første juledag', '2026-12-12', '2026-12-25'], ['juledag', '2026-12-12', '2026-12-25'],
+    ['2. juledag', '2026-12-12', '2026-12-26'], ['anden juledag', '2026-12-12', '2026-12-26'],
+    ['nytårsaften', '2026-12-12', '2026-12-31'], ['nytårsdag', '2026-12-12', '2027-01-01'],
+    ['1. juledag', '2026-12-25', '2026-12-25'], ['1. juledag', '2026-12-26', '2027-12-25'],
+    ['nytårsdag', '2027-01-02', '2028-01-01'], ['juleaften', '2027-01-20', '2027-12-24'],
+    ['Tak for juleaften', '2026-12-27', ''], ['1. juledag var hyggelig', '2026-12-27', ''],
+  ];
+  for (const [text, day, expected] of cases) assert.equal(days(text, day), expected, `${text}, said on ${day}`);
 });
 
 test('understands plans in Danish and English', () => {
