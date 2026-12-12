@@ -1,5 +1,6 @@
 // Where missions come from, and everything we work out about them.
 import { CATEGORIES, CHAPTERS, MAX_STARS } from './config.js';
+import { areaOf, findPlace, partsOf } from './places.js';
 import { doneAt, isDone } from './store.js';
 import { sampleMissions } from './sample-data.js';
 import { getCached, isLive } from './sync.js';
@@ -18,6 +19,14 @@ function isCurrent(m) {
   return m.overdue || !m.time || !m.dueDate || daysFromToday(m.dueDate) >= 0;
 }
 
+// My real missions come with an address. The demo already has coordinates.
+function located(m) {
+  if (!m.address || hasLocation(m)) return {};
+  const spot = findPlace(m.address);
+  const area = m.area || areaOf(partsOf(m.address).postcode) || spot?.area || null;
+  return { lat: spot?.lat ?? null, lng: spot?.lng ?? null, area };
+}
+
 function normalise(m) {
   // The same errand can come back under another id, e.g. first from an email and
   // then from the calendar. Use the id it was finished under.
@@ -27,7 +36,7 @@ function normalise(m) {
     : CHAPTERS.some((c) => c.id === m.chapter && c.id !== 'heat') ? m.chapter
     : 'anytime';
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
-  return { ...m, id, category, chapter, reward };
+  return { ...m, ...located(m), id, category, chapter, reward };
 }
 
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);

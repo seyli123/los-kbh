@@ -1,5 +1,6 @@
 // The connection to my Apps Script: its address and key, fetching missions,
 // and the last result. Everything is kept in this browser's localStorage.
+import { forgetPlaces } from './places.js';
 import { read, remove, write } from './storage.js';
 
 const SETTINGS_KEY = 'missions.settings.v1';
@@ -18,6 +19,7 @@ export function useDemo() {
 export function forget() {
   write(SETTINGS_KEY, { mode: 'demo' });
   remove(CACHE_KEY);
+  forgetPlaces();
 }
 
 // Takes what I typed or pasted. The address may already have ?key=... on it.

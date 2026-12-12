@@ -49,3 +49,22 @@ export const TRAVEL = {
   walkUnderKm: 0.5,   // closer than this: walk
   maxBikeMinutes: 90, // further than this: show the distance instead
 };
+
+// Postcodes to the area names in the app. Elsewhere, the town's name is used.
+export const AREAS = [
+  [1000, 1399, 'Indre By'], [1400, 1449, 'Christianshavn'], [1450, 1499, 'Indre By'],
+  [1500, 1799, 'Vesterbro'], [1800, 2000, 'Frederiksberg'], [2100, 2100, 'Østerbro'],
+  [2150, 2150, 'Nordhavn'], [2200, 2200, 'Nørrebro'], [2300, 2300, 'Amager'],
+  [2400, 2400, 'Nordvest'], [2450, 2450, 'Sydhavnen'], [2500, 2500, 'Valby'],
+  [2700, 2700, 'Brønshøj'], [2720, 2720, 'Vanløse'],
+];
+
+// Looking up addresses for the map, see places.js.
+export const LOOKUP = {
+  center: { lat: 55.68, lng: 12.57 },
+  box: { south: 55.5, west: 12.2, north: 55.85, east: 12.75 }, // greater Copenhagen
+  gapMs: 1100,          // both services are free: at most 1 request a second
+  timeoutMs: 10000,
+  retryMissAfterDays: 14,
+  keep: 400,            // addresses to remember
+};

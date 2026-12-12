@@ -4,6 +4,7 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
 import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere } from './missions.js';
+import { isLooking, lookUpMissing } from './places.js';
 import { PROBLEMS, openSettings } from './settings-screen.js';
 import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
 import { getCached, getSettings, isLive, sync } from './sync.js';
@@ -140,9 +141,17 @@ function row(m) {
 /* ---------- Detail card ---------- */
 
 function gettingThere(m) {
-  if (!hasLocation(m)) return 'From anywhere';
+  if (!hasLocation(m)) {
+    if (!m.address) return 'From anywhere';
+    return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
+  }
   if (state.locationOff) return 'Location is off';
   return state.me ? travelText(state.me, m) : 'Finding you…';
+}
+
+function refreshTravel() {
+  const selected = find(state.selectedId);
+  if (selected) $('#travel').textContent = gettingThere(selected);
 }
 
 function openCard(id) {
@@ -231,6 +240,21 @@ function showMissions() {
   renderHud();
   renderStory();
   syncBlips();
+  findPlaces();
+}
+
+// Adds blips as the answers come in, about one a second.
+function findPlaces() {
+  const addresses = () => state.missions.filter((m) => m.address && !isDone(m.id)).map((m) => m.address);
+  const isOnMap = (m) => Boolean(m) && hasLocation(m);
+  lookUpMissing(addresses, (address) => {
+    const before = isOnMap(find(state.selectedId));
+    showMissions();
+    const selected = find(state.selectedId);
+    // The open card gets its area and route as soon as its place is found.
+    if (selected?.address === address && isOnMap(selected) && !before) openCard(selected.id);
+    else refreshTravel();
+  }).then(refreshTravel);
 }
 
 async function syncNow() {
@@ -280,10 +304,6 @@ app.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
 
 function startLocation() {
-  const refreshTravel = () => {
-    const selected = find(state.selectedId);
-    if (selected) $('#travel').textContent = gettingThere(selected);
-  };
   watchPosition((position) => {
     state.me = position;
     state.locationOff = false;

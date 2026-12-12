@@ -46,13 +46,14 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 ## What phase 2 built
 
 - **`apps-script/Code.gs`:** `doGet`, `doPost`, the 30-minute Gmail scan, keyword rules,
-  address lookup, and `setup`, `checkSetup`, `explainEmails`, `addTestMissions` and
+  and `setup`, `checkSetup`, `explainEmails`, `addTestMissions` and
   `removeTestMissions` to run by hand. The AI hook is `BRAIN`.
 - **App:** first-run settings screen (reopened from the end of the Missions list), the
   last sync shown first, `fetch` with JSONP as the fallback, and a new sync when the app
   comes back after 5 minutes. `loadMissions()` in `js/missions.js` is still the only place
   missions come from; `sync()` in `js/sync.js` fetches new ones.
-- **`tests/code.test.mjs`:** tests for the script. Add a case when changing the email rules.
+- **`js/places.js`:** finds each address on the map, one at a time, while the app is open.
+- **`tests/`:** tests for the script and the address lookup. Add a case when changing the email rules.
 
 ## Decisions
 
@@ -85,12 +86,14 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
   hash of title and date. Merged duplicates carry the other ids in `aliases`.
 - **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
-- **Photon, then Google, not Nominatim.** Nominatim refuses Apps Script (it answered
-  629), and Google replaces the User-Agent we set. Photon needs no key; `Maps.newGeocoder()`
-  is the fallback (1,000 a day). At most 1 lookup a second, all cached. Google's results
-  are kept for 30 days, the longest it allows.
-- **Both geocoders answer with something else** when they don't know an address, so
-  `bestHit_` checks the street, postcode and country. Don't loosen that.
+- **The phone looks addresses up, not Apps Script** (`js/places.js`). The script only sends
+  the address text. Apps Script can't reach Photon, Nominatim refuses it, and Google's
+  geocoder has terms against keeping results and showing them on other maps. Don't add
+  server-side lookups again.
+- **Photon first, then Nominatim.** The app waits 1.1 seconds before every request, also
+  the first, and remembers hits and misses in `localStorage`.
+- **Both services can answer with something else** when they don't know an address, so
+  `bestHit` checks the street, postcode and country. No blip is better than a wrong one.
 - **`GmailApp`, not the Gmail API:** its permission covers more than reading, but it keeps
   setup to pasting one file. The script must never send, change or delete email.
 - **JSONP runs what the server returns**, so the app only accepts
@@ -101,11 +104,12 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 ## Next: phase 3
 
 The owner's first `checkSetup` (12 December 2026): key and trigger OK, 0 email errands,
-Nominatim refused. `explainEmails` was added to find out what the email rules miss. Wait
-for that feedback before phase 3. Not yet confirmed:
+Nominatim refused. The second: Photon unreachable too, which moved lookups to the app.
+`explainEmails` was added to find out what the email rules miss. Wait for that feedback
+before phase 3. Not yet confirmed:
 
 - whether plain `fetch` works from the live site, or JSONP takes over
-- whether Photon and Google's geocoder both answer Apps Script (`checkSetup` tests each)
+- whether the address lookup works on the owner's iPhone
 - how well the email rules fit the owner's real emails
 
 Then write `SETUP.md` section 3. `doPost` already accepts the odd lists Shortcuts makes
@@ -124,7 +128,8 @@ blocked, reload, undo, and HTML in mission text.
 Test the script with `node --test tests/*.test.mjs`. Phase 2's app side was checked with
 Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
-switching to the demo and back, and forgetting the key.
+switching to the demo and back, and forgetting the key. Address lookups were checked the
+same way with the real Photon and Nominatim, and with each one blocked.
 
 Pages can take up to 10 minutes to show a push, because browsers cache the files.
 

@@ -15,7 +15,8 @@ python3 -m http.server 8000
 
 Open port 8000. Location needs `https` or `localhost`.
 
-Test the Apps Script, with stand-ins for Google's services (needs only Node):
+Test the Apps Script and the address lookup, with stand-ins for the services they use
+(needs only Node):
 
 ```
 node --test tests/*.test.mjs
@@ -29,6 +30,7 @@ node --test tests/*.test.mjs
 | `js/app.js` | The screens: header, tabs, mission list, detail card, banner |
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
+| `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
@@ -38,7 +40,7 @@ node --test tests/*.test.mjs
 | `js/icons.js` | Icons |
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
-| `tests/code.test.mjs` | Tests for the Apps Script |
+| `tests/` | Tests for the Apps Script and the address lookup |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`.
@@ -53,9 +55,10 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `other`. Unknown ones become `other` |
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat` |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
-| `area` | string or null | District, e.g. `Nørrebro` |
+| `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
 | `place` | string or null | Name and/or address |
-| `lat`, `lng` | number or null | Without both, the mission has no blip on the map |
+| `address` | string or null | Optional. What the app looks up for the map, e.g. `Jægersborggade 20, 2200 København N` |
+| `lat`, `lng` | number or null | Optional. The Apps Script leaves them out, and the app finds them from `address`. Without either, the mission has no blip |
 | `cost` | string or null | `"≈ 350 kr"`, `"Already paid"`, `"Free"` |
 | `tip` | string or null | One short, useful sentence |
 | `reward` | number or null | Whole dollars, about 150–800. Null means the category's default plus `bonus`. The Apps Script always sends null, so rewards are set in `js/config.js` |
@@ -86,5 +89,5 @@ Apps Script URL or the secret key.
 ## Credits
 
 Map: [MapLibre GL JS](https://maplibre.org), [OpenFreeMap](https://openfreemap.org),
-© [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+© [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io) and [Nominatim](https://nominatim.org), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 Icons: [Lucide](https://lucide.dev) (ISC). Fonts: Anton and Inter (OFL).

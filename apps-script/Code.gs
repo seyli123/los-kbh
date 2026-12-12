@@ -22,24 +22,9 @@ const BILL_DAYS_AHEAD = 7;        // show a bill this many days before it is due
 const BILL_DAYS_AFTER = 30;       // forget an overdue bill after this long
 const PARCEL_DAYS = 14;           // forget a parcel without a deadline after this long
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
-const MAX_PLACES = 400;           // cached addresses
 
 // Raise this after changing the email rules, so the last 14 days are read again.
-const RULES_VERSION = 1;
-
-// Addresses are looked up with Photon (OpenStreetMap data), and with Google's own
-// geocoder when Photon fails or doesn't know the address. Neither needs a key.
-// Nominatim can't be used: it refuses requests from Apps Script.
-const LOOKUP = {
-  photon: 'https://photon.komoot.io/api/',
-  center: { lat: 55.68, lng: 12.57 },
-  box: { south: 55.50, west: 12.20, north: 55.85, east: 12.75 }, // greater Copenhagen
-  gapMs: 1100,          // at most 1 address a second
-  perRefresh: 20,       // new addresses per 30 minutes
-  perSync: 3,           // and per sync from the phone, so that stays quick
-  retryMissAfterDays: 14,
-  keepGoogleDays: 30,   // Google doesn't allow keeping its results for longer
-};
+const RULES_VERSION = 2;
 
 /* ========== Keyword rules ========== */
 
@@ -112,7 +97,6 @@ function doPost(e) {
   return respond_(e, () => {
     const body = JSON.parse((e.postData && e.postData.contents) || '{}');
     saveShortcut_(body);
-    geocodeMissing_(LOOKUP.perSync);
     return { missions: buildMissions_(loadAll_(), today_()).length };
   });
 }
@@ -166,7 +150,7 @@ function refresh() {
   if (!lock.tryLock(1000)) return; // the previous run is still busy
   try {
     scanMail_();
-    geocodeMissing_(LOOKUP.perRefresh);
+    forgetPlaces_();
   } finally {
     lock.releaseLock();
   }
@@ -182,10 +166,6 @@ function checkSetup() {
     const items = load_('mail', { items: [] }).items;
     return `${items.length}${items.map((i) => `\n  - ${i.title} (${i.category}, ${i.date || 'no date'} ${i.time || ''})`).join('')}`;
   });
-  const cityHall = 'Rådhuspladsen 1, 1550 København V';
-  const spot = (hit) => (hit.lat ? `OK (${hit.lat}, ${hit.lng}, ${hit.area})` : 'No result for a known address');
-  check('Address lookup, Photon', () => spot(askPhoton_(cityHall)));
-  check('Address lookup, Google', () => spot(askGoogle_(cityHall)));
   check('Missions today', () => buildMissions_(loadAll_(), today_()).length);
 }
 
@@ -231,7 +211,6 @@ function addTestMissions() {
       { title: 'Test: team sync', start: `${today}T11:00`, location: 'https://meet.example.com/test' },
     ],
   });
-  geocodeMissing_(LOOKUP.perSync);
   console.log('Added. Open the app to see them. Run removeTestMissions when you are done.');
 }
 
@@ -271,8 +250,13 @@ function loadAll_() {
   return {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
-    places: load_('places', {}, all),
   };
+}
+
+// An earlier version looked addresses up here and saved the results. The app does that now.
+function forgetPlaces_() {
+  const props = PropertiesService.getScriptProperties();
+  props.getKeys().filter((k) => /^places(\.|$)/.test(k)).forEach((k) => props.deleteProperty(k));
 }
 
 // Keeps only the fields we use, cut to a sensible length.
@@ -308,9 +292,10 @@ function toList_(value) {
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
-// { id, kind, source, category, title, date, time, place, query, area, cost, tip,
+// { id, kind, source, category, title, date, time, place, address, cost, tip,
 //   bonus, sender, code, received }
-// kind is "appointment", "parcel", "bill" or "todo". query is the address to look up.
+// kind is "appointment", "parcel", "bill" or "todo". place is the text to show;
+// address is the part of it that the app looks up for the map.
 
 function buildMissions_(data, today) {
   const items = [
@@ -318,7 +303,7 @@ function buildMissions_(data, today) {
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...data.mail.items,
   ].filter((item) => item && isForToday_(item, today));
-  return merge_(items).map((item) => missionFromItem_(item, data.places, today));
+  return merge_(items).map((item) => missionFromItem_(item, today));
 }
 
 function isForToday_(item, today) {
@@ -341,8 +326,7 @@ function isOverdue_(item, today) {
   return (item.kind === 'todo' || item.kind === 'bill') && Boolean(item.date) && item.date < today;
 }
 
-function missionFromItem_(item, places, today) {
-  const spot = (item.query && places[placeKey_(item.query)]) || {};
+function missionFromItem_(item, today) {
   const overdue = isOverdue_(item, today);
   return {
     id: item.id,
@@ -351,10 +335,8 @@ function missionFromItem_(item, places, today) {
     category: item.category,
     chapter: overdue ? 'heat' : chapter_(item.time),
     time: item.time || null,
-    area: item.area || spot.area || null,
     place: item.place || null,
-    lat: spot.lat || null,
-    lng: spot.lng || null,
+    address: item.address || null, // the app finds the area and the spot on the map
     cost: item.cost || (FREE.includes(item.category) ? 'Free' : null),
     tip: item.tip || TIPS[item.category] || null,
     reward: null, // the app uses the category's reward, plus the bonus
@@ -379,8 +361,7 @@ function merge_(items) {
     const twin = merged.find((other) => isSame_(other, item));
     if (!twin) { merged.push(Object.assign({}, item, { aliases: [] })); return; }
     twin.aliases.push(item.id);
-    ['time', 'place', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
-    if (!twin.query) { twin.query = item.query; twin.area = item.area; }
+    ['time', 'place', 'address', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
   });
   return merged;
 }
@@ -448,9 +429,8 @@ function describe_(entry) {
   return {
     category: category === 'other' ? BRAIN.category(`${notes} ${location}`) : category,
     title: title.charAt(0).toUpperCase() + title.slice(1),
-    place: online ? 'Online' : location || (address && address.text) || null,
-    query: online ? null : address ? address.text : location && !vague ? location : null,
-    area: online ? null : address && address.area,
+    place: online ? 'Online' : location || address || null,
+    address: online ? null : address || (location && !vague ? location : null),
     cost: cost ? `≈ ${kroner_(cost)}` : null,
     tip: firstNote || (online ? 'Use the link in your calendar.' : null),
   };
@@ -549,11 +529,7 @@ function itemFromEmail_(mail) {
   const name = senderName_(mail.from, subject);
   const why = []; // why this isn't an errand, for explainEmails
   const address = findAddress_(body);
-  const where = address && {
-    place: [name, address.text].filter(Boolean).join(', '),
-    query: address.text,
-    area: address.area,
-  };
+  const where = address && { place: [name, address].filter(Boolean).join(', '), address };
 
   // Parcels and click-and-collect orders, once they are ready
   if (/pakke|parcel|package|ordre|order|afhent|forsendelse|shipment/i.test(text)) {
@@ -846,7 +822,7 @@ const ADDRESS = new RegExp(
   + '(?:,? *(?:st|kld?|\\d{1,2})\\.? *(?:sal)?\\.?,? *(?:tv|th|mf)?\\.?(?![\\p{L}\\d]))?' // floor and door
   + '(?:[\\s,]*(?:DK-?)?((?!20(?!00))[1-9]\\d{3}) (\\p{Lu}\\p{L}+(?: (?:NV|SV|NØ|[NSVØKC])(?!\\p{L}))?))?', 'gu');
 
-// The first Danish street address: { text: "Jægersborggade 20, 2200 København N", area }
+// The first Danish street address, like "Jægersborggade 20, 2200 København N"
 function findAddress_(text) {
   for (const m of String(text || '').matchAll(ADDRESS)) {
     const [, words, number, postcode, city] = m;
@@ -854,7 +830,7 @@ function findAddress_(text) {
     // Without a postcode, it has to look like a street name.
     if (!postcode && !new RegExp(`${STREET_END}$`, 'iu').test(street)) continue;
     const house = `${street} ${number.trim()}`;
-    return { text: postcode ? `${house}, ${postcode} ${city}` : house, area: postcode ? area_(postcode, city) : null };
+    return postcode ? `${house}, ${postcode} ${city}` : house;
   }
   return null;
 }
@@ -868,167 +844,6 @@ function streetName_(words) {
   if (!new RegExp(`${STREET_END}$`, 'iu').test(last)) return words;
   const keep = /^(gammel|gl\.?|ny|nye|store|st\.?|lille|ll\.?|nørre|sønder|øster|vester|sankt|skt\.?|kongens|dronning|bag)$/i;
   return list.slice(keep.test(list[list.length - 2] || '') ? -2 : -1).join(' ');
-}
-
-const AREAS = [
-  [1000, 1399, 'Indre By'], [1400, 1449, 'Christianshavn'], [1450, 1499, 'Indre By'],
-  [1500, 1799, 'Vesterbro'], [1800, 2000, 'Frederiksberg'], [2100, 2100, 'Østerbro'],
-  [2150, 2150, 'Nordhavn'], [2200, 2200, 'Nørrebro'], [2300, 2300, 'Amager'],
-  [2400, 2400, 'Nordvest'], [2450, 2450, 'Sydhavnen'], [2500, 2500, 'Valby'],
-  [2700, 2700, 'Brønshøj'], [2720, 2720, 'Vanløse'],
-];
-
-function area_(postcode, city) {
-  const code = Number(postcode);
-  const hit = AREAS.find(([from, to]) => code >= from && code <= to);
-  return hit ? hit[2] : city || null;
-}
-
-/* ========== Addresses to coordinates ========== */
-
-const placeKey_ = (query) => query.toLowerCase();
-
-// Looks up the addresses of today's and coming errands that aren't cached yet.
-// Only the address or place is sent, never the errand itself.
-function geocodeMissing_(max) {
-  const lock = LockService.getUserLock();
-  if (!lock.tryLock(100)) return; // another run is doing this already
-  try {
-    const data = loadAll_();
-    const today = today_();
-    const items = [
-      ...data.shortcut.events.map(itemFromEvent_),
-      ...data.shortcut.reminders.map(itemFromReminder_),
-      ...data.mail.items,
-    ].filter((item) => item && item.query && !isExpired_(item, today));
-    const isKnown = (query) => {
-      const spot = data.places[placeKey_(query)];
-      return spot && (spot.lat ? !spot.until || spot.until >= today : spot.missed > addDays_(today, -LOOKUP.retryMissAfterDays));
-    };
-    const wanted = [...new Set(items.map((item) => item.query))].filter((q) => !isKnown(q)).slice(0, max);
-    wanted.forEach((query, i) => {
-      if (i) Utilities.sleep(LOOKUP.gapMs);
-      const key = placeKey_(query);
-      const spot = lookUp_(query, today); // throws when both services fail, which stops the run
-      delete data.places[key];     // so it goes to the end, as the newest
-      data.places[key] = spot;
-      Object.keys(data.places).forEach((k) => { if (data.places[k].until < today) delete data.places[k]; });
-      const keys = Object.keys(data.places);
-      keys.slice(0, Math.max(0, keys.length - MAX_PLACES)).forEach((k) => delete data.places[k]);
-      save_('places', data.places);
-    });
-  } catch (error) {
-    console.error('Address lookup stopped: %s', error.message); // missions still work, without a blip
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// { lat, lng, area }, or { missed: day } when nobody knows the address.
-let photonFailed = false; // once it fails, skip it for the rest of this run
-
-function lookUp_(query, today) {
-  let photon = {};
-  if (!photonFailed) {
-    try {
-      photon = askPhoton_(query);
-    } catch (error) {
-      photonFailed = true;
-      console.warn('Using Google instead: %s', error.message);
-    }
-  }
-  const tidy = ({ lat, lng, area }) => ({ lat, lng, area });
-  if (photon.exact) return tidy(photon);
-  let google = {};
-  try {
-    google = askGoogle_(query);
-  } catch (error) {
-    if (photonFailed) throw error;
-    console.warn('Google could not help: %s', error.message);
-  }
-  if (google.lat) return Object.assign(tidy(google), { until: addDays_(today, LOOKUP.keepGoogleDays) });
-  if (photon.lat) return tidy(photon); // the right street, but not the house
-  // When Photon was down, try again tomorrow instead of in two weeks.
-  return { missed: photonFailed ? addDays_(today, 1 - LOOKUP.retryMissAfterDays) : today };
-}
-
-function askPhoton_(query) {
-  const wanted = partsOf_(query);
-  const { box, center } = LOOKUP;
-  const params = { q: query, limit: 10, lat: center.lat, lon: center.lng };
-  // Without a postcode, only look around Copenhagen.
-  if (!wanted.postcode) params.bbox = [box.west, box.south, box.east, box.north].join(',');
-  const search = Object.keys(params).map((k) => `${k}=${encodeURIComponent(params[k])}`).join('&');
-  const response = UrlFetchApp.fetch(`${LOOKUP.photon}?${search}`, { muteHttpExceptions: true });
-  if (response.getResponseCode() !== 200) throw new Error(`Photon answered ${response.getResponseCode()}`);
-  const hits = JSON.parse(response.getContentText()).features.map((f) => ({
-    lat: f.geometry.coordinates[1],
-    lng: f.geometry.coordinates[0],
-    country: f.properties.countrycode,
-    street: f.properties.street || f.properties.name,
-    number: f.properties.housenumber,
-    postcode: f.properties.postcode,
-    name: f.properties.name,
-    district: f.properties.district || f.properties.city,
-  }));
-  return bestHit_(hits, wanted);
-}
-
-function askGoogle_(query) {
-  const { box } = LOOKUP;
-  const answer = Maps.newGeocoder().setRegion('dk').setLanguage('da')
-    .setBounds(box.south, box.west, box.north, box.east).geocode(query);
-  if (answer.status !== 'OK' && answer.status !== 'ZERO_RESULTS') throw new Error(`Google answered ${answer.status}`);
-  const hits = (answer.results || []).map((result) => {
-    const part = (type, size) => (result.address_components.find((c) => c.types.includes(type)) || {})[size || 'long_name'];
-    return {
-      lat: result.geometry.location.lat,
-      lng: result.geometry.location.lng,
-      country: part('country', 'short_name'),
-      street: part('route'),
-      number: part('street_number'),
-      postcode: part('postal_code'),
-      // Google answers an unknown place with the whole city; only a real place will do.
-      name: result.types.some((t) => /^(establishment|point_of_interest|premise|park)$/.test(t)) && !result.partial_match ? query : null,
-      district: part('sublocality') || part('locality'),
-    };
-  });
-  return bestHit_(hits, partsOf_(query));
-}
-
-// "Jægersborggade 20, 2200 København N" to its parts. Anything else is a place name.
-function partsOf_(query) {
-  const m = query.match(/^(\D+) (\d{1,3}) ?([A-Z]?)(?:, (\d{4}) .+)?$/);
-  if (m) return { street: m[1], number: m[2] + m[3], digits: m[2], postcode: m[4] };
-  return { name: query.split(',')[0], postcode: (query.match(/(?<!\d)\d{4}(?= \p{Lu})/u) || [])[0] };
-}
-
-// Both services answer with something else when they don't know an address, so check
-// that it is the right street or place.
-function bestHit_(hits, wanted) {
-  const same = (a, b) => Boolean(a && b) && plain_(a) === plain_(b);
-  const right = hits.filter((h) => h.country === 'DK'
-    && (!wanted.postcode || !h.postcode || h.postcode === wanted.postcode)
-    && (wanted.street ? same(h.street, wanted.street) : plain_(wanted.name).length > 2 && Boolean(h.name) && plain_(h.name).startsWith(plain_(wanted.name))));
-  const exact = wanted.street
-    ? right.find((h) => same(h.number, wanted.number)) || right.find((h) => h.number === wanted.digits)
-    : right[0];
-  const hit = exact || right[0];
-  if (!hit) return {};
-  const round = (n) => Math.round(Number(n) * 1e5) / 1e5;
-  return {
-    lat: round(hit.lat),
-    lng: round(hit.lng),
-    area: hit.postcode ? area_(hit.postcode, hit.district) : hit.district || null,
-    exact: Boolean(exact),
-  };
-}
-
-// For comparing names: "Gl. Kongevej" is "Gammel Kongevej", "Allé" is "Alle".
-function plain_(text) {
-  return String(text).toLowerCase()
-    .replace(/(?<!\p{L})gl\.? /gu, 'gammel ').replace(/(?<!\p{L})skt\.? /gu, 'sankt ')
-    .normalize('NFD').replace(/[^\p{L}\d]/gu, '');
 }
 
 /* ========== Small helpers ========== */

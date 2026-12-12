@@ -94,7 +94,7 @@ in your email.
 | The app says "No answer" | Check that access is set to **Anyone**, and that the address ends in `/exec`, not `/dev` |
 | "Wrong key" | Copy `KEY` again from Script Properties, without spaces |
 | An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: taken, or skipped and why. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
-| A mission has no blip | New addresses are looked up up to 20 at a time, every 30 minutes. Some can't be found |
+| A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete |
 | The key leaked | Change `KEY` in Script Properties. The old one stops working at once |
 
 ### Update the script later
@@ -107,9 +107,11 @@ a new address.
 
 - Your emails stay in Google. The script keeps only the errands it found, in its own
   Script Properties.
-- To find a place on the map, its address is sent to [Photon](https://photon.komoot.io),
-  a free search service with OpenStreetMap data, or to Google's geocoder if Photon can't
-  help. Nothing else about the errand is sent.
-- The app keeps the address, the key and the last list in your phone's browser.
+- To find a place on the map, your phone sends its address to
+  [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
+  can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
+  sent.
+- Your phone's browser keeps the script's address, the key, the last list and the places
+  it found. **Forget this connection** in the settings removes them.
 
 <!-- Section 3 (iOS Shortcut and 8:00 notification) comes in phase 3. -->
