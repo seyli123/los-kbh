@@ -12,9 +12,9 @@ fake cash; overdue chores raise a wanted level.
 
 | Phase | State |
 | --- | --- |
-| 1. App with sample data, on GitHub Pages | Built and live. The owner's test on a real iPhone is still to be reported |
-| 2. Apps Script, its `SETUP.md` section, and the app's settings screen and fetch | **Next** |
-| 3. iOS Shortcut guide and 8:00 notification guide | Not started |
+| 1. App with sample data, on GitHub Pages | Done |
+| 2. Apps Script, its `SETUP.md` section, and the app's settings screen and fetch | Built and tested with stand-ins for Google. The owner's test with a real Google account is still to be reported |
+| 3. iOS Shortcut guide and 8:00 notification guide | **Next**, after the owner reports on phase 2 |
 | 4. Polish: animations, empty state, no location, offline | Not started |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -43,10 +43,16 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Data:** ten made-up missions from `js/sample-data.js`, dated relative to today and
   given new ids each day.
 
-`loadMissions()` in `js/missions.js` is the only place missions come from. Phase 2
-replaces its body; the rest of the app shouldn't need to know.
+## What phase 2 built
 
-There is no settings screen yet. It was left for phase 2, when there is a URL to enter.
+- **`apps-script/Code.gs`:** `doGet`, `doPost`, the 30-minute Gmail scan, keyword rules,
+  address lookup, and `setup`, `checkSetup`, `addTestMissions` and `removeTestMissions` to
+  run by hand. The AI hook is `BRAIN`.
+- **App:** first-run settings screen (reopened from the end of the Missions list), the
+  last sync shown first, `fetch` with JSONP as the fallback, and a new sync when the app
+  comes back after 5 minutes. `loadMissions()` in `js/missions.js` is still the only place
+  missions come from; `sync()` in `js/sync.js` fetches new ones.
+- **`tests/code.test.mjs`:** tests for the script. Add a case when changing the email rules.
 
 ## Decisions
 
@@ -71,41 +77,37 @@ There is no settings screen yet. It was left for phase 2, when there is a URL to
   away after 5 seconds. Don't remove it.
 - **The app trusts the `overdue` flag** in the data and doesn't work it out itself.
 - **Tab bar** is 84px including the iPhone's bottom safe area.
+- **Separate games:** the demo and real life each have their own cash and finished
+  missions, so real life starts at $0 and the demo's cash isn't lost.
+- **Overdue** is only for unfinished reminders and unpaid bills dated before today. A
+  reminder from earlier today isn't overdue yet.
+- **Finished missions** stay crossed out for the rest of the day, then disappear.
+- **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
+  hash of title and date. Merged duplicates carry the other ids in `aliases`.
+- **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
+- **Nominatim** allows 1 request per second, but only 4 per minute for scripts on a
+  schedule. The trigger waits 15.5 seconds between lookups; a sync from the phone does at
+  most 3, about a second apart.
+- **`GmailApp`, not the Gmail API:** its permission covers more than reading, but it keeps
+  setup to pasting one file. The script must never send, change or delete email.
+- **JSONP runs what the server returns**, so the app only accepts
+  `https://script.google.com/.../exec` addresses.
+- **Emails are parsed cautiously:** an appointment needs a date with a time next to it, a
+  parcel must be ready, and a bill needs an amount and a sign that it's unpaid.
 
-## Next: phase 2
+## Next: phase 3
 
-Build:
+First ask the owner what `checkSetup` logged. Not yet confirmed on Google's side:
 
-1. `apps-script/Code.gs`: one file to paste into script.google.com, as described under
-   "Data pipeline" in the brief.
-2. A `SETUP.md` section: create the project, set the secret key in Script Properties,
-   deploy as a web app, run the first authorisation, add the 30-minute trigger, test it.
-3. In the app: a first-run settings screen for the URL and key (saved in `localStorage`),
-   a way to reopen it, fetching missions, showing the cached result first, and JSONP if
-   plain `fetch` fails. Keep the sample data as a demo mode.
+- whether plain `fetch` works from the live site, or JSONP takes over
+- whether Google sends our User-Agent unchanged, and Nominatim accepts it
+- how well the email rules fit the owner's real emails
 
-Decide or check along the way:
+Then write `SETUP.md` section 3. `doPost` already accepts the odd lists Shortcuts makes
+(nested, a single item, or one JSON text per line); the fields are in `README.md`.
 
-- **Cash:** the owner's balance includes cash from sample missions. Suggest starting from
-  $0 when real data is connected.
-- **Overdue:** suggest counting only unfinished reminders and unpaid bills, not
-  appointments whose time has passed.
-- **Stable ids:** derive them from the Gmail, calendar or reminder id. If ids change
-  between syncs, finished missions come back.
-- **Duplicates:** the same appointment can be in both Gmail and the calendar.
-- **Script Properties are small** (about 9 KB per value, 500 KB in total). Split or trim
-  what's stored, and drop old entries.
-- **Dates:** set the script's time zone to Europe/Copenhagen.
-- **CORS:** Apps Script redirects to another Google domain. Test a plain GET from the live
-  Pages site, with no custom headers, before relying on it.
-- **Nominatim:** at most 1 request per second, cached, with an identifying User-Agent.
-  Check that Apps Script really sends the one we set. Don't put the owner's email in it.
-- **Redeploying:** edit the existing deployment and pick a new version. A new deployment
-  gets a new URL.
-- **Wrong or missing key:** reject in both `doGet` and `doPost`, and return no data.
-
-For phase 3: the Shortcut opens the app in Safari. A web app added to the home screen
-keeps separate storage from Safari, so the owner should stick to one of them.
+The Shortcut opens the app in Safari. A web app added to the home screen keeps separate
+storage from Safari, so the owner should stick to one of them.
 
 ## Testing
 
@@ -113,6 +115,11 @@ Run `python3 -m http.server 8000` and open port 8000. Phase 1 was checked with P
 in WebKit and Chromium, installed outside the repo, at 375×553, 393×659 and 440×800, with
 a simulated location. Cases covered: location denied, being far from Copenhagen, the map
 blocked, reload, undo, and HTML in mission text.
+
+Test the script with `node --test tests/*.test.mjs`. Phase 2's app side was checked with
+Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
+faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
+switching to the demo and back, and forgetting the key.
 
 Pages can take up to 10 minutes to show a push, because browsers cache the files.
 

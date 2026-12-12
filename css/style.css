@@ -56,7 +56,8 @@ ul { list-style: none; padding: 0; }
 }
 .view { position: absolute; inset: 0; }
 #app[data-tab="map"] #missions-view,
-#app[data-tab="missions"] #map-view { visibility: hidden; }
+#app[data-tab="missions"] #map-view,
+#app[data-tab="missions"] #map-view .maplibregl-ctrl { visibility: hidden; }
 
 /* ---------- Header ---------- */
 .hud {
@@ -344,6 +345,67 @@ ul { list-style: none; padding: 0; }
   text-align: center;
 }
 [aria-current] .badge { background: var(--bg); color: var(--pink); }
+
+/* ---------- Sync status and settings ---------- */
+.notice {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--orange);
+  font-size: 13px;
+}
+.empty { padding: 72px 0; color: var(--muted); text-align: center; }
+.story-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.story-end button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 16px; font-weight: 600; }
+
+#settings {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+.settings-in {
+  display: grid;
+  gap: 16px;
+  padding: calc(env(safe-area-inset-top) + 20px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
+}
+.settings-top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.settings-top h1 { font: 400 32px/1.1 var(--display); text-transform: uppercase; }
+.settings-intro { color: var(--muted); }
+.settings-in label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.settings-in input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font: 500 16px/1.4 Inter, sans-serif; /* below 16px, iOS zooms in on the field */
+}
+.settings-in input::placeholder { color: var(--muted); opacity: .7; }
+.settings-problem { color: var(--red); font-size: 14px; }
+.settings-problem:empty { display: none; }
+.button {
+  min-height: 52px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-weight: 700;
+}
+.button.primary { border: 0; background: var(--pink); color: var(--bg); }
+.button.quiet { border: 0; color: var(--muted); font-weight: 600; }
+.button:disabled { opacity: .6; }
+.settings-note { color: var(--muted); font-size: 13px; }
 
 /* ---------- Mission passed ---------- */
 #banner {

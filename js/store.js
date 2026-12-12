@@ -1,33 +1,39 @@
 // Saved progress: cash, finished missions, and the last known position.
-// Everything stays in this browser's localStorage.
-const KEY = 'missions.game.v1';
+import { read, write } from './storage.js';
+
+// The demo and my real missions each have their own game, so real life starts at $0.
+const GAME_KEYS = { demo: 'missions.game.v1', live: 'missions.game.live.v1' };
 const POSITION_KEY = 'missions.position.v1';
+const KEEP_DAYS = 120; // forget finished missions after this; the cash stays
 
-function read(key) {
-  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
-}
-function write(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode or full: play on without saving */ }
-}
+let key;
+let game;
 
-const saved = read(KEY);
-const game = { cash: saved?.cash || 0, done: saved?.done || {} };
+export function openGame(mode) {
+  key = GAME_KEYS[mode];
+  const saved = read(key);
+  const oldest = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString();
+  const done = Object.entries(saved?.done || {}).filter(([, d]) => d.at > oldest);
+  game = { cash: saved?.cash || 0, done: Object.fromEntries(done) };
+}
+openGame('demo');
 
 export const getCash = () => game.cash;
 export const isDone = (id) => Object.hasOwn(game.done, id);
+export const doneAt = (id) => (isDone(id) ? new Date(game.done[id].at) : null);
 
 export function complete(mission) {
   if (isDone(mission.id)) return;
   game.done[mission.id] = { reward: mission.reward, at: new Date().toISOString() };
   game.cash += mission.reward;
-  write(KEY, game);
+  write(key, game);
 }
 
 export function undo(id) {
   if (!isDone(id)) return;
   game.cash = Math.max(0, game.cash - game.done[id].reward);
   delete game.done[id];
-  write(KEY, game);
+  write(key, game);
 }
 
 export const getLastPosition = () => read(POSITION_KEY);

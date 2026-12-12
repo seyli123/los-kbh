@@ -1,20 +1,33 @@
 // Where missions come from, and everything we work out about them.
 import { CATEGORIES, CHAPTERS, MAX_STARS } from './config.js';
-import { isDone } from './store.js';
+import { doneAt, isDone } from './store.js';
 import { sampleMissions } from './sample-data.js';
+import { getCached, isLive } from './sync.js';
 
-// Phase 2 swaps this for the Apps Script fetch. Nothing else needs to change.
-export async function loadMissions() {
-  return sampleMissions().map(normalise);
+// What we have right now: the last sync, or the demo. sync() in sync.js fetches new ones.
+export function loadMissions() {
+  const missions = isLive() ? getCached()?.missions || [] : sampleMissions();
+  return missions.map(normalise).filter(isCurrent);
+}
+
+// Finished missions stay for the rest of the day. Yesterday's appointments can
+// still be in the last sync when the phone is offline.
+function isCurrent(m) {
+  const finished = doneAt(m.id);
+  if (finished) return finished.toDateString() === new Date().toDateString();
+  return m.overdue || !m.time || !m.dueDate || daysFromToday(m.dueDate) >= 0;
 }
 
 function normalise(m) {
+  // The same errand can come back under another id, e.g. first from an email and
+  // then from the calendar. Use the id it was finished under.
+  const id = [m.id, ...(m.aliases || [])].find(isDone) ?? m.id;
   const category = Object.hasOwn(CATEGORIES, m.category) ? m.category : 'other';
   const chapter = m.overdue ? 'heat'
     : CHAPTERS.some((c) => c.id === m.chapter && c.id !== 'heat') ? m.chapter
     : 'anytime';
-  const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward;
-  return { ...m, category, chapter, reward };
+  const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
+  return { ...m, id, category, chapter, reward };
 }
 
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);

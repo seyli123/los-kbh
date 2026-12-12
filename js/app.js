@@ -4,7 +4,9 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
 import { byChapter, countLeft, hasLocation, loadMissions, wantedLevel, whenWhere } from './missions.js';
-import { complete, getCash, getLastPosition, isDone, saveLastPosition, undo } from './store.js';
+import { PROBLEMS, openSettings } from './settings-screen.js';
+import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
+import { getCached, getSettings, isLive, sync } from './sync.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -17,8 +19,12 @@ const state = {
   selectedId: null,
   me: null,
   locationOff: false,
+  syncing: false,
+  syncProblem: null, // a key of PROBLEMS
+  day: new Date().toDateString(),
 };
 let map = null;
+const SYNC_EVERY = 5 * 60000; // when I come back to the app after this long
 const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.css
 
 const dollars = (n) => `$${n.toLocaleString('en-US')}`;
@@ -27,6 +33,8 @@ const find = (id) => state.missions.find((m) => m.id === id);
 
 /* ---------- Header and tabs ---------- */
 
+const openCurrentGame = () => openGame(isLive() ? 'live' : 'demo');
+openCurrentGame();
 let shownCash = getCash();
 let cashFrame = 0;
 
@@ -87,11 +95,28 @@ function setTab(tab) {
 /* ---------- Missions tab ---------- */
 
 function renderStory() {
-  render($('#story'), byChapter(state.missions).map((chapter) => html`
+  const chapters = byChapter(state.missions).map((chapter) => html`
     <section class="chapter ${chapter.id}">
       <h2>${chapter.label}</h2>
       <ul>${chapter.missions.map(row)}</ul>
-    </section>`));
+    </section>`);
+  const problem = !state.syncing && state.syncProblem;
+  render($('#story'), html`
+    ${problem && html`<p class="notice">${PROBLEMS[problem]}${lastSync() && ` Showing the list from ${lastSync()}.`}</p>`}
+    ${chapters.length ? chapters : html`<p class="empty">${state.syncing && !getCached() ? 'Asking around…' : 'No missions. Lay low.'}</p>`}
+    <div class="story-end">
+      <span>${!isLive() ? 'Demo missions' : state.syncing ? 'Syncing…' : lastSync() ? `Synced ${lastSync()}` : 'Not synced yet'}</span>
+      <button type="button" data-settings>${svg('gear', 18)}Settings</button>
+    </div>`);
+}
+
+// "14:02" today, "Sun 14:02" before that
+function lastSync() {
+  const at = isLive() && getCached()?.at;
+  if (!at) return null;
+  const date = new Date(at);
+  const today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', ...(!today && { weekday: 'short' }) }).replace(',', '');
 }
 
 function row(m) {
@@ -197,15 +222,59 @@ function hideBanner() {
   banner.classList.remove('show');
 }
 
+/* ---------- Syncing ---------- */
+
+function showMissions() {
+  state.missions = loadMissions();
+  state.day = new Date().toDateString();
+  if (state.selectedId !== null && !find(state.selectedId)) closeCard();
+  renderHud();
+  renderStory();
+  syncBlips();
+}
+
+async function syncNow() {
+  if (!isLive() || state.syncing) return;
+  state.syncing = true;
+  renderStory();
+  try {
+    await sync();
+    state.syncProblem = null;
+  } catch (error) {
+    if (!error.code) console.error(error);
+    state.syncProblem = Object.hasOwn(PROBLEMS, error.code) ? error.code : 'server';
+  }
+  state.syncing = false;
+  showMissions();
+}
+
+async function changeSettings() {
+  const changed = await openSettings();
+  if (!changed) return;
+  closeCard();
+  state.syncProblem = null;
+  openCurrentGame();
+  showMissions();
+}
+
+// The app can stay open for days on a phone.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !getSettings()) return;
+  if (state.day !== new Date().toDateString()) showMissions();
+  if (Date.now() - (getCached()?.at || 0) > SYNC_EVERY) syncNow();
+});
+window.addEventListener('online', syncNow);
+
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-close], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-close], [data-settings], #scrim');
   if (!target) return;
   const { tabBtn, open, toggle: toggleId } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
+  else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
@@ -229,11 +298,15 @@ function startLocation() {
 }
 
 async function start() {
-  renderHud();
+  const firstRun = !getSettings();
+  if (firstRun) {
+    renderHud();
+    await openSettings({ firstRun: true });
+    openCurrentGame();
+  }
+  showMissions();
   startLocation();
-  state.missions = await loadMissions();
-  renderHud();
-  renderStory();
+  if (!firstRun) syncNow(); // connecting has just done that
 
   // The map is the heavy part; the rest of the app works without it.
   try {

@@ -48,7 +48,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
     credit?.removeAttribute('open');
   }, 5000);
 
-  const blips = new Map(); // mission id -> { marker, element }
+  const blips = new Map(); // mission id -> { marker, element, look }
   let me = null;
   let meMarker = null;
   let selected = null;
@@ -86,22 +86,24 @@ export async function createMap(container, { start, onBlip, onBackground }) {
 
   return {
     setMissions(missions) {
-      const ids = new Set(missions.map((m) => m.id));
+      // Keep the blips that look the same; a sync can move or recolour the others.
+      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.overdue, m.title]);
+      const looks = new Map(missions.map((m) => [m.id, look(m)]));
       for (const [id, blip] of blips) {
-        if (!ids.has(id)) { blip.marker.remove(); blips.delete(id); }
+        if (looks.get(id) !== blip.look) { blip.marker.remove(); blips.delete(id); }
       }
       for (const m of missions) {
         if (blips.has(m.id)) continue;
         const { label, icon: iconName, color } = CATEGORIES[m.category];
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = `blip${m.overdue ? ' overdue' : ''}`;
+        element.className = `blip${m.overdue ? ' overdue' : ''}${m.id === selected?.id ? ' selected' : ''}`;
         element.style.setProperty('--color', color);
         element.setAttribute('aria-label', `${label}: ${m.title}`);
         element.innerHTML = `<span class="blip-dot">${icon(iconName, 16, 2.4)}</span>`;
         element.addEventListener('click', (event) => { event.stopPropagation(); onBlip(m.id); });
         const marker = new maplibregl.Marker({ element }).setLngLat(lngLat(m)).addTo(map);
-        blips.set(m.id, { marker, element });
+        blips.set(m.id, { marker, element, look: look(m) });
       }
     },
 
