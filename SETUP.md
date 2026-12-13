@@ -127,6 +127,14 @@ a new address.
 - Your phone's browser keeps the script's address, the key, your home address, the last list
   and the places it found. **Forget this connection** in the settings removes them.
 
+### Flights, trips and places
+
+- Fill in your home address in the app. Without it, a flight says when to be at the airport
+  instead of when to leave home.
+- Put a trip in your calendar as an all-day event called "In Lisbon" or "Trip to Lisbon". Give it
+  the right last day, because that is when the "After your trip" notes stop.
+- To add a station or another place, copy a line in `KNOWN_PLACES`, at the top of the script.
+
 ## 3. Reminders, calendar and the 7:00 notification
 
 You make three shortcuts in the **Shortcuts** app on your iPhone.

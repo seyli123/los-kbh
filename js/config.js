@@ -2,19 +2,21 @@
 
 // To add a category: pick an icon name from icons.js, a colour, and a default
 // reward (used when a mission arrives without one).
+// `local`: it can only be done in Copenhagen, so it can wait while I'm on a trip.
 export const CATEGORIES = {
-  barber:    { label: 'Barber',      icon: 'scissors',  color: '#ff5c9d', reward: 350 },
-  health:    { label: 'Dentist & doctor', icon: 'tooth',     color: '#ff5c9d', reward: 500 },
-  clothes:   { label: 'Clothes shop', icon: 'shirt',    color: '#ffd23d', reward: 300 },
-  groceries: { label: 'Supermarket', icon: 'cart',      color: '#ffd23d', reward: 200 },
-  parcel:    { label: 'Parcel pickup', icon: 'box',     color: '#ffd23d', reward: 250 },
+  barber:    { label: 'Barber',      icon: 'scissors',  color: '#ff5c9d', reward: 350, local: true },
+  health:    { label: 'Dentist & doctor', icon: 'tooth',     color: '#ff5c9d', reward: 500, local: true },
+  clothes:   { label: 'Clothes shop', icon: 'shirt',    color: '#ffd23d', reward: 300, local: true },
+  groceries: { label: 'Supermarket', icon: 'cart',      color: '#ffd23d', reward: 200, local: true },
+  parcel:    { label: 'Parcel pickup', icon: 'box',     color: '#ffd23d', reward: 250, local: true },
   work:      { label: 'Work',        icon: 'briefcase', color: '#ffae6b', reward: 400 },
-  gym:       { label: 'Gym',         icon: 'dumbbell',  color: '#2de2c9', reward: 300 },
-  laundry:   { label: 'Laundry',     icon: 'washer',    color: '#7aa7ff', reward: 250 },
-  home:      { label: 'Safehouse',   icon: 'house',     color: '#7aa7ff', reward: 200 },
+  gym:       { label: 'Gym',         icon: 'dumbbell',  color: '#2de2c9', reward: 300, local: true },
+  laundry:   { label: 'Laundry',     icon: 'washer',    color: '#7aa7ff', reward: 250, local: true },
+  home:      { label: 'Safehouse',   icon: 'house',     color: '#7aa7ff', reward: 200, local: true },
   bill:      { label: 'Payment',     icon: 'banknote',  color: '#b46bff', reward: 150 },
   subscription: { label: 'Subscription', icon: 'repeat', color: '#b46bff', reward: 200 },
-  bike:      { label: 'Bike',        icon: 'bike',      color: '#2de2c9', reward: 300 },
+  bike:      { label: 'Bike',        icon: 'bike',      color: '#2de2c9', reward: 300, local: true },
+  travel:    { label: 'Travel',      icon: 'plane',     color: '#8fd3ff', reward: 400 },
   plans:     { label: 'Plans',       icon: 'glass',     color: '#ff5c9d', reward: 250 },
   // `stars` is how much it raises the wanted level when overdue. The others count for 1.
   debt:      { label: 'Debt',        icon: 'warning',   color: '#ff5c5c', reward: 500, stars: 2 },
@@ -50,7 +52,18 @@ export const MAP = {
   },
 };
 
+// The icons of the travel category. Without one of these, it's the plane.
+export const RIDES = { flight: 'plane', train: 'train', bus: 'bus' };
+
+export const FLIGHT = {
+  airportMinutes: 120, // how long before departure I want to be there
+  roundTo: 5,          // "Leave home by 11:50", not 11:53
+  nearHomeKm: 60,      // an airport further from home isn't the one I leave home for
+};
+
 export const TRAVEL = {
+  transitKmh: 25,     // to the airport or the station, with a suitcase: metro or train...
+  transitWait: 10,    // ...plus minutes of walking and waiting
   detour: 1.3,        // streets are longer than a straight line
   bikeKmh: 15,
   walkKmh: 5,

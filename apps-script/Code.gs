@@ -38,7 +38,34 @@ const STARS = { debt: 2 };
 const MAX_STARS = 5;
 
 // Raise this after changing the email rules, so the last 14 days are read again.
-const RULES_VERSION = 4;
+const RULES_VERSION = 5;
+
+/* ========== Known places ========== */
+
+// Where my flights, trains and buses leave from. To add one, copy a line:
+//   aliases  how it's written in a title, a note or an email. Whole words, capitals don't matter.
+//   onlyTravel  the same, but only for a journey: dinner in Kastrup isn't at the airport.
+//   city     "Copenhagen → Rome" only names the city. Then it's the place with that city and
+//            `cityFor`: the airport for a flight, the central station for a train.
+//   lat, lng the spot on the map. Right-click it on openstreetmap.org > Show address.
+const COPENHAGEN = ['københavn', 'kobenhavn', 'kbh', 'copenhagen'];
+const KNOWN_PLACES = [
+  { name: 'Copenhagen Airport', address: 'Lufthavnsboulevarden 6, 2770 Kastrup', area: 'Kastrup', lat: 55.62956, lng: 12.64942, // Terminal 3 and the metro
+    cityFor: 'flight', city: COPENHAGEN,
+    onlyTravel: ['kastrup'],
+    aliases: ['cph', 'kastrup lufthavn', 'kastrup airport', 'københavns lufthavn', 'københavn lufthavn', 'kobenhavn lufthavn', 'copenhagen airport', 'lufthavnen', 'the airport'] },
+  { name: 'København H', address: 'Bernstorffsgade 16, 1577 København V', area: 'Vesterbro', lat: 55.6727, lng: 12.5652,
+    cityFor: 'train', city: COPENHAGEN,
+    aliases: ['københavn h', 'kobenhavn h', 'kbh h', 'kbh. h', 'københavns hovedbanegård', 'hovedbanegården', 'hovedbanen', 'copenhagen central', 'copenhagen central station', 'copenhagen h'] },
+  { name: 'Nørreport', address: 'Nørre Voldgade 13, 1358 København K', area: 'Indre By', lat: 55.68336, lng: 12.57163,
+    aliases: ['nørreport', 'nørreport st', 'nørreport station', 'norreport'] },
+  { name: 'Københavns Busterminal', address: 'Carsten Niebuhrs Gade, 1577 København V', area: 'Vesterbro', lat: 55.66509, lng: 12.56225,
+    cityFor: 'bus', city: COPENHAGEN,
+    aliases: ['københavns busterminal', 'copenhagen bus terminal', 'busterminalen'] },
+  { name: 'Malmö C', address: 'Centralplan 10, 211 20 Malmö', area: 'Malmö', lat: 55.60917, lng: 12.99984,
+    cityFor: 'train', city: ['malmö', 'malmø', 'malmo'],
+    aliases: ['malmö c', 'malmø c', 'malmo c', 'malmö central', 'malmö centralstation'] },
+];
 
 /* ========== Keyword rules ========== */
 
@@ -62,6 +89,22 @@ const CATEGORY_RULES = [
   ['work', ['møde', 'meeting', 'standup', 'stand-up', 'sync$', '1:1', 'workshop', 'kontor', 'office', 'arbejde', 'work$', 'interview', 'deadline']],
 ];
 
+// More words, only for reminders and the calendar, and only when nothing else matches. In emails
+// they would mean too little. Same format as above.
+const NOTE_RULES = [
+  ['travel', ['kuffert', 'suitcase', 'luggage', 'bagage', 'passport', 'boarding', 'hotel', 'airbnb', 'rejse', 'trip$']],
+  ['health', ['apotek', 'pharmacy', 'medicin', 'recept$', 'prescription', 'massage', 'terapi', 'therap', 'check-up', 'checkup', 'scanning']],
+  ['gym', ['tennis', 'badminton', 'fodbold', 'football', 'håndbold', 'volley', 'klatr', 'climbing', 'bouldering', 'løb$', 'løbe$', 'run$', 'running', 'spinning', 'golf$', 'sauna']],
+  ['work', ['zoom$', 'teams$', 'call with', 'opkald', 'review$', 'onboarding', 'præsentation', 'presentation', 'kunde', 'client', 'kollega', 'colleague', 'jobsamtale', '1-1', 'project', 'projekt']],
+  ['plans', ['koncert', 'concert', 'biograf', 'cinema', 'movie', 'teater', 'theatre', 'theater', 'museum', 'restaurant', 'bar$', 'café', 'cafe$', 'tivoli', 'festival', 'comedy', 'quiz', 'spilaften', 'game night', 'picnic', 'bbq', 'barnedåb', 'konfirmation', 'reception$', 'besøg', 'visit$']],
+  ['groceries', ['bager', 'bakery', 'brød', 'bread', 'æg$', 'eggs', 'grøntsager', 'vegetables', 'frugt', 'fruit', 'vin$', 'wine$']],
+  ['clothes', ['støvler', 'boots', 'sneakers', 'briller', 'glasses', 'zalando']],
+  ['bill', ['skat$', 'årsopgørelse', 'bank$', 'banken$', 'budget', 'overfør', 'transfer', 'mobilepay', 'refund', 'udlæg']],
+  ['parcel', ['posthus', 'post office', 'brev$', 'letter$', 'frimærke', 'stamps$']],
+  ['bike', ['punktur', 'punkteret', 'flat tire', 'flat tyre']],
+  ['home', ['vindue', 'window', 'planter$', 'plants$', 'blomster', 'flowers', 'kælder', 'basement', 'ikea', 'møbler', 'furniture', 'lampe', 'lamp$', 'light bulb', 'elpære', 'sengetøj', 'bedding', 'genbrug', 'recycl', 'storskrald', 'køleskab', 'fridge', 'vvs', 'plumber', 'elektriker', 'electrician', 'vicevært', 'hylde', 'shelf', 'shelves', 'maling', 'paint', 'pant$', 'repair', 'reparer']],
+];
+
 const TIPS = {
   barber: 'Save a photo of the cut you want.',
   health: 'Bring your health card.',
@@ -77,6 +120,9 @@ const TIPS = {
   subscription: 'Keep it, or cancel in time.',
   bike: 'Bring the bike, the keys and your phone.',
   plans: 'Say yes, then show up on time.',
+  flight: 'Passport · check in online',
+  train: 'Have your ticket ready · check the platform',
+  bus: 'Have your ticket ready · be there 15 minutes early',
   other: null,
 };
 
@@ -88,6 +134,7 @@ const FREE = ['home', 'work'];
  *
  *   category(text)  returns a category name, or "other"
  *   reminder(title, notes)  the same, for something I wrote down myself
+ *   event(title, notes, location)  the same, for my calendar
  *   email(mail, context)  gets { from, subject, body, day: "YYYY-MM-DD", mine, bulk }
  *                   and what is known about the conversation, such as the open mission.
  *                   Returns an errand, { closes: [...] } when the email settles one, or
@@ -96,6 +143,7 @@ const FREE = ['home', 'work'];
 const BRAIN = {
   category: (text) => categoryFromRules_(text),
   reminder: (title, notes) => reminderCategory_(title, notes),
+  event: (title, notes, location) => eventCategory_(title, notes, location),
   email: (mail, context) => itemFromEmail_(mail, context),
 };
 
@@ -118,7 +166,7 @@ function doGet(e) {
     const ids = missions.reduce((all, m) => all.concat(m.id, m.aliases), []);
     const done = Object.fromEntries(ids.filter((id) => data.done.has(id)).map((id) => [id, data.done.get(id)]));
     const now = new Date().toISOString();
-    return Object.assign({ date: today, generatedAt: now, missions, upcoming, done, cash: data.cash, home: data.home }, count_(missions, data.done));
+    return Object.assign({ date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash, home: data.home }, count_(missions, data.done));
   });
 }
 
@@ -400,7 +448,10 @@ function saveShortcut_(body) {
       return kept;
     });
   if ('reminders' in body) saved.reminders = tidy(body.reminders, ['title', 'due', 'created', 'notes', 'location', 'completed']);
-  if ('events' in body) saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location']);
+  if ('events' in body) {
+    saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location']);
+    saved.trips = trips_(saved, today_(), true);
+  }
   save_('shortcut', saved);
 }
 
@@ -422,6 +473,8 @@ function toList_(value) {
 
 // An "item" is an errand from any source, before it becomes a mission:
 // { id, kind, source, category, title, date, time, place, address, cost, tip, bonus }
+// A known place also has { lat, lng, area }, and something with a plane, a train or a bus has
+// `travel`, see travelOf_.
 // kind is "todo" for a reminder, or a key of FAMILY. place is the text to show; address
 // is the part of it that the app looks up for the map. Items from emails also have
 // { thread, org, at, received, value, code, moved }.
@@ -436,7 +489,7 @@ function buildMissions_(data, today) {
 // What's coming this week, with the same fields. The app greys these out.
 function buildUpcoming_(data, today) {
   return currentItems_(data, today)
-    .filter((item) => canBeUpcoming_(item) && item.date > today && item.date <= addDays_(today, UPCOMING_DAYS))
+    .filter((item) => canBeUpcoming_(item) && item.date > today && !isForToday_(item, today) && item.date <= addDays_(today, UPCOMING_DAYS))
     .map((item) => missionFromItem_(item, today));
 }
 
@@ -458,8 +511,14 @@ const emailMissions_ = (items, today) => merge_(items.filter((item) => !isExpire
 // is ready can be picked up right away; its date is the last day.
 function isForToday_(item, today) {
   if (!item.date || item.kind === 'parcel') return true;
+  if (leavesTheDayBefore_(item)) return addDays_(item.date, -1) <= today;
   return addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0)) <= today;
 }
+
+// For a flight at 01:30 I leave home in the evening. The app knows how far the airport is and
+// works out the time (leaveBy in js/missions.js); this is only about which day it is.
+const leavesTheDayBefore_ = (item) => Boolean(item.travel && item.travel.departs && item.travel.mode === 'flight' && item.time)
+  && minutes_(item.time) < 160;
 
 function isExpired_(item, today) {
   if (item.kind === 'todo') return false;
@@ -489,6 +548,10 @@ function missionFromItem_(item, today) {
     time: item.time || null,
     place: item.place || null,
     address: item.address || null, // the app finds the area and the spot on the map
+    lat: item.lat || null, // except for the known places
+    lng: item.lng || null,
+    area: item.area || null,
+    travel: item.travel || null,
     cost: item.cost || (FREE.includes(item.category) ? 'Free' : null),
     tip: item.tip || TIPS[item.category] || null,
     reward: null, // the app uses the category's reward, plus the bonus
@@ -518,7 +581,13 @@ function merge_(items) {
     // Between two emails about money, the newer one knows the amount and the deadline.
     if (isSameMoney_(twin, item)) { merged[i] = Object.assign(updated_(twin, item), { aliases }); return; }
     twin.aliases = aliases;
-    ['time', 'place', 'address', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
+    if (!twin.address) ['address', 'lat', 'lng', 'area'].forEach((f) => { twin[f] = item[f]; }); // these belong together
+    ['time', 'place', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
+    // The email knows the flight number, and the calendar often doesn't.
+    if (twin.travel && item.travel) {
+      twin.travel = Object.assign({}, twin.travel);
+      Object.keys(item.travel).forEach((f) => { if (!twin.travel[f]) twin.travel[f] = item.travel[f]; });
+    }
   });
   return merged;
 }
@@ -532,6 +601,11 @@ function isSame_(a, b) {
     return a.code && b.code ? a.code === b.code : Boolean(a.place) && a.place === b.place;
   }
   if (a.date !== b.date || !a.date) return false;
+  if (a.travel && b.travel && a.travel.departs && b.travel.departs) {
+    if (a.travel.mode !== b.travel.mode) return false;
+    if (a.travel.number && b.travel.number) return a.travel.number === b.travel.number;
+    return !a.time || !b.time || Math.abs(minutes_(a.time) - minutes_(b.time)) <= 15;
+  }
   if (a.title.toLowerCase() === b.title.toLowerCase() && a.time === b.time) return true;
   const isVisit = (x) => x.kind === 'appointment' || x.kind === 'plan';
   if (!isVisit(a) || !isVisit(b) || a.category !== b.category) return false;
@@ -561,7 +635,8 @@ function isSameMoney_(a, b) {
 function itemFromReminder_(r) {
   if (/^(true|yes|ja|1)$/i.test(r.completed || '')) return null;
   const due = parseWhen_(r.due);
-  return Object.assign(describe_(r, BRAIN.reminder(clean_(r.title), `${String(r.notes || '')}\n${String(r.location || '')}`)), {
+  const category = BRAIN.reminder(clean_(r.title), `${String(r.notes || '')}\n${String(r.location || '')}`);
+  return Object.assign(describe_(r, category), {
     id: `reminder-${hash_([r.title, due.date || r.created || ''].join('|'))}`,
     kind: 'todo',
     source: 'reminder',
@@ -572,12 +647,12 @@ function itemFromReminder_(r) {
 
 function itemFromEvent_(event) {
   const start = parseWhen_(event.start);
-  if (!start.date) return null;
+  if (!start.date || tripFromEvent_(event)) return null;
   const end = parseWhen_(event.end);
-  const allDay = /^(true|yes|ja|1)$/i.test(event.allDay || '') || (start.time === '00:00' && (!end.time || end.time === '00:00'));
+  const allDay = isAllDay_(event);
   const time = allDay ? null : start.time;
   const length = time && end.time && end.date === start.date ? minutes_(end.time) - minutes_(time) : 0;
-  return Object.assign(describe_(event), {
+  return Object.assign(describe_(event, BRAIN.event(clean_(event.title), String(event.notes || ''), String(event.location || ''))), {
     id: `event-${hash_([event.title, start.date, time || ''].join('|'))}`,
     kind: 'appointment',
     source: 'calendar',
@@ -585,6 +660,11 @@ function itemFromEvent_(event) {
     time,
     bonus: Math.max(0, Math.min(200, Math.floor((length - 60) / 30) * 50)), // long ones pay more
   });
+}
+
+function isAllDay_(event) {
+  const [start, end] = [parseWhen_(event.start), parseWhen_(event.end)];
+  return /^(true|yes|ja|1)$/i.test(event.allDay || '') || (start.time === '00:00' && (!end.time || end.time === '00:00'));
 }
 
 // Reminders go through the email rules too, but with less to prove: I wrote them down
@@ -596,6 +676,21 @@ function reminderCategory_(title, notes) {
   const more = categoryOfNote_(notes);
   return first === 'other' || more === 'debt' ? more : first;
 }
+
+// The same for the calendar. Its notes are often an invitation that somebody else wrote, so they
+// come last.
+function eventCategory_(title, notes, location) {
+  const isOnline = ONLINE.test(location);
+  const tries = [
+    () => categoryOfNote_(title),
+    () => (isOnline ? 'other' : categoryFromRules_(location, CATEGORY_RULES.concat(NOTE_RULES))),
+    () => categoryOfNote_(notes.replace(/https?:\/\/\S+/g, ' ')),
+    () => (isOnline ? 'work' : WITH_SOMEONE.test(title) ? 'plans' : 'other'), // "Walk with Robin"
+  ];
+  return tries.reduce((found, next) => (found === 'other' ? next() : found), 'other');
+}
+
+const ONLINE = /https?:|\b(zoom|teams|google meet|online)\b/i;
 
 // Companies that collect debts in Denmark. In a reminder, their name says enough.
 const COLLECTOR = /(?<!\p{L})(intrum|lowell|collectia|sergel|kredinor|lindorff|gældsstyrelsen)(?!\p{L})/iu;
@@ -616,29 +711,228 @@ function categoryOfNote_(text) {
   if (BILL_WORD.test(text) || BILL_DUE.test(text)) return 'bill';
   if (BIKE.test(text)) return 'bike';
   // "Coffee with Alex" is a plan, "buy coffee" isn't.
-  return MEET.test(text) || (WITH_SOMEONE.test(text) && PLANS.some(([, words]) => words.test(text))) ? 'plans' : 'other';
+  return MEET.test(text) || (WITH_SOMEONE.test(text) && PLANS.some(([, words]) => words.test(text))) ? 'plans' : categoryFromRules_(text, NOTE_RULES);
 }
 
 function describe_(entry, known) {
   const title = clean_(entry.title, 70);
   const notes = clean_(entry.notes, 300);
   const location = clean_(String(entry.location || '').replace(/\s*\n\s*/g, ', '), 120).replace(/,\s*(Danmark|Denmark)$/i, '');
-  const online = /https?:|\b(zoom|teams|google meet|online)\b/i.test(location);
+  const online = ONLINE.test(location);
   const address = findAddress_(location) || findAddress_(`${title}\n${notes}`);
   const vague = /^(hjem|hjemme|home|work|arbejde|kontor|kontoret|office|the office)$/i.test(location);
-  const byTitle = known || BRAIN.category(title);
-  const category = byTitle === 'other' && !known ? BRAIN.category(`${notes} ${location}`) : byTitle;
   const firstNote = String(entry.notes || '').split('\n').map((l) => clean_(l, 140)).find((l) => l && !/https?:|[_=-]{4,}/.test(l));
   const isOwed = known === 'debt' || known === 'bill'; // an exact amount, not a guess at the price
   const cost = isOwed ? findBillAmount_(`${title}\n${notes}`) : findPrice_(`${title}\n${notes}`);
-  return {
-    category,
+  const item = {
+    category: known,
     title: sentence_(title),
     place: online ? 'Online' : location || address || null,
     address: online ? null : address || (location && !vague ? location : null),
     cost: cost ? `${isOwed ? '' : '≈ '}${cost.text}` : null,
     tip: firstNote || (online ? 'Use the link in your calendar.' : null),
   };
+  const station = !online && !findAddress_(location) && knownPlace_(location);
+  if (station) Object.assign(item, spotOf_(station)); // "Meet Robin", at "Nørreport"
+  const ride = travelOf_(title, readable_(entry.notes), online ? '' : location);
+  return ride ? Object.assign(item, rideFields_(ride, item)) : item;
+}
+
+/* ========== Travel ========== */
+
+const FLIGHT_WORD = /(?<!\p{L})(flights?|flyrejsen?|flytur(en)?|flybillet\p{L}*|flyver (til|fra|hjem)|fly (til|to|fra|from|hjem|home)|plane (to|from|home|tickets?)|boarding|airport|\p{L}*lufthavn(en)?)(?!\p{L})/iu;
+const TRAIN_WORD = /(?<!\p{L})(tog(et)? (til|fra|hjem)|togrejsen?|togtur(en)?|togbillet\p{L}*|train (home|tickets?|journey|ride)|dsb|øresundstog\p{L}*|intercity|lyntog\p{L}*|night train|nattog(et)?)(?!\p{L})/iu;
+const BUS_WORD = /(?<!\p{L})(bus(sen)? (til|fra|hjem)|bus (home|tickets?)|busbillet\p{L}*|flixbus|rejsebus\p{L}*)(?!\p{L})/iu;
+// "Train to Malmö", but not "train to run 10 km"
+const TRAIN_TO = /(?<!\p{L})[Tt]rain (to|from) \p{Lu}/u;
+const BUS_TO = /(?<!\p{L})([Bb]us|[Cc]oach) (to|from) \p{Lu}/u;
+// Airline codes, so that "SK 1234" says enough. With the word flight, any code will do.
+const FLIGHT_NUMBER = /(?<![\p{L}\d])(SK|DY|D8|FR|RK|U2|EC|LH|KL|AF|BA|LX|OS|SN|AY|FI|WF|DX|IB|VY|TP|AZ|LO|W6|W4|TK|QR|EK|EW|LS|EI|BT|A3|DL|UA|AA|AC|PC|EY|SQ|TG) ?(\d{3,4})(?![\p{L}\d]|[.,]\d| ?kr)/u;
+const ANY_FLIGHT_NUMBER = /(?<![\p{L}\d])([A-Z]{2}|[A-Z]\d|\d[A-Z]) ?(\d{2,4})(?![\p{L}\d]|[.,]\d| ?kr)/u;
+// Something to do about a journey, and not the journey itself.
+const TRAVEL_CHORE = /^\P{L}*(book|buy|check[ -]?ind?|tjek|pack|pak|pakke|køb|bestil|find|cancel|afbestil|aflys|print|get|order|ask|call|ring|plan|compare|pay|betal|claim|refund|change|ændr|choose|vælg|look)(?!\p{L})|(?<!\p{L})(billetter|tickets?|\p{L}+billet\p{L}*)(?!\p{L})/iu;
+const MEET_THERE = /^\P{L}*(hent|pick up|collect|meet|mød|drop off|kør|aflever|say goodbye|welcome)(?!\p{L})/iu;
+// Short hops are by train: "Copenhagen → Malmö"
+const BY_TRAIN = /^(malm[öøo]|lund|helsingborg|helsingør|göteborg|gothenburg|roskilde|ringsted|odense|aarhus|århus|aalborg|ålborg|esbjerg|kolding|vejle|fredericia|horsens|randers|herning|næstved|køge|hillerød|hamburg)(?!\p{L})/iu;
+
+const wholeWords_ = (words) => new RegExp(`(?<![\\p{L}\\d])(?:${words.map((w) => w.replace(/[.]/g, '\\.')).join('|')})(?![\\p{L}\\d])`, 'iu');
+const spotOf_ = (place) => ({ place: `${place.name}, ${place.address}`, address: place.address, lat: place.lat, lng: place.lng, area: place.area });
+
+const namesOf_ = (place, isTravel) => place.aliases.concat((isTravel && place.onlyTravel) || []);
+
+// The known place that is all of this text: "Nørreport St.", "Kastrup"
+function knownPlace_(text, isTravel) {
+  const plain = text.trim().replace(/[.,]$/, '').toLowerCase();
+  return KNOWN_PLACES.find((p) => namesOf_(p, isTravel).includes(plain)) || null;
+}
+// The first one somewhere in it: "SK 1234, from Kastrup, terminal 2"
+function knownPlaceIn_(text, isTravel) {
+  return KNOWN_PLACES.map((p) => ({ p, at: text.search(wholeWords_(namesOf_(p, isTravel))) }))
+    .filter((hit) => hit.at >= 0).sort((a, b) => a.at - b.at).map((hit) => hit.p)[0] || null;
+}
+// "København" is the airport for a flight, and København H for a train.
+function placeFor_(text, mode) {
+  const city = text.split(',')[0].trim().toLowerCase();
+  return knownPlaceIn_(text, true) || KNOWN_PLACES.find((p) => p.cityFor === mode && p.city.includes(city)) || null;
+}
+const isCopenhagen_ = (text) => {
+  const place = knownPlaceIn_(text, true);
+  return /^(home|hjem)$/i.test(text) || wholeWords_(COPENHAGEN).test(text) || Boolean(place && place.name !== 'Malmö C');
+};
+
+// "Copenhagen → Rome", "CPH-FCO", "fra København til Rom", "Flight to Rome" as { from, to }
+function routeIn_(text) {
+  const plain = text
+    .replace(/(?<!\p{L})(flights?|fly(rejse|tur)?|tog(rejse|tur)?|train|bus|coach|flixbus|trip|rejse|departure|afgang|boarding|sas|norwegian|ryanair|easyjet)(?!\p{L})[: ]*/giu, '\n')
+    .replace(/\((?![A-Z]{3}\b)[^)\n]*\)/g, ' ').replace(/ *\(([A-Z]{3})\)/g, '');
+  const codes = text.match(/(?<![\p{L}\d])([A-Z]{3}) ?(?:[-–—→>/]|->|to) ?([A-Z]{3})(?![\p{L}\d])/u);
+  if (codes) return { from: codes[1], to: codes[2] };
+  const city = "\\p{Lu}[\\p{L}.'’]*(?: \\p{Lu}[\\p{L}.'’]*){0,2}";
+  const hit = plain.match(new RegExp(`(?<![\\p{L}\\d])(?:[Ff]rom |[Ff]ra )?(${city}) ?(?:->|[→➔➝➜✈–—>-]\\uFE0F?| to | til ) ?(${city})`, 'u'));
+  if (hit) return { from: cityName_(hit[1]), to: cityName_(hit[2]), isRoute: true };
+  const one = (words) => { const m = plain.match(new RegExp(`(?<!\\p{L})(?:${words}) (${city})`, 'u')); return m ? cityName_(m[1]) : null; };
+  const home = /(?<!\p{L})(hjem|home)(?!\p{L})/iu.test(plain);
+  return { from: one('[Ff]rom|[Ff]ra'), to: one('[Tt]o|[Tt]il') || (home ? 'home' : null) };
+}
+// "Rome Friday" and "Rome Kl" to "Rome"
+function cityName_(text) {
+  const extra = new RegExp(`^(?:kl\\.?|at|the|${WEEKDAYS.join('|')}|${MONTH})$`, 'iu');
+  const words = text.split(' ');
+  while (words.length > 1 && extra.test(words[words.length - 1])) words.pop();
+  return words.join(' ').replace(/\.$/, '');
+}
+
+function flightNumber_(text, isFlight) {
+  const m = text.match(FLIGHT_NUMBER) || (isFlight && text.match(ANY_FLIGHT_NUMBER));
+  return m ? `${m[1]} ${m[2]}` : null;
+}
+const modeOf_ = (text) => (FLIGHT_WORD.test(text) ? 'flight' : TRAIN_WORD.test(text) || TRAIN_TO.test(text) ? 'train' : BUS_WORD.test(text) || BUS_TO.test(text) ? 'bus' : null);
+
+// A flight, train or bus in a reminder, in the calendar or in an email:
+// { mode, departs: true, number, to, from, spot }, where `spot` is the known place it leaves from
+// and `from` what it's called. { mode } alone is something to do about one, such as "Book a
+// flight". null when it's something else.
+function travelOf_(title, notes, location) {
+  const about = categoryOfNote_(title);
+  const isFree = about === 'other' || about === 'travel';
+  const inTitle = routeIn_(title);
+  const word = modeOf_(title);
+  const airport = KNOWN_PLACES[0];
+  // Without a word like flight, the whole title has to be a route with Copenhagen or a known place in it.
+  const ends = [inTitle.from, inTitle.to].filter(Boolean);
+  const isRoute = isFree && ends.length === 2 && ends.some((e) => isCopenhagen_(e) || knownPlaceIn_(e));
+  const guess = () => (ends.some((e) => BY_TRAIN.test(e) || (knownPlaceIn_(e) && knownPlaceIn_(e) !== airport)) ? 'train' : 'flight');
+  const meeting = MEET_THERE.test(title) ? knownPlaceIn_(`${title}\n${location}`) : null;
+  if (meeting) return { mode: meeting === airport ? 'flight' : 'train', spot: meeting };
+  let mode = flightNumber_(title, word === 'flight') ? 'flight' : isFree ? word : null;
+  if (!mode && isRoute) mode = modeOf_(notes) || guess();
+  let isAtAirport = false; // "Rome", at CPH
+  if (!mode && isFree) {
+    isAtAirport = knownPlace_(location, true) === airport || /lufthavn|airport/i.test(location);
+    const isAirport = isAtAirport || knownPlace_(title.replace(/\d{1,2}[:.]\d{2}/, ''), true) === airport || /^lufthavn|^airport$/i.test(title);
+    const inNotes = flightNumber_(notes) && (FLIGHT_WORD.test(`${notes}\n${location}`) || /(?<!\p{L})CPH(?!\p{L})/u.test(notes));
+    if (isAirport || inNotes) mode = 'flight';
+    if (inNotes) isAtAirport = true;
+  }
+  if (!mode) return null;
+  if (TRAVEL_CHORE.test(title) || MEET_THERE.test(title)) return { mode };
+
+  const inNotes = routeIn_(notes);
+  const isFull = inNotes.from && inNotes.to && (!inTitle.to || inNotes.to.toLowerCase() === inTitle.to.toLowerCase() || /^[A-Z]{3}$/.test(inNotes.to));
+  const isCity = isAtAirport && /^\p{Lu}\p{L}+( \p{Lu}\p{L}+)?$/u.test(title) && !FLIGHT_WORD.test(title) && !knownPlace_(title, true);
+  const to = inTitle.to || (isFull ? inNotes.to : null) || (isCity ? title : null);
+  const ride = { mode, departs: true, number: mode === 'flight' ? flightNumber_(`${title}\n${location}\n${notes}`, true) : null, to: /^(home|CPH)$/.test(to || '') ? 'Copenhagen' : to, from: null, spot: null };
+  const place = location && (!to || !location.toLowerCase().startsWith(to.toLowerCase())) ? location : null;
+  // "from Kastrup" in the notes, but not "to Kastrup"
+  const named = knownPlaceIn_(`${title}\n${notes}`.replace(/(?<!\p{L})(to|til|→|->) [^\n,(]*/giu, ' '), true);
+  const from = inTitle.from || place || (isFull ? inNotes.from : null);
+  if (from) return Object.assign(ride, { spot: placeFor_(from, mode), from });
+  if (named && !(to && isCopenhagen_(to) && named.name !== 'Malmö C')) return Object.assign(ride, { spot: named });
+  if (to && isCopenhagen_(to)) return ride; // on the way back, so it doesn't leave from here
+  // Buses stop everywhere, except the long-distance ones.
+  if (mode !== 'bus' || /flixbus/i.test(`${title} ${notes}`)) ride.spot = KNOWN_PLACES.find((p) => p.cityFor === mode && p.city === COPENHAGEN);
+  return ride;
+}
+
+// What travelOf_ found, as the fields of an item.
+function rideFields_(ride, item) {
+  const { mode, departs, spot } = ride;
+  if (!departs) {
+    // "Pay for the flight" stays a bill.
+    const isFree = item.category === 'other' || item.category === 'travel';
+    return Object.assign(isFree ? { category: 'travel', travel: { mode } } : {}, spot && !item.address ? spotOf_(spot) : {});
+  }
+  const address = spot || !ride.from ? null : findAddress_(ride.from);
+  return Object.assign({
+    category: 'travel',
+    travel: { mode, departs: true, number: ride.number, to: ride.to },
+    tip: TIPS[mode],
+    place: ride.from,
+    address, lat: null, lng: null, area: null,
+  }, spot ? spotOf_(spot) : {});
+}
+
+// A ticket, a booking or "check in now". Needs a flight number, or a route and a word like
+// train in the subject, and a coming date with a time.
+const TICKET = /booking|reservation|e-?ticket|itinerary|rejseplan|boarding|billet|ticket|check-?in|bekræft|confirm|your (trip|flight|journey|train|bus)|din (rejse|flyrejse|togrejse)|departure|afgang/i;
+function rideFromEmail_(mail, subject, text) {
+  if (mail.promo || !TICKET.test(subject) || SECURITY.test(subject)) return null;
+  const isFlight = FLIGHT_WORD.test(text) || /(?<![\p{L}\d])[A-Z]{3} ?[-–—→/] ?[A-Z]{3}(?![\p{L}\d])/u.test(text);
+  const number = isFlight ? flightNumber_(text, FLIGHT_WORD.test(subject)) : flightNumber_(subject);
+  const lines = [subject, ...text.split('\n')];
+  const route = lines.map(routeIn_).find((found) => found.from && found.to)
+    || lines.filter((l) => modeOf_(l) || flightNumber_(l)).map(routeIn_).find((found) => found.to) || {};
+  const mode = number ? 'flight' : modeOf_(subject);
+  if (!mode || (!number && (mail.bulk || !(route.from && route.to)))) return null;
+  // Not the day it was bought
+  const when = findAppointment_(text.split('\n').filter((l) => !/booked|booking date|issued|purchase|bestilt|udstedt|købt|købsdato/i.test(l)).join('\n'), mail.day);
+  if (CANCELLED_SUBJECT.test(subject) || says_(CANCELLED, text)) return { closes: ['visit'], category: 'travel', date: when && when.date };
+  if (!when) return null;
+  const spot = route.from ? placeFor_(route.from, mode) : route.to && isCopenhagen_(route.to) ? null : KNOWN_PLACES.find((p) => p.cityFor === mode && p.city === COPENHAGEN);
+  const name = { flight: 'Flight', train: 'Train', bus: 'Bus' }[mode];
+  return Object.assign({
+    kind: 'appointment',
+    title: route.to ? `${name} to ${route.to}` : number ? `${name} ${number}` : name,
+    date: when.date,
+    time: when.time,
+    cost: null,
+  }, rideFields_({ mode, departs: true, number, to: route.to, from: route.from, spot }, {}));
+}
+
+/* ========== Trips ========== */
+
+// "In Lisbon", all day, isn't something to do. The app shows it as a strip at the top:
+// { place, from, to }, or null for any other event.
+const NOT_A_TRIP = /^(dag|morgen|aften|office|the office|kontoret|bed|meeting|court|school|skole|week|weekend|sommer|vinter|summer|winter|skov|nørrebro|vesterbro|østerbro|amager|frederiksberg|valby|christianshavn|nordvest|tivoli|christmas|jule?|easter|påske|bank|public|family|new year|nytår)(?!\p{L})/iu;
+function tripFromEvent_(event) {
+  // The day as it was written down: abroad, the phone has another time zone.
+  const day = (value) => (/^\d{4}-\d\d-\d\d(?!.*Z$)/.test(value || '') ? value.slice(0, 10) : parseWhen_(value).date);
+  const from = day(event.start);
+  if (!from) return null;
+  const end = day(event.end) || from;
+  // It ends at 23:59 on the last day, or at midnight after it.
+  const to = end <= from ? from : /T00:00/.test(event.end) ? addDays_(end, -1) : end;
+  if (!isAllDay_(event) && parseWhen_(event.start).time && to === from) return null;
+  const title = clean_(event.title, 70).replace(/[^\p{L}\p{N}\s.'’&,()/-]+/gu, ' ').replace(/ {2,}/g, ' ').trim();
+  const place = "(\\p{Lu}[\\p{L}.'’-]*(?: (?:(?:de|la|le|del|den|der|am|og|and|&) )?\\p{Lu}[\\p{L}.'’-]*){0,3})";
+  const trip = '(?:[Tt]rip|[Tt]ur|[Rr]ejse|[Ff]erie|[Hh]olidays?|[Vv]acation|[Ww]eekend|[Gg]etaway|[Ss]ommerferie|[Vv]interferie|[Ss]kiferie|[Ss]kitur|[Ss]torbyferie|[Bb]usiness trip)';
+  const m = title.match(new RegExp(`^(?:[Ii]n|[Ii]|[Pp]å) ${place}(?: (?:with|med) .*)?$`, 'u'))
+    || title.match(new RegExp(`^${trip} (?:to|til|in|i|på) ${place}`, 'u'))
+    || title.match(new RegExp(`^${place} (?:[Tt]rip|[Tt]ur|[Rr]ejse|[Gg]etaway|[Ww]eekend)$`, 'u')) // not "Robin ferie"
+    || (new RegExp(`^${trip}$`, 'u').test(title) && clean_(event.location, 60).split(/[,\n]/)[0].match(new RegExp(`^${place}`, 'u')));
+  if (!m || NOT_A_TRIP.test(m[1]) || isCopenhagen_(m[1])) return null;
+  return { place: m[1], from, to };
+}
+
+// The Shortcut only sends events that start today or later. So a trip that has begun is kept
+// here until it's over. Before that, a trip that isn't sent any more was deleted.
+function trips_(shortcut, today, all) {
+  const sent = (shortcut.events || []).map(tripFromEvent_).filter(Boolean);
+  const begun = (shortcut.trips || []).filter((t) => t.from < today && !sent.some((s) => s.place === t.place));
+  return begun.concat(sent)
+    .filter((t, i, list) => t.to >= today && list.findIndex((x) => x.place === t.place && x.from === t.from) === i)
+    .filter((t) => all || t.from <= addDays_(today, UPCOMING_DAYS))
+    .sort((a, b) => a.from.localeCompare(b.from));
 }
 
 /* ========== Gmail ========== */
@@ -766,6 +1060,14 @@ function updated_(old, newer) {
   Object.keys(newer).forEach((f) => {
     if (!keep.includes(f) && newer[f] !== null && newer[f] !== undefined) next[f] = newer[f];
   });
+  // An address and its spot on the map belong together, and so do a flight and its airport.
+  if (old.travel && newer.travel) {
+    const [a, b] = [old.travel, newer.travel];
+    const isSameRide = !a.number || !b.number || a.number === b.number; // or else it's the way back
+    if (isSameRide) next.travel = Object.assign({}, b, { number: b.number || a.number, to: b.to || a.to });
+    if (isSameRide && !b.to) next.title = old.title;
+  }
+  if (newer.address || newer.travel) ['place', 'address', 'lat', 'lng', 'area'].forEach((f) => { if (f !== 'place' || newer.travel) next[f] = newer[f] || null; });
   return next;
 }
 
@@ -894,6 +1196,10 @@ function itemFromEmail_(mail, context) {
   const isBike = BIKE.test(`${subject} ${mail.from}`);
   const amount = findBillAmount_(text);
   const paid = () => ({ closes: ['payment'], cost: amount ? amount.text : null });
+
+  /* Flights, trains and buses, also when the email is the receipt */
+  const ride = !says_(FAILED, text, ONLY_IF) && !DEBT.test(subject) && rideFromEmail_(mail, subject, text);
+  if (ride) return ride;
 
   /* Money */
   // "Kvittering for din booking" is an appointment, not a receipt.
@@ -1265,8 +1571,8 @@ function says_(pattern, text, doubt) {
   return text.split(/[.!?\n]+/).some((sentence) => pattern.test(sentence) && !(doubt || MAYBE).test(sentence));
 }
 
-function categoryFromRules_(text) {
-  const rule = CATEGORY_RULES.find(([, words]) => words.some((word) => {
+function categoryFromRules_(text, rules) {
+  const rule = (rules || CATEGORY_RULES).find(([, words]) => words.some((word) => {
     const whole = word.endsWith('$');
     const plain = (whole ? word.slice(0, -1) : word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(?<![\\p{L}\\d])${plain}${whole ? '(?![\\p{L}\\d])' : ''}`, 'iu').test(text);

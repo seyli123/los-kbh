@@ -18,6 +18,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: the safehouse, and upcoming plans greyed out | Done, tested on the owner's iPhone |
 | Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
+| Extra: travel, leave-by times, trips, and fewer plain stars | Built. **The owner has to update `Code.gs`, and test it** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -106,6 +107,16 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The card** can be pulled down to close it (`js/swipe.js`).
 - **"Last synced 3 min ago"** at the end of the list and in the settings.
 
+## What came after phase 4
+
+- **Travel** (`travelOf_` in `Code.gs`): flights, trains and buses, from a title, notes, a location or
+  a ticket in an email. `KNOWN_PLACES` has the stations and the airport.
+- **Leave-by time** (`leaveBy` in `js/missions.js`): a flight's time is when to leave home.
+- **Trips** (`tripFromEvent_`, `currentTrip`, `canWait`): a strip instead of a mission, and notes on
+  what can wait.
+- **Fewer stars:** calendar events go through the email rules too (`eventCategory_`), and
+  `NOTE_RULES` has extra words for reminders and events.
+
 ## Decisions
 
 Where these differ from the original brief, these win.
@@ -156,6 +167,31 @@ Where these differ from the original brief, these win.
   hung kept it empty.
 - **"Last synced" is about the app and the script,** not about when Missions Sync last posted.
 
+### Travel and trips
+
+- **The app works out the leave-by time,** because only the phone knows where home is on the map.
+  The script sends the departure in `time`. It only decides the day: a flight before 2:40 counts
+  for the evening before (`leavesTheDayBefore_`).
+- **The way to the airport is an estimate by metro or train,** not by bike: 25 km/h plus 10 minutes.
+- **Only flights have a leave-by time.** The owner asked for flights; trains and buses keep the
+  departure.
+- **A flight that doesn't leave from near home,** or no home address: "At the airport by".
+- **A flight to Copenhagen never gets the airport as its place.** It leaves from somewhere else.
+- **Known places have coordinates,** so Photon isn't asked. The airport's blip is at Terminal 3 and
+  the metro; the owner's address for it is an office building 600 m away.
+- **"Kastrup" is the airport only for a journey** (`onlyTravel`). Dinner there is in the town.
+- **"Book a flight" isn't the flight** (`TRAVEL_CHORE`): the plane icon, but no place or leave-by time.
+- **One mission per conversation** also holds for tickets: only the way out. The way back comes from
+  the calendar, or from its own check-in email.
+- **The script remembers a trip that has begun** (`trips` in the `shortcut` property), because the
+  Shortcut only sends events that start today or later. So shortening a trip halfway, or deleting
+  it, doesn't come through.
+- **"After your trip"** is only a note. Those missions still count and still give stars.
+- **`local` in `CATEGORIES`** marks what can only be done in Copenhagen. Bills and calls can be done
+  from anywhere, so they don't get the note.
+- **The owner's real trips don't belong in this repo,** also not as an example or in a test. Use
+  Rome and Lisbon.
+
 ### Safehouse and upcoming
 
 - **The home address** is only in `localStorage` (`missions.home.v1`) and in Script Properties
@@ -191,7 +227,7 @@ Where these differ from the original brief, these win.
 - **Reminders have less to prove than emails** (`categoryOfNote_`): no amount or deadline is
   needed. The title goes first; the notes decide when it says nothing, or when they make it a
   debt. They stay `todo`, so they keep their own title and day, and don't show up 3 days early.
-- **Words that are only for reminders** aren't in `CATEGORY_RULES`, because emails use those too.
+- **Words that are only for reminders and events** (`NOTE_RULES`) aren't in `CATEGORY_RULES`, because emails use those too.
   So `RULES_VERSION` didn't have to change.
 - **`cold` comes from the script,** next to `overdue`, which stays true. `isWanted` (the app) and
   `isWanted_` (the script) decide about the stars, and have to say the same.
@@ -203,7 +239,7 @@ Where these differ from the original brief, these win.
 ### Addresses
 
 - **The phone looks addresses up, not Apps Script.** The script only sends the address
-  text. We tried it on the server first: Nominatim refuses Apps Script, Photon can't be
+  text, except for `KNOWN_PLACES`. We tried it on the server first: Nominatim refuses Apps Script, Photon can't be
   reached from it, and Google's geocoder has terms against keeping results and showing
   them on other maps. Don't add server-side lookups again.
 - **Photon first, then Nominatim.** The app waits 1.1 seconds before every request, also
@@ -316,6 +352,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**Travel and trips:** the owner pastes `Code.gs` and redeploys, and reports titles that still get a star
+or a wrong place.
 
 **Phase 4:** the owner tests it on the iPhone. Not tried on a real one: pulling the card down, opening
 offline from the home screen, the update pill, and the steps in the location card.

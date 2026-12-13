@@ -308,7 +308,7 @@ test('reminders go through the email rules', () => {
     ['Hent min pakke', '', 'parcel'], ['Return the order', '', 'parcel'], ['Fix the bike', '', 'bike'], ['Aflever elcyklen', '', 'bike'],
     ['Coffee with Robin', '', 'plans'], ['Middag med Alex', '', 'plans'], ['Book a table', 'Dinner with Robin', 'plans'],
     ['Book tandlæge', '', 'health'], ['Buy milk', 'Robin has the invoice', 'groceries'],
-    ['Buy coffee', '', 'other'], ['Pakke kufferten', '', 'other'], ['Call mum', '', 'other'], ['Plan the trip', '', 'other'],
+    ['Buy coffee', '', 'other'], ['Pakke kufferten', '', 'travel'], ['Call mum', '', 'other'], ['Plan the trip', '', 'travel'], ['Walk with Robin', '', 'other'],
   ];
   for (const [title, notes, category] of cases) assert.equal(read(title, notes).category, category, `${title}: ${notes}`);
   has(read('Ring til dem', 'Inkasso, sag 123. Skyldigt beløb: 1.249 kr'), { cost: '1.249 kr' });
@@ -945,4 +945,157 @@ test('finds Danish addresses in running text', () => {
   assert.equal(find('Mød op på Islands Brygge 43'), 'Islands Brygge 43');
   assert.equal(find('On December 14, 2026 Kl 13'), null);
   assert.equal(find('Order 123 was shipped'), null);
+});
+
+/* ---------- Travel ---------- */
+
+const AIRPORT = 'Copenhagen Airport, Lufthavnsboulevarden 6, 2770 Kastrup';
+const eventReader = () => {
+  const s = server();
+  return (title, location, notes) => JSON.parse(JSON.stringify(s.context.itemFromEvent_({ title, location, notes, start: `${TODAY}T14:30`, end: `${TODAY}T16:00` })));
+};
+// "flight SK 1234 > Rome @ Copenhagen Airport"
+const ride = ({ travel: t, place, category }) => (!t ? category
+  : `${t.mode}${t.departs ? '' : ' chore'}${t.number ? ` ${t.number}` : ''}${t.to ? ` > ${t.to}` : ''}${place ? ` @ ${place.split(',')[0]}` : ''}`);
+
+test('flights leave from Copenhagen Airport, however it is written', () => {
+  const read = eventReader();
+  const cases = [
+    [['Copenhagen → Rome'], '> Rome'], [['Copenhagen - Rome'], '> Rome'], [['CPH-FCO'], '> FCO'], [['Fra København til Rom'], '> Rom'],
+    [['Flight to Rome'], '> Rome'], [['Fly til Rom kl. 14:30'], '> Rom'], [['Flight to New York Friday'], '> New York'],
+    [['SK 1234'], 'SK 1234'], [['SK1234 CPH-FCO'], 'SK 1234 > FCO'], [['Flight XQ 12 to Rome'], 'XQ 12 > Rome'],
+    [['Flight to Rome (SK 1234)', 'Copenhagen CPH'], 'SK 1234 > Rome'], [['Rome', 'CPH'], '> Rome'],
+    [['Rome', '', 'Flight SK 1234, from CPH'], 'SK 1234 > Rome'], [['Flyrejse', '', 'København Lufthavn - Rom, SK1234'], 'SK 1234 > Rom'],
+    [['Kastrup'], ''], [['CPH'], ''], [['Flight from Kastrup'], ''], [['Flight Friday'], ''],
+  ];
+  for (const [args, rest] of cases) assert.equal(ride(read(...args)), `flight ${rest} @ Copenhagen Airport`.replace('  ', ' '), args.join());
+  has(read('Copenhagen → Rome'), { category: 'travel', place: AIRPORT, address: 'Lufthavnsboulevarden 6, 2770 Kastrup', area: 'Kastrup', tip: 'Passport · check in online', time: '14:30' });
+  assert.ok(read('SK 1234').lat);
+});
+
+test('a flight back does not leave from Copenhagen', () => {
+  const read = eventReader();
+  for (const [args, expected] of [
+    [['Rome → Copenhagen'], 'flight > Copenhagen @ Rome'], [['FCO-CPH SK1235'], 'flight SK 1235 > Copenhagen @ FCO'], [['Flight home'], 'flight > Copenhagen'],
+    [['Flight to Copenhagen (SK 1235)', 'Rome FCO'], 'flight SK 1235 > Copenhagen @ Rome FCO'],
+  ]) {
+    const item = read(...args);
+    assert.equal(ride(item), expected);
+    has(item, { address: null, lat: null });
+  }
+});
+
+test('trains and buses', () => {
+  const read = eventReader();
+  for (const [args, expected] of [
+    [['Train to Malmö'], 'train > Malmö @ København H'], [['Tog til Aarhus'], 'train > Aarhus @ København H'], [['Copenhagen → Malmö'], 'train > Malmö @ København H'],
+    [['Nørreport → Malmö C'], 'train > Malmö C @ Nørreport'], [['Malmö C → København H'], 'train > København H @ Malmö C'], [['Togrejse', 'Nørreport St.'], 'train @ Nørreport'],
+    [['Flixbus to Berlin'], 'bus > Berlin @ Københavns Busterminal'], [['Bus to Roskilde'], 'bus > Roskilde'],
+  ]) assert.equal(ride(read(...args)), expected, args.join());
+});
+
+test('something to do about a journey is not the journey', () => {
+  const read = eventReader();
+  for (const title of ['Book flight to Rome', 'Check in: SK 1234']) assert.equal(ride(read(title)), 'flight chore', title);
+  assert.equal(ride(read('Buy train tickets')), 'train chore');
+  assert.equal(ride(read('Pick up Robin from CPH')), 'flight chore @ Copenhagen Airport');
+  assert.equal(ride(read('Hent mor i lufthavnen')), 'flight chore @ Copenhagen Airport');
+  assert.equal(read('Pay for the flight').category, 'bill');
+});
+
+test('what only looks like travel', () => {
+  const read = eventReader();
+  for (const [args, category] of [
+    [['Dentist', '', 'Take the bus to Nørreport'], 'health'], [['Training'], 'other'], [['Fly a kite'], 'other'], [['Alex - Robin'], 'other'], [['Case', '', 'Ref SK 1234'], 'other'],
+    [['Copenhagen - Dinner'], 'plans'], [['Meeting Copenhagen - Stockholm'], 'work'], [['Order BA 250 kr'], 'other'],
+  ]) assert.equal(ride(read(...args)), category, args.join());
+  has(read('Dinner with Robin', 'Kastrup'), { category: 'plans', address: 'Kastrup', lat: undefined }); // the town
+  has(read('Meet Robin', 'Nørreport St.'), { category: 'plans', address: 'Nørre Voldgade 13, 1358 København K', area: 'Indre By' }); // a known place helps anything
+});
+
+test('the known places are complete', () => {
+  const places = JSON.parse(vm.runInContext('JSON.stringify(KNOWN_PLACES)', server().context));
+  for (const p of places) {
+    assert.ok(p.name && p.address && p.area && p.lat > 55 && p.lat < 56 && p.lng > 12 && p.lng < 13.5, p.name);
+    for (const a of p.aliases) assert.equal(a, a.toLowerCase());
+  }
+});
+
+const AIRLINE = { from: 'Fly Eksempel <hello@flyeksempel.example>' };
+const TICKET_MAIL = { ...AIRLINE, subject: 'Your booking confirmation ABC123', body: 'Booked: 14 Dec 2026 09:12\nFlight SK 1234\nCopenhagen (CPH) - Rome (FCO)\n18 Dec 2026 06:25 - 08:50\nTotal: 1.249 kr\nReturn: SK 1235 Rome (FCO) - Copenhagen (CPH)\n22 Dec 2026 10:00' };
+
+test('tickets in emails', () => {
+  const s = server();
+  has(s.read(TICKET_MAIL), { title: 'Flight to Rome', category: 'travel', date: '2026-12-18', time: '06:25', place: AIRPORT, travel: { mode: 'flight', departs: true, number: 'SK 1234', to: 'Rome' } });
+  has(s.read({ ...AIRLINE, subject: 'Receipt and e-ticket', body: 'Thank you for your payment.\nSK1234 CPH-FCO\nDeparture 18 December 2026 at 06:25' }), { title: 'Flight to FCO', time: '06:25' });
+  has(s.read({ from: 'Tog <hej@tog.example>', subject: 'Din togbillet København H - Aarhus H', body: 'Afgang 18. december kl. 08:12 fra spor 5' }), { title: 'Train to Aarhus H', time: '08:12', area: 'Vesterbro' });
+  assert.equal(s.read({ ...AIRLINE, subject: 'Book your flight now: Rome from 299 kr', body: 'Fly from CPH before 18 December 2026 at 12:00', bulk: true }), null);
+  has(s.read({ ...AIRLINE, subject: 'Payment for your flight booking failed', body: 'Your payment was declined. Flight SK 1234 18 December 2026 06:25' }), { kind: 'payment' });
+  // A check-in email knows less, and may not erase what was known.
+  has(s.thread(TICKET_MAIL, { ...AIRLINE, subject: 'Check-in is open', body: 'Flight SK 1234 leaves on 18 December at 06:40.' }), { title: 'Flight to Rome', time: '06:40', place: AIRPORT, travel: { mode: 'flight', departs: true, number: 'SK 1234', to: 'Rome' } });
+  assert.equal(s.thread(TICKET_MAIL, { ...AIRLINE, subject: 'Your flight SK 1234 has been cancelled', body: 'We are sorry.' }), undefined);
+});
+
+test('a flight in the calendar and in an email is one mission, with the number', () => {
+  const s = server({ mails: [{ id: 'a', day: TODAY, ...TICKET_MAIL }] });
+  s.context.refresh();
+  s.post({ events: [{ title: 'Copenhagen → Rome', start: '2026-12-18T06:25' }, { title: 'Flight to Oslo SK 1400', start: '2026-12-18T06:30' }] });
+  const { upcoming } = s.get();
+  assert.deepEqual(upcoming.map((m) => [m.title, m.travel.number, m.aliases.length]), [['Copenhagen → Rome', 'SK 1234', 1], ['Flight to Oslo SK 1400', 'SK 1400', 0]]);
+});
+
+test('a flight in the night counts for the evening before', () => {
+  const s = server();
+  s.post({ events: [{ title: 'Flight to Rome', start: '2026-12-15T01:30' }, { title: 'Flight to Oslo', start: '2026-12-15T09:00' }] });
+  const { missions, upcoming, left } = s.get();
+  assert.deepEqual([missions.map((m) => m.title), upcoming.map((m) => m.title), left], [['Flight to Rome'], ['Flight to Oslo'], 1]);
+});
+
+/* ---------- Trips ---------- */
+
+test('an all-day event about being somewhere is a trip, not a mission', () => {
+  const { context } = server();
+  const read = (title, more) => { const t = context.tripFromEvent_({ title, start: '2027-03-04', end: '2027-03-07', ...more }); return t && `${t.place} ${t.from} ${t.to}`; };
+  const all = 'Lisbon 2027-03-04 2027-03-07';
+  for (const title of ['In Lisbon', 'In Lisbon 🌴', 'In Lisbon with Robin', 'Lisbon trip', 'Trip to Lisbon', 'Ferie i Lisbon']) assert.equal(read(title), all, title);
+  assert.equal(read('Ferie', { location: 'Lisbon, Portugal' }), all);
+  // How an all-day event ends differs, and so does the time zone of the phone.
+  assert.equal(read('In Lisbon', { allDay: 'Yes', start: '2027-03-04T00:00:00+01:00', end: '2027-03-07T23:59:59+01:00' }), all);
+  assert.equal(read('In Lisbon', { start: '2027-03-04T00:00:00+01:00', end: '2027-03-08T00:00:00+01:00' }), all);
+  assert.equal(read('In Lisbon', { allDay: 'Yes', start: '2027-03-04T00:00:00+00:00', end: '2027-03-07T23:59:59+00:00' }), all);
+  for (const title of ['In Copenhagen', 'In office', 'I Tivoli', 'Christmas Holiday', 'Robin ferie', 'Robin’s birthday', 'Ferie', 'in a hurry']) assert.equal(read(title), null, title);
+  assert.equal(read('In Lisbon', { start: '2027-03-04T10:00', end: '2027-03-04T12:00' }), null);
+});
+
+test('a trip is remembered while it lasts, because the Shortcut stops sending it', () => {
+  let now = NOW;
+  const s = server();
+  const at = (day) => { now = Date.parse(`${day}T08:00:00Z`); const next = server({ now }); s.props.forEach((v, k) => next.props.set(k, v)); return next; };
+  const trip = { place: 'Lisbon', from: '2026-12-16', to: '2026-12-19' };
+  const keep = (from) => { s.props.clear(); from.props.forEach((v, k) => s.props.set(k, v)); };
+  has(s.post({ events: [{ title: 'In Lisbon', start: '2026-12-16', end: '2026-12-19' }] }), { missions: 0, left: 0 });
+  has(s.get(), { trips: [trip], missions: [], upcoming: [] });
+  const during = at('2026-12-18');
+  during.post({ events: [] });
+  assert.deepEqual(during.get().trips, [trip]);
+  during.post({ reminders: [] });
+  assert.deepEqual(during.get().trips, [trip]);
+  const deleted = at('2026-12-15');
+  deleted.post({ events: [] });
+  assert.deepEqual(deleted.get().trips, [], 'deleted before it began');
+  keep(during);
+  const after = at('2026-12-20');
+  after.post({ events: [] });
+  assert.deepEqual(after.get().trips, []);
+});
+
+/* ---------- Fewer stars ---------- */
+
+test('calendar events go through the email rules too', () => {
+  const read = eventReader();
+  for (const [args, category] of [
+    [['Walk with Robin'], 'plans'], [['Koncert', 'Vega'], 'plans'], [['Badminton'], 'gym'], [['Massage'], 'health'], [['Robin', 'https://meet.example.com/a'], 'work'],
+    [['Robin', '', 'Remember the invoice'], 'bill'], [['Hent pakke'], 'parcel'], [['Review Q1'], 'work'], [['Anna', 'Salon Saks'], 'barber'], [['Change the light bulb'], 'home'],
+    [['Musik trial ends'], 'subscription'], [['Something'], 'other'],
+  ]) assert.equal(read(...args).category, category, args.join());
 });

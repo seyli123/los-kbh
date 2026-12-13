@@ -1,11 +1,11 @@
 import { CATEGORIES, MAX_STARS } from './config.js';
-import { travelText, watchPosition } from './geo.js';
+import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
 import {
-  byChapter, countLeft, countdown, dayLabel, hasLocation, homeLookup, homeSpot, inSafehouse, isWanted, loadMissions,
-  wantedLevel, whenWhere, whereIs,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inSafehouse,
+  isWanted, leaveText, loadMissions, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
 import { openSettings, syncedText } from './settings-screen.js';
@@ -24,6 +24,7 @@ const settings = $('#settings');
 const state = {
   tab: 'map',
   missions: [],
+  trip: null,       // see currentTrip
   selectedId: null, // a mission id, or SAFEHOUSE or LOCATION while that card is open
   fromSafehouse: false, // the open mission was picked from that list
   me: null,
@@ -81,7 +82,16 @@ function renderHud() {
       : html`${svg('list', 20)}<span>Missions</span>${left > 0 && html`<b class="badge">${left}</b>`}`);
   }
   countCash();
+  renderTrip();
   renderPill();
+}
+
+// "TRIP · Lisbon · 18–22 Dec", on the map here and in the list above the missions
+const tripStrip = (trip) => html`<p class="trip"><b>TRIP</b> · ${trip.label}</p>`;
+function renderTrip() {
+  const { trip } = state;
+  app.classList.toggle('has-trip', Boolean(trip));
+  render($('#trip'), trip ? tripStrip(trip) : '');
 }
 
 // The stars stay the same elements, so each one can fill in or fade out after the one before.
@@ -184,6 +194,7 @@ function renderStory() {
     </section>`);
   const problem = isLive() && notice(situation());
   const content = html`
+    ${state.trip && tripStrip(state.trip)}
     ${problem && html`<div class="notice">
       <p>${problem.text}</p>
       ${problem.label && html`<button type="button" ${raw(problem.action ? `data-act="${problem.action}"` : 'disabled')}>${problem.label}</button>`}
@@ -241,11 +252,12 @@ function row(m) {
   return html`
     <li class="row ${done && 'done'} ${isWanted(m) && 'overdue'} ${isFaded(m) && 'faded'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
       <button type="button" class="row-main" data-open="${m.id}">
-        <span class="disc">${svg(category.icon, 20, 2.2)}</span>
+        <span class="disc">${svg(iconOf(m), 20, 2.2)}</span>
         <span class="row-text">
           <span class="row-title">${m.title}</span>
           ${m.upcoming && html`<span class="row-when row-day">${countdown(m)}</span>`}
           <span class="row-when">${whenWhere(m)}</span>
+          ${canWait(m, state.trip) && html`<span class="row-wait">After your trip</span>`}
         </span>
         ${!m.upcoming && html`<span class="row-reward">+${dollars(m.reward)}</span>`}
       </button>
@@ -258,11 +270,21 @@ function row(m) {
 
 function gettingThere(m) {
   if (!hasLocation(m)) {
+    if (m.travel?.departs && !m.address) return m.place ? 'Not on the map' : 'Not known yet';
     if (!m.address) return m.category === 'plans' ? 'Not known yet' : 'From anywhere';
     return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
   }
   if (state.locationOff) return 'Location is off';
-  return state.me ? travelText(state.me, m) : 'Finding you…';
+  if (!state.me) return 'Finding you…';
+  return m.travel?.departs ? transitText(state.me, m) : travelText(state.me, m);
+}
+
+const departure = (m) => [`Departs ${m.leave.departs}`, whereIs(m) || m.place].filter(Boolean).join(' · ');
+
+// The boxes on the card, next to "Getting there"
+function facts(m) {
+  if (!m.travel?.departs) return [['Cost', m.cost || 'Unknown']];
+  return [['Flight', m.travel.number], ['Destination', m.travel.to], ['Cost', m.cost]].filter(([, value]) => value);
 }
 
 function refreshTravel() {
@@ -285,15 +307,17 @@ function openCard(id) {
   render(card, html`
     <div class="card-top">
       ${state.fromSafehouse && html`<button type="button" class="card-back" data-open="${SAFEHOUSE}" aria-label="Back to the safehouse">${svg('back', 20, 2.4)}</button>`}
-      <span class="disc">${svg(category.icon, 18, 2.4)}</span>
+      <span class="disc">${svg(iconOf(m), 18, 2.4)}</span>
       <span class="card-category">${category.label}</span>
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
     </div>
     <h2 class="card-title">${m.title}</h2>
     ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
-    <p class="card-when ${isWanted(m) && 'overdue'}">${whenWhere(m)}</p>
+    ${m.leave && html`<p class="card-countdown">${leaveText(m)}</p>`}
+    <p class="card-when ${isWanted(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
+    ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
     <div class="card-facts">
-      <div><span>Cost</span><strong>${m.cost || 'Unknown'}</strong></div>
+      ${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}
       <div><span>Getting there</span><strong id="travel">${gettingThere(m)}</strong></div>
     </div>
     ${(m.place || m.tip) && html`<div class="card-info">
@@ -435,11 +459,11 @@ function afterChange(ids, inList) {
 
 function syncBlips() {
   const blips = state.missions.filter((m) => hasLocation(m) && !isDone(m.id))
-    .map((m) => ({ ...m, overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }));
+    .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }));
   const home = blipOf({ atHome: true });
   if (home) {
     const left = inSafehouse(state.missions);
-    blips.push({ ...home, category: 'home', title: `${countLeft(left)} at home`, overdue: left.some(isWanted) });
+    blips.push({ ...home, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(left)} at home`, overdue: left.some(isWanted) });
   }
   map?.setMissions(blips);
 }
@@ -466,6 +490,7 @@ function hideBanner() {
 function showMissions() {
   const today = new Date().toDateString();
   state.missions = loadMissions();
+  state.trip = currentTrip();
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
   if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();

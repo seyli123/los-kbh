@@ -10,7 +10,7 @@ function day(offset) {
 
 export const SAMPLE_HOME = { lat: 55.68658, lng: 12.55742, area: 'Nørrebro' };
 
-// { missions, upcoming }, like the Apps Script sends them
+// { missions, upcoming, trips }, like the Apps Script sends them
 export function sampleMissions() {
   const today = day(0);
   const missions = [
@@ -101,7 +101,15 @@ export function sampleMissions() {
       reward: 250, overdue: false, dueDate: day(5), source: 'email',
     },
   ];
+  upcoming.push({
+    id: 'flight', title: 'Flight to Rome', category: 'travel', chapter: 'afternoon',
+    time: '14:30', area: 'Kastrup', place: 'Copenhagen Airport, Lufthavnsboulevarden 6, 2770 Kastrup', lat: 55.62956, lng: 12.64942,
+    travel: { mode: 'flight', departs: true, number: 'SK 1234', to: 'Rome' },
+    cost: null, tip: 'Passport · check in online',
+    reward: 400, overdue: false, dueDate: day(6), source: 'email',
+  });
+  const trips = [{ place: 'Rome', from: day(6), to: day(9) }];
   // A new id each day, so tomorrow's demo starts unfinished.
   const fresh = (list) => list.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
-  return { missions: fresh(missions), upcoming: fresh(upcoming) };
+  return { missions: fresh(missions), upcoming: fresh(upcoming), trips };
 }

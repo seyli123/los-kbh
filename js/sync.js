@@ -53,9 +53,9 @@ export async function connect(connection, home) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming } from the last sync, or null.
+// { at, missions, upcoming, trips } from the last sync, or null.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [] });
+const keep = ({ missions, upcoming, trips }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [] });
 
 // My home address. Like the key, it's only in this browser and in my script.
 export const getHome = () => read(HOME_KEY)?.address || '';

@@ -26,6 +26,16 @@ export function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+// Minutes by metro, train or bus, with a suitcase.
+export const transitMinutes = (from, to) =>
+  Math.round(((distanceKm(from, to) * TRAVEL.detour) / TRAVEL.transitKmh) * 60) + TRAVEL.transitWait;
+
+export function transitText(from, to) {
+  const km = distanceKm(from, to) * TRAVEL.detour;
+  const minutes = transitMinutes(from, to);
+  return km < TRAVEL.walkUnderKm || minutes > TRAVEL.maxBikeMinutes ? travelText(from, to) : `${minutes} min by transit`;
+}
+
 export function travelText(from, to) {
   const km = distanceKm(from, to) * TRAVEL.detour;
   const minutes = (kmh) => Math.max(1, Math.round((km / kmh) * 60));

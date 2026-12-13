@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, countLeft, countdown, dayLabel, homeLookup, homeSpot, inSafehouse, isWanted, loadMissions, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isWanted, leaveText, loadMissions, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -37,10 +37,10 @@ test('every category has its own label, colour and icon', () => {
 
 const HOME = 'Eksempelvej 1, 3. tv, 1000 København K'; // made up
 const mission = (id, more) => ({ id, aliases: [], title: id, category: 'other', chapter: 'anytime', time: null, place: null, address: null, reward: null, overdue: false, dueDate: null, ...more });
-const synced = (missions, upcoming = [], home = HOME) => {
+const synced = (missions, upcoming = [], home = HOME, trips = []) => {
   saved.clear();
   saved.set('missions.settings.v1', JSON.stringify({ mode: 'live', url: 'x', key: 'y' }));
-  saved.set('missions.cache.v1', JSON.stringify({ at: 0, missions, upcoming }));
+  saved.set('missions.cache.v1', JSON.stringify({ at: 0, missions, upcoming, trips }));
   if (home) saved.set('missions.home.v1', JSON.stringify({ address: home }));
   openGame('live');
 };
@@ -128,4 +128,86 @@ test('the demo has a safehouse and something upcoming too', () => {
   assert.ok(homeSpot());
   assert.ok(inSafehouse(missions).some((m) => m.overdue) && inSafehouse(missions).some((m) => m.upcoming));
   assert.equal(wantedLevel(missions), 2);
+});
+
+/* ---------- Flights and trips ---------- */
+
+const AIRPORT = { lat: 55.62956, lng: 12.64942, area: 'Kastrup', place: 'Copenhagen Airport' };
+const flight = (more) => mission('flight', { category: 'travel', time: '14:30', chapter: 'afternoon', dueDate: '2026-12-14', travel: { mode: 'flight', departs: true, number: 'SK 1234', to: 'Rome' }, ...AIRPORT, ...more });
+const atHome = () => saved.set('missions.places.v1', JSON.stringify({ 'eksempelvej 1, 1000 københavn k': { lat: 55.68, lng: 12.57, area: 'Indre By' } }));
+
+test('a flight is at the time I have to leave home', () => {
+  synced([flight()]);
+  atHome();
+  on('2026-12-14', () => {
+    const [m] = loadMissions();
+    // 7.5 km in a straight line: 33 minutes, and 2 hours at the airport
+    assert.deepEqual([m.time, m.chapter, leaveText(m), m.leave.departs, whenWhere(m)], ['11:55', 'morning', 'Leave home by 11:55', '14:30', 'Leave home by 11:55 · Kastrup']);
+  });
+});
+
+test('without a home address, or from far away, it is the time to be at the airport', () => {
+  synced([flight()], [], '');
+  on('2026-12-14', () => assert.equal(leaveText(loadMissions()[0]), 'At the airport by 12:30'));
+  synced([flight({ lat: null, lng: null, area: null, place: 'Rome' })]);
+  atHome();
+  on('2026-12-14', () => {
+    const [m] = loadMissions();
+    assert.equal(leaveText(m), 'At the airport by 12:30');
+    assert.equal(m.atHome, false, 'it does not leave from the safehouse');
+  });
+});
+
+test('a flight in the night is a mission the evening before', () => {
+  for (const list of [[[flight({ time: '01:30', dueDate: '2026-12-15' })], []], [[], [flight({ time: '01:30', dueDate: '2026-12-15' })]]]) {
+    synced(...list);
+    atHome();
+    on('2026-12-13', () => assert.ok(loadMissions()[0].upcoming));
+    on('2026-12-14', () => {
+      const [m] = loadMissions();
+      assert.deepEqual([m.upcoming, m.time, m.chapter, m.dueDate, m.leave.departs], [undefined, '22:55', 'evening', '2026-12-14', '01:30 Tue 15 Dec']);
+      assert.equal(countLeft([m]), 1);
+    });
+    on('2026-12-15', () => assert.equal(loadMissions().length, 0));
+  }
+});
+
+test('trains and chores keep their own time, and have their own icon', () => {
+  const train = { mode: 'train', departs: true, to: 'Malmö' };
+  synced([flight({ travel: train }), flight({ id: 'book', travel: { mode: 'flight' } })], []);
+  on('2026-12-14', () => {
+    const [a, b] = loadMissions();
+    assert.deepEqual([a.time, a.leave, iconOf(a)], ['14:30', undefined, 'train']);
+    assert.deepEqual([b.time, b.leave, iconOf(b)], ['14:30', undefined, 'plane']);
+  });
+  assert.equal(iconOf({ category: 'travel' }), 'plane');
+  assert.equal(iconOf({ category: 'home', travel: { mode: 'constructor' } }), 'house');
+});
+
+test('the strip shows the trip and its days', () => {
+  const label = (from, to, day) => { synced([], [], HOME, [{ place: 'Lisbon', from, to }]); return on(day, () => { const t = currentTrip(); return t && [t.label, t.isNow]; }); };
+  assert.deepEqual(label('2027-03-04', '2027-03-07', '2027-03-02'), ['Lisbon · 4–7 Mar', false]);
+  assert.deepEqual(label('2027-03-04', '2027-03-07', '2027-03-07'), ['Lisbon · 4–7 Mar', true]);
+  assert.equal(label('2027-03-04', '2027-03-07', '2027-03-08'), null);
+  assert.deepEqual(label('2027-03-30', '2027-04-02', '2027-03-30'), ['Lisbon · 30 Mar – 2 Apr', true]);
+  assert.deepEqual(label('2027-03-04', '2027-03-04', '2027-03-04'), ['Lisbon · 4 Mar', true]);
+});
+
+test('while I am away, what can wait in Copenhagen says so', () => {
+  const trips = [{ place: 'Lisbon', from: '2026-12-13', to: '2026-12-16' }];
+  const near = { lat: 55.68, lng: 12.57 };
+  synced([
+    mission('clean', { category: 'home', source: 'reminder', overdue: true, dueDate: '2026-12-10' }),
+    mission('shop', { ...near, source: 'reminder', time: '17:00', dueDate: '2026-12-14' }),
+    mission('late parcel', { ...near, category: 'parcel', source: 'email', dueDate: '2026-12-18' }),
+    mission('parcel', { ...near, category: 'parcel', source: 'email', dueDate: '2026-12-15' }), // gone by then
+    mission('dentist', { ...near, category: 'health', source: 'calendar', time: '10:00', dueDate: '2026-12-14' }),
+    mission('bill', { category: 'bill', source: 'email', dueDate: '2026-12-18' }), // can be paid from anywhere
+    mission('call', { source: 'reminder' }),
+    mission('far', { lat: 55.4, lng: 10.4, source: 'reminder' }),
+  ], [], HOME, trips);
+  const waiting = (day) => on(day, () => loadMissions().filter((m) => canWait(m, currentTrip())).map((m) => m.title).sort());
+  assert.deepEqual(waiting('2026-12-14'), ['clean', 'late parcel', 'shop']);
+  assert.deepEqual(waiting('2026-12-12'), [], 'not before the trip');
+  assert.deepEqual(waiting('2026-12-17'), []);
 });

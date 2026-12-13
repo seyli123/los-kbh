@@ -63,13 +63,14 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `id` | string | Must stay the same between syncs; progress is saved against it |
 | `aliases` | string[] | Optional. Other ids for the same errand, e.g. its email when the calendar has it too |
 | `title` | string | Short and game-like, e.g. `Grab the parcel` |
-| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `plans` `debt` `other`. Unknown ones become `other` |
+| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `travel` `plans` `debt` `other`. Unknown ones become `other` |
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat`, or in `cold` if they are cold cases |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
 | `place` | string or null | Name and/or address. Without one, and without `address`, the app puts the mission in the safehouse |
 | `address` | string or null | Optional. What the app looks up for the map, e.g. `Jægersborggade 20, 2200 København N` |
-| `lat`, `lng` | number or null | Optional. The Apps Script leaves them out, and the app finds them from `address`. Without either, the mission has no blip |
+| `lat`, `lng` | number or null | Optional. The Apps Script only fills them in for a known place, such as the airport. The app finds the others from `address`. Without either, the mission has no blip |
+| `travel` | object or null | Only for a flight, train or bus, see below |
 | `cost` | string or null | `"≈ 350 kr"`, `"Already paid"`, `"Free"` |
 | `tip` | string or null | One short, useful sentence |
 | `reward` | number or null | Whole dollars, about 150–800. Null means the category's default plus `bonus`. The Apps Script always sends null, so rewards are set in `js/config.js` |
@@ -78,6 +79,29 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
 | `source` | string | `calendar` `email` `reminder`. Stored, never shown |
+
+`travel` is `{ mode, departs, number, to }`:
+
+- `mode` is `flight`, `train` or `bus`, and decides the icon.
+- `departs` is true for the journey itself. Without it, it's something to do about one, like
+  "Book a flight", and the rest is left out.
+- `number` is the flight number, and `to` the destination. Both can be null.
+
+For a flight, `time` is the departure. The app turns it into when to leave home: 2 hours before,
+minus the way to the airport, which can be the evening before. Change that in `FLIGHT` and
+`TRAVEL` in `js/config.js`.
+
+## Places it knows
+
+"Copenhagen → Rome", "CPH", "Kastrup" or only a flight number mean Copenhagen Airport, also
+without an address. The list is `KNOWN_PLACES` at the top of `apps-script/Code.gs`, with the
+airport, København H, Nørreport, the bus terminal and Malmö C. Copy a line to add one.
+
+## Trips
+
+An all-day event like "In Lisbon", "Trip to Lisbon" or "Ferie i Lissabon" isn't a mission. It's a
+grey strip at the top: "TRIP · Lisbon · 4–7 Mar". During the trip, what can only be done in
+Copenhagen and has no appointment or last day before you're back says "After your trip".
 
 ## Which emails become missions
 
@@ -92,12 +116,14 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | Parcel or order ready for pickup | Grab the Musik parcel | Right away, until the last pickup day |
 | Booking | Haircut at Salon Saks | On the day |
 | Bike repair, swap, return or pickup | Bike repair at Swapfiets | On the day |
+| Ticket for a flight, train or bus | Flight to Rome | On the day, at the time to leave home |
 | A friend about meeting up | Julefrokost with Alex | On the day |
 | Anything else that asks for an answer in its subject | The subject | On the deadline |
 
-Reminders get their category from the same rules, with less to prove: "Log in at Lowell: 450
+Reminders and calendar events get their category from the same rules, with less to prove: "Log in at Lowell: 450
 kr" is a debt, without a deadline or the word inkasso. They keep their own title and day. Only
-when nothing matches they are a side job, with the plain star.
+when nothing matches, also not the extra words in `NOTE_RULES`, they are a side job with the plain
+star.
 
 Plans and appointments, also from the calendar but not the ones for work, show greyed out in
 the 7 days before. They can't be finished yet and aren't counted.
@@ -112,10 +138,12 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, done, cash, home, left, stars,
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, home, left, stars,
   text }`. Add `&callback=name` for JSONP.
   - `upcoming` has the plans and appointments of the next 7 days, with the same fields as
     `missions`. The app treats them as normal missions once their date is today.
+  - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
+    ones that begin in the next 7 days.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
     time in seconds. `&undone=mail-1a` says it was undone. Both take up to 100, with commas

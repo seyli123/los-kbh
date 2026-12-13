@@ -1,5 +1,6 @@
 // Where missions come from, and everything we work out about them.
-import { CATEGORIES, CHAPTERS, MAX_STARS } from './config.js';
+import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, RIDES } from './config.js';
+import { distanceKm, transitMinutes } from './geo.js';
 import { areaOf, findPlace, partsOf, tidyAddress } from './places.js';
 import { doneAt, isDone, isDropped } from './store.js';
 import { SAMPLE_HOME, sampleMissions } from './sample-data.js';
@@ -9,7 +10,8 @@ import { getCached, getHome, isLive } from './sync.js';
 export function loadMissions() {
   const { missions = [], upcoming = [] } = (isLive() ? getCached() : sampleMissions()) || {};
   return [
-    ...missions.map(normalise),
+    // When I have to leave home can be on another day than the flight.
+    ...missions.map((m) => (m.travel?.departs && !m.overdue ? comingUp(m) : normalise(m))).filter(Boolean),
     ...upcoming.map(comingUp).filter(Boolean),
   ].filter(isCurrent);
 }
@@ -18,7 +20,8 @@ export function loadMissions() {
 // date and not on the last sync, so it also turns into a normal mission without internet.
 function comingUp(m) {
   const mission = normalise(m);
-  const days = daysFromToday(m.dueDate);
+  if (!mission.dueDate) return mission;
+  const days = daysFromToday(mission.dueDate);
   if (days < 0 || (days > 0 && isDone(mission.id))) return null;
   return days ? { ...mission, upcoming: true, chapter: 'upcoming' } : mission;
 }
@@ -57,10 +60,63 @@ function normalise(m) {
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
   // Bills and the like need no trip, so on the map they are in the safehouse. An address that
   // nobody can find isn't at home, though.
-  const atHome = !m.address && !hasLocation(m);
+  const atHome = !m.address && !hasLocation(m) && !m.travel?.departs;
   // "Dinner with Robin, at home" would sound like I'm the one cooking.
   const noPlace = category === 'plans' ? 'No place yet' : 'At home';
-  return { ...m, ...located(m), atHome, place: m.place || (atHome ? noPlace : null), id, ids, category, chapter, cold, reward };
+  const mission = { ...m, ...located(m), atHome, place: m.place || (atHome ? noPlace : null), id, ids, category, chapter, cold, reward };
+  return { ...mission, ...leaveBy(mission) };
+}
+
+// A flight's time is when I have to leave home, which can be the day before. The script doesn't
+// know how far that is, only this phone does. When it doesn't leave from near home, or I haven't
+// filled in my address, it's when to be at the airport.
+function leaveBy(m) {
+  if (m.travel?.mode !== 'flight' || !m.travel.departs || !m.time || !m.dueDate) return {};
+  const home = hasLocation(m) && homeSpot();
+  const fromHome = Boolean(home) && distanceKm(home, m) < FLIGHT.nearHomeKm;
+  const [hours, minutes] = m.time.split(':').map(Number);
+  const early = FLIGHT.airportMinutes + (fromHome ? transitMinutes(home, m) : 0);
+  const total = Math.floor((hours * 60 + minutes - early) / FLIGHT.roundTo) * FLIGHT.roundTo;
+  const days = Math.floor(total / 1440);
+  const pad = (n) => String(n).padStart(2, '0');
+  const rest = total - days * 1440;
+  const time = `${pad(Math.floor(rest / 60))}:${pad(rest % 60)}`;
+  const day = parseDay(m.dueDate);
+  day.setDate(day.getDate() + days);
+  const dueDate = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  const chapter = ['heat', 'cold'].includes(m.chapter) ? m.chapter : rest < 720 ? 'morning' : rest < 1020 ? 'afternoon' : 'evening';
+  return { time, chapter, ...(!m.overdue && { dueDate }), leave: { fromHome, departs: `${m.time}${days ? ` ${shortDate(m.dueDate)}` : ''}` } };
+}
+
+// "Leave home by 11:50", or "At the airport by 12:30"
+export const leaveText = (m) => (m.leave ? `${m.leave.fromHome ? 'Leave home' : 'At the airport'} by ${m.time}` : null);
+
+export const iconOf = (m) => (Object.hasOwn(RIDES, m.travel?.mode ?? '') ? RIDES[m.travel.mode] : CATEGORIES[m.category].icon);
+
+/* ---------- Trips ---------- */
+
+// "In Lisbon", all day: { place, label, isNow }, for the strip at the top. The first one that
+// isn't over.
+export function currentTrip() {
+  const { trips = [] } = (isLive() ? getCached() : sampleMissions()) || {};
+  const trip = trips.find((t) => daysFromToday(t.to) >= 0);
+  return trip ? { ...trip, label: `${trip.place} · ${dayRange(trip.from, trip.to)}`, isNow: daysFromToday(trip.from) <= 0 } : null;
+}
+
+// "18–22 Dec", "30 Dec – 2 Jan", "18 Dec"
+function dayRange(from, to) {
+  const text = (iso) => parseDay(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  if (from === to) return text(from);
+  return from.slice(0, 7) === to.slice(0, 7) ? `${parseDay(from).getDate()}–${text(to)}` : `${text(from)} – ${text(to)}`;
+}
+
+// Whether a mission in Copenhagen can wait until I'm back: no appointment, and no last day
+// before then. A reminder is only my own plan, so its date doesn't matter.
+export function canWait(m, trip) {
+  if (!trip?.isNow || m.upcoming || isDone(m.id) || ['travel', 'plans', 'work'].includes(m.category)) return false;
+  const isThere = hasLocation(m) ? distanceKm(LOOKUP.center, m) < FLIGHT.nearHomeKm : CATEGORIES[m.category].local;
+  if (!isThere) return false;
+  return m.source === 'reminder' || (!m.time && (!m.dueDate || parseDay(m.dueDate) > parseDay(trip.to)));
 }
 
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);
@@ -113,9 +169,10 @@ const shortDate = (iso) => parseDay(iso)
   .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 
 function when(m) {
-  if (m.upcoming) return m.time;
+  if (m.upcoming) return m.leave ? leaveText(m) : m.time;
   const days = m.dueDate ? daysFromToday(m.dueDate) : 0;
   if (m.overdue) return days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue` : 'Overdue';
+  if (m.leave) return leaveText(m);
   if (m.time) return m.time;
   if (days > 0) return `Due ${shortDate(m.dueDate)}`;
   return 'Any time today';
