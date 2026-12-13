@@ -1,7 +1,8 @@
 # Missions
 
 A personal errands app for Copenhagen. Errands become missions on a dark city map:
-finish them for (fake) cash, and collect wanted stars when chores are overdue.
+finish them for (fake) cash, and collect wanted stars when chores are overdue. Your character gets
+fitter with every week of good habits.
 
 Plain HTML, CSS and JavaScript modules, plus a Google Apps Script that turns emails,
 reminders and calendar events into missions. No build step, no server, no paid services.
@@ -36,6 +37,10 @@ node tools/stamp.mjs
 | `js/config.js` | Categories, colours, rewards, chapters, map colours. **Tweak things here.** |
 | `js/app.js` | The screens: header, tabs, mission list, detail card, banner |
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
+| `js/character.js` | From what happened each day to the five stats, and the line under each bar |
+| `js/character-screen.js` | The Character tab: the portrait, the bars and the quick buttons |
+| `js/portraits.js` | The character images: shrinking them, IndexedDB, and sharing them through the script |
+| `js/silhouettes.js` | The five bodies, until there are images |
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
@@ -51,7 +56,7 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, syncing, the address lookup, the wanted level, the messages and `sw.js` |
+| `tests/` | Tests for the Apps Script, the character, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -63,7 +68,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `id` | string | Must stay the same between syncs; progress is saved against it |
 | `aliases` | string[] | Optional. Other ids for the same errand, e.g. its email when the calendar has it too |
 | `title` | string | Short and game-like, e.g. `Grab the parcel` |
-| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `travel` `plans` `debt` `other`. Unknown ones become `other` |
+| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `travel` `plans` `meal` `debt` `other`. Unknown ones become `other` |
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat`, or in `cold` if they are cold cases |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
@@ -78,7 +83,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
-| `source` | string | `calendar` `email` `reminder`. Stored, never shown |
+| `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
+| `source` | string | `calendar` `email` `reminder` `work`. Stored, never shown |
 
 `travel` is `{ mode, departs, number, to }`:
 
@@ -102,6 +108,22 @@ airport, København H, Nørreport, the bus terminal and Malmö C. Copy a line to
 An all-day event like "In Lisbon", "Trip to Lisbon" or "Ferie i Lissabon" isn't a mission. It's a
 grey strip at the top: "TRIP · Lisbon · 4–7 Mar". During the trip, what can only be done in
 Copenhagen and has no appointment or last day before you're back says "After your trip".
+
+## The character
+
+The script only keeps facts per day, and `js/character.js` turns them into stats from 5 to 100. They
+all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
+
+| Stat | Up | Down |
+| --- | --- | --- |
+| Fitness | 1.5 for each gym day, up to 4 a week | 1 for each day under 4, on Sunday night. Not in a week with 3 or more days of a trip, or the week it began |
+| Energy | 5 for each proper meal, up to 3 a day | Drifts back to 50. Never below it |
+| Sleep | 7 to 9 hours is 100 | It's only about last night |
+| Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
+| Respect | 6 for each finished plan | 0.5 a day, after 14 days without one |
+
+Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
+weeks in a row give a badge and a glow at 2, 4 and 8.
 
 ## Which emails become missions
 
@@ -138,19 +160,27 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, home, left, stars,
-  text }`. Add `&callback=name` for JSONP.
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, home,
+  office, name, left, stars, text }`. Add `&callback=name` for JSONP.
   - `upcoming` has the plans and appointments of the next 7 days, with the same fields as
     `missions`. The app treats them as normal missions once their date is today.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
     ones that begin in the next 7 days.
-  - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one.
+  - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
+    for `office` and `name`.
+  - `log` is `{ since, date, days }`, with what counts for the character:
+    `{ "2026-12-14": { gym, meal, work, shift, plans, sleep, off } }`. The first five are how many,
+    `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
+  - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
+  - `images` has a hash for each character image. `&image=fit` returns only
+    `{ ok, image: { stage, hash, data } }`, with a JPEG in base64.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
-    time in seconds. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
+    time in seconds. A fourth part says what it counts for: `gym`, `meal`, `work`, `shift` or
+    `plans`. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
     in between. Sending them twice is fine. `drop` as the reward (`reminder-1a.drop.1765500000`)
     drops a cold case: it pays nothing, and it's left out of `missions` from then on.
-  - `cash` is the total of everything finished. `done` is `{ id: { at, reward } }`, only for
-    the missions in this answer.
+  - `cash` is the total of everything finished. `done` is `{ id: { at, reward, kind } }`, only for
+    the missions in this answer, and for everything of today that counts for the character.
   - `missions` still has the finished ones, because the app shows them for the rest of the
     day. `left`, `stars` and `text` don't count them.
   - `text` is the 7:00 notification: `4 missions today · 2 wanted stars`.
@@ -164,11 +194,15 @@ can't set another one.
   - Reminder: `title`, `due`, `created`, `notes`, `location`, `completed`
   - Event: `title`, `start`, `end`, `allDay`, `notes`, `location`
   - Only `title` (and `start` for events) is required. Dates are ISO 8601.
+  - `{ "sleep": [{ start, end, value }] }` has the samples from Apple Health, and returns
+    `{ ok, sleep, samples }`: the hours asleep last night, or null, and how many samples came in.
+  - `{ "image": { stage, hash, data } }` saves a character image, or deletes it without `data`. The app
+    sends this one.
 
 ## Privacy
 
 This repo holds only code and made-up sample data. Never commit real missions, the
-Apps Script URL or the secret key.
+Apps Script URL, the secret key or the character images.
 
 ## Credits
 

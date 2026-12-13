@@ -1,18 +1,21 @@
-import { CATEGORIES, MAX_STARS } from './config.js';
+import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
+import { ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inSafehouse,
-  isWanted, leaveText, loadMissions, wantedLevel, whenWhere, whereIs,
+  isLocked, isWanted, leaveText, loadMissions, noticeOffice, officeLookup, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
+import { forgetImages, loadImages, syncImages } from './portraits.js';
 import { openSettings, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
+import { read, write } from './storage.js';
 import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
-import { getCached, getSettings, isLive, noteChange, sync } from './sync.js';
+import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -53,6 +56,8 @@ const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
 const find = (id) => state.missions.find((m) => m.id === id);
 const SAFEHOUSE = 'safehouse';
 const LOCATION = 'location-help';
+const SLEEP = 'sleep';
+const ASKED_KEY = 'missions.askedSleep.v1'; // the last day with the sleep card
 
 /* ---------- Header and tabs ---------- */
 
@@ -65,10 +70,9 @@ let cashFrame = 0;
 function renderHud() {
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const left = countLeft(state.missions);
-  const onMap = state.tab === 'map';
-  $('#hud-title').textContent = onMap ? 'KØBENHAVN' : "TODAY'S STORY";
-  render($('#hud-sub'), onMap
-    ? date
+  $('#hud-title').textContent = { map: 'KØBENHAVN', missions: "TODAY'S STORY", character: 'CHARACTER' }[state.tab];
+  render($('#hud-sub'), state.tab === 'map' ? date
+    : state.tab === 'character' ? html`Body: ${stageLabel()}`
     : html`${date}<br><span class="left">${left} ${left === 1 ? 'mission' : 'missions'} left</span>`);
 
   const level = wantedLevel(state.missions);
@@ -77,11 +81,11 @@ function renderHud() {
   for (const button of document.querySelectorAll('[data-tab-btn]')) {
     const tab = button.dataset.tabBtn;
     button.toggleAttribute('aria-current', tab === state.tab);
-    render(button, tab === 'map'
-      ? html`${svg('map', 20)}<span>Map</span>`
-      : html`${svg('list', 20)}<span>Missions</span>${left > 0 && html`<b class="badge">${left}</b>`}`);
+    const [sign, label] = { map: ['map', 'Map'], missions: ['list', 'Missions'], character: ['user', 'Character'] }[tab];
+    render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
   countCash();
+  if (state.tab === 'character') renderCharacter({ cash: dollars(getCash()), level });
   renderTrip();
   renderPill();
 }
@@ -133,14 +137,14 @@ function countCash() {
 function setTab(tab) {
   if (tab === state.tab) {
     if (tab === 'map') { closeCard(); map?.recenter(); }
-    else $('#missions-view').scrollTo({ top: 0, behavior: 'smooth' });
+    else $(`#${tab}-view`).scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   state.tab = tab;
   app.dataset.tab = tab;
   // Going to the map with a card open keeps it, so the route shows up.
   const selected = find(state.selectedId);
-  if (tab === 'missions' || (selected && !blipOf(selected))) closeCard();
+  if (tab !== 'map' || (selected && !blipOf(selected))) closeCard();
   renderHud();
   renderStory();
 }
@@ -181,6 +185,12 @@ function act(action) {
     startLocation();
   }
   else if (action === 'update') update({ tapped: true });
+  else if (action === 'quick-gym' || action === 'quick-meal') quickAdd(action.slice(6));
+  else if (action === 'undo-gym' || action === 'undo-meal') {
+    const id = quickAdded(action.slice(5));
+    if (id) { undo(id); afterChange([id], false); }
+  }
+  else if (action === 'change-sleep') { changeSleep(true); renderHud(); }
 }
 
 /* ---------- Missions tab ---------- */
@@ -232,6 +242,10 @@ function syncStatus() {
 function refreshSynced() {
   if (document.hidden || !isLive()) return;
   if (!state.syncing) renderStory();
+  // At 17:00, "Clock in" can be finished.
+  const locked = card.querySelector('.locked');
+  if (locked && find(state.selectedId) && !isLocked(find(state.selectedId))) openCard(state.selectedId);
+  askSleep();
   const inSettings = settings.querySelector('[data-synced]');
   if (inSettings) inSettings.textContent = syncedText();
 }
@@ -262,7 +276,7 @@ function row(m) {
         ${!m.upcoming && html`<span class="row-reward">+${dollars(m.reward)}</span>`}
       </button>
       ${!m.upcoming && html`<button type="button" class="row-check" data-toggle="${m.id}" aria-pressed="${done}"
-              aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}"><span>${svg('check', 16, 3)}</span></button>`}
+              aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}" ${raw(isLocked(m) ? 'disabled' : '')}><span>${isLocked(m) ? svg('lock', 14, 2.4) : svg('check', 16, 3)}</span></button>`}
     </li>`;
 }
 
@@ -271,6 +285,7 @@ function row(m) {
 function gettingThere(m) {
   if (!hasLocation(m)) {
     if (m.travel?.departs && !m.address) return m.place ? 'Not on the map' : 'Not known yet';
+    if (m.shift) return 'You’re home';
     if (!m.address) return m.category === 'plans' ? 'Not known yet' : 'From anywhere';
     return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
   }
@@ -324,7 +339,8 @@ function openCard(id) {
       ${m.place && m.place !== whereIs(m) && html`<p class="card-place">${m.place}</p>`}
       ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
     </div>`}
-    ${!m.upcoming && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
+    ${isLocked(m) && html`<button type="button" class="card-action locked" disabled>Pays +${dollars(m.reward)} after ${m.shift.to}</button>`}
+    ${!m.upcoming && !isLocked(m) && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
       ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
     </button>`}
     ${m.cold && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
@@ -373,6 +389,36 @@ function openLocationHelp() {
   renderPill();
 }
 
+// When Apple Health hasn't told by 10:00. Once a day; after that, it's under the Sleep bar.
+function askSleep() {
+  const now = new Date();
+  const isFree = state.selectedId === null && settings.hidden && !banner.classList.contains('show') && !document.hidden;
+  if (!isLive() || !isFree || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
+  if (read(ASKED_KEY) === characterDay() || getStats().hours) return;
+  write(ASKED_KEY, characterDay());
+  state.selectedId = SLEEP;
+  state.fromSafehouse = false;
+  card.style.setProperty('--color', STATS.sleep.color);
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg('moon', 18, 2.4)}</span>
+      <span class="card-category">Sleep</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    <h2 class="card-title">How’d you sleep?</h2>
+    <p class="card-when">Pick the hours you slept last night.</p>
+    ${sleepOptions()}`);
+  showCard();
+}
+
+function slept(hours) {
+  setSlept(characterDay(), hours);
+  changeSleep(false);
+  if (state.selectedId === SLEEP) closeCard();
+  renderHud();
+  syncNow();
+}
+
 function renderSafehouse() {
   const missions = inSafehouse(state.missions);
   const left = countLeft(missions);
@@ -417,8 +463,9 @@ function closeCard() {
 
 function toggle(id) {
   const m = find(id);
-  if (!m || m.upcoming) return;
+  if (!m || m.upcoming || isLocked(m)) return;
   const wasDone = isDone(id);
+  const statsBefore = getStats();
   const inList = state.selectedId === SAFEHOUSE || state.fromSafehouse;
   // A reminder that is also in the calendar or an email has to be marked as completed too.
   const reminders = m.ids.filter((other) => other !== id && other.startsWith('reminder-') && !isDone(other));
@@ -430,7 +477,29 @@ function toggle(id) {
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
   }
-  if (wasDone) hideBanner(); else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`);
+  if (wasDone) hideBanner(); else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`, raisedStat(m, statsBefore));
+}
+
+// The stat that went up by finishing this, for the banner. A second gym mission on one day, or a
+// fourth meal, doesn't raise anything.
+function raisedStat(m, statsBefore) {
+  const name = STAT_OF[m.category];
+  if (!name) return null;
+  if (getStats()[name] > statsBefore[name]) return { name, text: `+${STATS[name].label}` };
+  return statsBefore[name] >= 100 ? { name, text: `${STATS[name].label} is full` } : null;
+}
+
+// "+ Hit the gym" and "+ Ate a proper meal"
+function quickAdd(kind) {
+  // If it's on today's list, finish that one, so it isn't waiting there any more.
+  const planned = kind === 'gym' && state.missions.find((m) => m.category === 'gym' && !m.upcoming && !m.cold && !isDone(m.id));
+  if (planned) { toggle(planned.id); return; }
+  const mission = quickMission(kind);
+  if (!mission) return;
+  const statsBefore = getStats();
+  complete(mission);
+  afterChange([mission.id], false);
+  showBanner(kind === 'gym' ? 'Good session' : 'Well fed', kind === 'gym' ? 'Gym' : 'A proper meal', `+${dollars(mission.reward)}`, raisedStat(mission, statsBefore));
 }
 
 // Only for cold cases: no cash, and it's gone.
@@ -469,13 +538,14 @@ function syncBlips() {
 }
 
 let bannerTimer = 0;
-function showBanner(headline, title, cash) {
+function showBanner(headline, title, cash, stat) {
   clearTimeout(bannerTimer);
   render(banner, html`
     <div class="banner-in">
       <strong>${headline}</strong>
       <span class="banner-title">${title}</span>
       ${cash && html`<span class="banner-cash">${cash}</span>`}
+      ${stat && html`<span class="banner-stat" style="--color:${STATS[stat.name].color}">${svg(STATS[stat.name].icon, 18, 2.4)}${stat.text}</span>`}
     </div>`);
   banner.classList.add('show');
   bannerTimer = setTimeout(hideBanner, BANNER_TIME);
@@ -494,7 +564,7 @@ function showMissions() {
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
   if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();
-  else if (state.selectedId !== null && state.selectedId !== LOCATION && !find(state.selectedId)) closeCard();
+  else if (state.selectedId !== null && ![LOCATION, SLEEP].includes(state.selectedId) && !find(state.selectedId)) closeCard();
   renderHud();
   renderStory();
   syncBlips();
@@ -503,7 +573,7 @@ function showMissions() {
 
 // Adds blips as the answers come in, about one a second.
 function findPlaces() {
-  const addresses = () => [homeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address)].filter(Boolean);
+  const addresses = () => [homeLookup(), officeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address)].filter(Boolean);
   const isOnMap = (m) => Boolean(m) && hasLocation(m);
   lookUpMissing(addresses, (address) => {
     const before = isOnMap(find(state.selectedId));
@@ -522,8 +592,10 @@ async function syncNow() {
   renderPill();
   const slowTimer = setTimeout(() => { state.slow = true; renderStory(); renderPill(); }, SLOW_AFTER);
   try {
-    await sync();
+    const result = await sync();
     state.syncProblem = null;
+    syncImages(result?.images).then((changed) => { if (changed) renderHud(); })
+      .catch((error) => console.warn('Could not sync the images yet', error));
   } catch (error) {
     if (!error.code) console.error(error);
     state.syncProblem = Object.hasOwn(TROUBLE, error.code) ? error.code : 'server';
@@ -532,12 +604,15 @@ async function syncNow() {
   state.syncing = false;
   state.slow = false;
   showMissions();
+  askSleep();
 }
 
 async function changeSettings() {
   const changed = await openSettings();
   if (!changed) return;
   closeCard();
+  if (!getSettings()?.url) await forgetImages(); // I forgot the connection
+  resetPortrait();
   state.syncProblem = null;
   openCurrentGame();
   showMissions();
@@ -588,7 +663,7 @@ function offerUpdate() {
 }
 
 function update(options) {
-  switchVersion({ tab: state.tab, scroll: $('#missions-view').scrollTop }, options);
+  switchVersion({ tab: state.tab, scroll: $(`#${state.tab}-view`).scrollTop }, options);
 }
 
 /* ---------- Start ---------- */
@@ -596,17 +671,20 @@ function update(options) {
 app.addEventListener('click', (event) => {
   const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-close], [data-settings], #scrim');
   if (!target) return;
-  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action } = target.dataset;
+  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
   else if (dropId) dropCase(dropId);
+  else if (action === 'slept') slept(Number(hours));
   else if (action) act(action);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
 swipeDown(card, closeCard);
+// Past the portrait, the stats would run through the title.
+$('#character-view').addEventListener('scroll', ({ target }) => { app.classList.toggle('scrolled', target.scrollTop > 60); }, { passive: true });
 
 let stopLocation = () => {};
 function startLocation() {
@@ -616,6 +694,7 @@ function startLocation() {
     if (state.locationOff) { state.locationOff = false; renderPill(); }
     saveLastPosition(position);
     map?.setMe(position);
+    if (noticeOffice(position)) showMissions();
     refreshTravel();
   }, (error) => {
     // A timeout just means the fix is slow; only a refusal (or no GPS) is "off".
@@ -652,6 +731,7 @@ async function loadMap() {
 
 async function start() {
   watchForUpdates(offerUpdate);
+  await loadImages();
   const firstRun = !getSettings();
   if (firstRun) {
     renderHud();
@@ -659,9 +739,9 @@ async function start() {
     openCurrentGame();
   }
   const place = takePlace(); // after switching to a new version
-  if (place?.tab === 'missions') setTab('missions');
+  if (['missions', 'character'].includes(place?.tab)) setTab(place.tab);
   showMissions();
-  if (place) $('#missions-view').scrollTop = place.scroll;
+  if (place) $(`#${state.tab}-view`).scrollTop = place.scroll;
   startLocation();
   if (!firstRun) syncNow(); // connecting has just done that
   loadMap();

@@ -18,6 +18,7 @@ export const CATEGORIES = {
   bike:      { label: 'Bike',        icon: 'bike',      color: '#2de2c9', reward: 300, local: true },
   travel:    { label: 'Travel',      icon: 'plane',     color: '#8fd3ff', reward: 400 },
   plans:     { label: 'Plans',       icon: 'glass',     color: '#ff5c9d', reward: 250 },
+  meal:      { label: 'Meal',        icon: 'utensils',  color: '#c3e86b', reward: 50 },
   // `stars` is how much it raises the wanted level when overdue. The others count for 1.
   debt:      { label: 'Debt',        icon: 'warning',   color: '#ff5c5c', reward: 500, stars: 2 },
   other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
@@ -36,6 +37,54 @@ export const CHAPTERS = [
 ];
 
 export const MAX_STARS = 5;
+
+/* ---------- My character, see character.js ---------- */
+
+// What counts for a stat when it's finished: these categories, and "Clock in". Code.gs has the same list.
+export const KINDS = ['gym', 'meal', 'work', 'shift', 'plans'];
+
+export const STATS = {
+  fitness: { label: 'Fitness', icon: 'dumbbell',  color: '#2de2c9' },
+  energy:  { label: 'Energy',  icon: 'bolt',      color: '#ffd23d' },
+  sleep:   { label: 'Sleep',   icon: 'moon',      color: '#7aa7ff' },
+  hustle:  { label: 'Hustle',  icon: 'briefcase', color: '#ffae6b' },
+  respect: { label: 'Respect', icon: 'users',     color: '#ff5c9d' },
+};
+export const STAT_OF = { gym: 'fitness', meal: 'energy', work: 'hustle', shift: 'hustle', plans: 'respect' };
+
+export const CHARACTER = {
+  start: 50,
+  lowest: 5,       // no stat gets to zero
+  gymGoal: 4,      // days a week, Monday to Sunday
+  perGym: 1.5,     // up to the goal
+  perMissedGym: 1, // on Sunday night, for each day under the goal
+  tripPauses: 3,   // a week with this many days away has no goal
+  perMeal: 5,
+  mealsADay: 3,    // more don't count
+  energyKept: 0.85, // how much of the distance to 50 is left after a night
+  perShift: 2,
+  perWork: 1,      // other work missions, at most 2 a day
+  perMissedShift: 1,
+  workdays: 5,     // Monday to Friday
+  perPlan: 6,
+  quietDays: 14,   // this long without friends is fine
+  perQuietDay: 0.5,
+};
+// The body, from the first one to the last, and the Fitness at which each begins.
+export const STAGES = [
+  { id: 'skinny', label: 'Skinny', from: 0 },
+  { id: 'lean',   label: 'Lean',   from: 20 },
+  { id: 'normal', label: 'Normal', from: 40 },
+  { id: 'fit',    label: 'Fit',    from: 60 },
+  { id: 'buff',   label: 'Buff',   from: 80 },
+];
+export const STREAKS = [2, 4, 8]; // perfect weeks in a row, for a stronger glow each time
+// Points for hours of sleep, with a straight line in between
+export const SLEEP_SCORE = [[3, 20], [4.5, 35], [5.5, 50], [6.5, 72], [7, 100], [9, 100], [10, 85], [12, 60]];
+export const SLEEP_OPTIONS = [[4.5, 'Under 5h'], [5.5, '5–6h'], [6.5, '6–7h'], [7.5, '7–8h'], [8.5, '8h+']];
+export const ASK_SLEEP_FROM = 10; // o'clock, when Apple Health hasn't told by then
+export const QUICK = { meal: 20, gym: 300 }; // what the quick buttons pay
+export const OFFICE = { nearKm: 0.3, from: '07:00', to: '18:00' }; // seen here then: an office day
 
 export const MAP = {
   // Where the map opens until the phone reports a position (Nørrebro).

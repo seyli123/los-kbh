@@ -18,7 +18,8 @@ fake cash; overdue chores raise a wanted level.
 | Extra: the safehouse, and upcoming plans greyed out | Done, tested on the owner's iPhone |
 | Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
-| Extra: travel, leave-by times, trips, and fewer plain stars | Built. **The owner has to update `Code.gs`, and test it** |
+| Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
+| Extra: the CHARACTER tab, "Clock in", meals and sleep | Built (13 December 2026). **The owner has to update `Code.gs`, make `Missions Sleep`, and test it** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -30,13 +31,15 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Sync Automation`** runs it silently every 15 minutes from 7:00 to 23:00, and when
   the owner closes Reminders, Calendar or the Claude app.
 - **`Missions Morning`** runs it at **7:00** and shows the notification.
+- **`Missions Sleep`** (to be made) posts last night's sleep when the owner closes one of those apps.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
 ## Rules
 
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
-  missions, or personal data (email addresses, home address, names from emails).
+  missions, or personal data (email addresses, home or office address, names from emails, the
+  character images).
   Examples and sample data must be made up.
 - **Ask before committing and pushing,** unless the owner's message already says to. A push to
   `main` updates the live site.
@@ -123,6 +126,19 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Fewer stars:** calendar events go through the email rules too (`eventCategory_`), and
   `NOTE_RULES` has about 100 extra words for reminders and events.
 
+## What came after travel: the character
+
+- **The third tab** (`js/character-screen.js`): the portrait, name, cash, stars and five stats.
+  `js/character.js` has the rules and the lines under the bars, `CHARACTER` in `js/config.js` the numbers,
+  and `README.md` a table.
+- **Portraits:** silhouettes drawn in `js/silhouettes.js`, or the owner's own images
+  (`js/portraits.js`), with a crossfade when the body changes.
+- **"Clock in"** (`clockIn_` in `Code.gs`, `WORK` at its top): every working day, locked until 17:00.
+- **The `meal` category** (`isMeal_`), and two quick buttons: "Hit the gym" and "Ate a proper meal".
+- **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
+- **Settings:** office address, character name and images.
+- **The banner** says which stat went up (`raisedStat`).
+
 ## Decisions
 
 Where these differ from the original brief, these win.
@@ -194,6 +210,34 @@ Where these differ from the original brief, these win.
   from anywhere, so they don't get the note.
 - **The owner's real trips don't belong in this repo,** also not as an example or in a test. Use
   Rome and Lisbon.
+
+### The character
+
+- **The script keeps facts, the app works out the stats** (`log_` and `stats`). So two browsers can't
+  disagree, undo is exact, and changing a number also changes the past.
+- **The facts are the finished missions themselves.** `done:<id>` has the kind as a third part. Only
+  sleep (`sleep:<day>`) and days off (`off:<day>`) have their own properties. `since` is the first day.
+- **An older script can't take the kind** or the `gym-` and `meal-` ids. `sync()` keeps those until an
+  answer has a `log`. Keep that working when adding a kind.
+- **Never punish.** Energy can't go below 50, meals never give a star and disappear the next day,
+  nothing goes below 5, and the lines never say what went wrong. A test checks the words.
+- **Gym days, not sessions.** The same one in the calendar and as a reminder would count twice.
+- **A week with 3 or more days of a trip has no gym goal,** and the streak waits. The owner said yes.
+- **The streak counts the current week** as soon as it has 4.
+- **Hustle only drops for days the script has seen** (`known`), because it could have been a trip.
+- **"Clock in" is at the office once the phone was near it that day** (`noticeOffice`). A web app can't
+  see the location while it's closed. Not completing it only lowers Hustle by 1.
+- **Days off:** trips, Danish public holidays, `EXTRA_DAYS_OFF`, and all-day events with only a word like
+  "Ferie" or "Syg" as the title (`DAY_OFF`). Like trips, they are remembered once they have begun.
+- **`Missions Sleep` is its own shortcut.** iOS blocks Health while the phone is locked, and in Missions
+  Sync that would also stop the reminders and the notification. So it has no time of day either.
+- **The script adds up the sleep,** from 18:00 to 18:00 like the Health app. Samples of the iPhone and
+  the Watch overlap, and "In Bed" isn't sleep. It accepts English and Danish names.
+- **Images are in User Properties,** not in Drive: Drive needs a permission for all files, and then
+  `setup` would have to run again. It's a separate 500 KB, so the app makes each image a JPEG of at
+  most 90,000 characters. Script Properties only has the hashes.
+- **Sending an image needs `fetch`.** JSONP can't do a POST. Getting one works with both.
+- **The tab bar has the text under the icon,** because three tabs don't fit next to each other.
 
 ### Safehouse and upcoming
 
@@ -356,8 +400,11 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**Travel and trips:** the owner pastes `Code.gs` and redeploys, and reports titles that still get a star
-or a wrong place. Those words go in `NOTE_RULES` or `KNOWN_PLACES`, with a test.
+**The character:** the owner pastes `Code.gs`, redeploys it as a new version, makes `Missions Sleep`, and
+tests it. Not tried on a real iPhone: Health data, the photo picker, and how the images look. The
+action names and the Health settings in the Missions Sleep guide were not checked on a phone.
+
+**Travel and trips:** the owner reports titles that still get a star or a wrong place. Those words go in `NOTE_RULES` or `KNOWN_PLACES`, with a test.
 
 **Open, known limits of travel and trips:**
 
@@ -400,6 +447,12 @@ WebKit doesn't pass requests to `page.route`, so leave out `?sw` when faking the
 
 Travel and trips were checked in WebKit at 393×852 and 375×600, with made-up missions in the app's
 cache: the flight card, the icons, the strip and the notes. Not with a real calendar or ticket.
+
+The character was checked in WebKit and Chromium at 393×852 and 375×667, with the real `Code.gs`
+behind a faked script.google.com: the sleep card, settings, images in two browsers, the quick buttons,
+the office, 17:00 with the card open, the crossfade, Reduce Motion, offline, forgetting the connection,
+and going from the older script to the new one. `server()` in `tests/code.test.mjs` leaves "Clock in"
+out, unless it gets `job: true`.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

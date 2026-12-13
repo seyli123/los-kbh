@@ -1,10 +1,12 @@
 // Where missions come from, and everything we work out about them.
-import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, RIDES } from './config.js';
+import { dayOf } from './character.js';
+import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { areaOf, findPlace, partsOf, tidyAddress } from './places.js';
+import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped } from './store.js';
-import { SAMPLE_HOME, sampleMissions } from './sample-data.js';
-import { getCached, getHome, isLive } from './sync.js';
+import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
+import { getCached, getHome, getMine, isLive } from './sync.js';
 
 // What we have right now: the last sync, or the demo. sync() in sync.js fetches new ones.
 export function loadMissions() {
@@ -30,6 +32,39 @@ function comingUp(m) {
 export const homeLookup = () => (isLive() && getHome() ? tidyAddress(getHome()) : null);
 export const homeSpot = () => (isLive() ? homeLookup() && findPlace(homeLookup()) : SAMPLE_HOME);
 
+/* ---------- Work ---------- */
+
+const AT_OFFICE_KEY = 'missions.atOffice.v1'; // the last day I was seen there
+export const officeLookup = () => (isLive() && getMine('office') ? tidyAddress(getMine('office')) : null);
+export const officeSpot = () => officeLookup() && findPlace(officeLookup());
+
+// Being near the office once is enough for the whole day, because the app can't look while it's
+// closed. Returns true when that is news.
+export function noticeOffice(me, now = new Date()) {
+  const office = officeSpot();
+  if (!office || read(AT_OFFICE_KEY) === dayOf(now)) return false;
+  const time = clock(now);
+  if (time < OFFICE.from || time >= OFFICE.to || distanceKm(me, office) > OFFICE.nearKm) return false;
+  write(AT_OFFICE_KEY, dayOf(now));
+  return true;
+}
+const clock = (date) => date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// "Clock in" is at the office when I've been there today, and otherwise at home.
+function workplace(m) {
+  if (!m.shift) return {};
+  const office = read(AT_OFFICE_KEY) === m.dueDate && officeSpot();
+  return office
+    ? { lat: office.lat, lng: office.lng, area: office.area, address: officeLookup(), place: `The office, ${officeLookup()}` }
+    : { place: 'From home' };
+}
+
+// It only pays when the working day is over.
+export const isLocked = (m, now = new Date()) => Boolean(m?.shift) && !isDone(m.id) && clock(now) < m.shift.to;
+
+// What the script knows about my character's days, see character.js.
+export const loadLog = () => (isLive() ? getCached()?.log : sampleLog());
+
 // Finished missions stay for the rest of the day. Yesterday's appointments can
 // still be in the last sync when the phone is offline.
 function isCurrent(m) {
@@ -47,7 +82,8 @@ function located(m) {
   return { lat: spot?.lat ?? null, lng: spot?.lng ?? null, area };
 }
 
-function normalise(m) {
+function normalise(original) {
+  const m = { ...original, ...workplace(original) };
   // The same errand can come back under another id, e.g. first from an email and
   // then from the calendar. Use the id it was finished under.
   const ids = [m.id, ...(m.aliases || [])];
@@ -173,6 +209,7 @@ function when(m) {
   const days = m.dueDate ? daysFromToday(m.dueDate) : 0;
   if (m.overdue) return days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue` : 'Overdue';
   if (m.leave) return leaveText(m);
+  if (m.shift) return `${m.shift.from}–${m.shift.to}`;
   if (m.time) return m.time;
   if (days > 0) return `Due ${shortDate(m.dueDate)}`;
   return 'Any time today';

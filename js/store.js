@@ -1,5 +1,6 @@
 // Saved progress: cash, finished missions, and the last known position. For my real
 // missions, the script has the game too, see sync.js. This copy works without internet.
+import { KINDS } from './config.js';
 import { read, write } from './storage.js';
 
 // The demo and my real missions each have their own game, so real life starts at $0.
@@ -28,14 +29,24 @@ export const doneAt = (id) => (isDone(id) ? new Date(game.done[id].at) : null);
 
 export const isDropped = (id) => isDone(id) && Boolean(game.done[id].dropped);
 
-// My real game, also while the demo is open: { id: { reward, at, dropped } }
+// Everything finished in the open game, for my character.
+export const allDone = () => game.done;
+
+// What it counts for, if anything.
+const kindOf = (mission) => (mission.shift ? 'shift' : KINDS.find((kind) => kind === mission.category));
+
+// My real game, also while the demo is open: { id: { reward, at, dropped, kind } }
 export const liveDone = () => readGame(GAME_KEYS.live).done;
 
-// Takes over the game from the script. It only knows about the missions in `ids`.
-export function updateLiveGame({ cash, done }, ids) {
+// Takes over the game from the script. It only knows about the missions in `ids`, and about
+// everything since `since` that counts for my character.
+export function updateLiveGame({ cash, done, since }, ids) {
   const live = { cash, done: liveDone() };
-  for (const id of ids) {
-    if (Object.hasOwn(done, id)) live.done[id] = done[id]; else delete live.done[id];
+  const counted = since ? Object.keys(live.done).filter((id) => live.done[id].kind && live.done[id].at >= since) : [];
+  for (const id of new Set([...ids, ...counted, ...Object.keys(done)])) {
+    const { kind } = live.done[id] || {};
+    // An older script doesn't send the kind back.
+    if (Object.hasOwn(done, id)) live.done[id] = { ...(kind && { kind }), ...done[id] }; else delete live.done[id];
   }
   write(GAME_KEYS.live, live);
   if (key === GAME_KEYS.live) game = live;
@@ -43,7 +54,8 @@ export function updateLiveGame({ cash, done }, ids) {
 
 export function complete(mission) {
   if (isDone(mission.id)) return;
-  game.done[mission.id] = { reward: mission.reward, at: new Date().toISOString() };
+  const kind = kindOf(mission);
+  game.done[mission.id] = { reward: mission.reward, at: new Date().toISOString(), ...(kind && { kind }) };
   game.cash += mission.reward;
   write(key, game);
 }

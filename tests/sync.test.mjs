@@ -10,8 +10,8 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } }); // a failed fetch doesn't try JSONP
 
-const { connect, forget, getHome, noteChange, setHome, sync } = await import('../js/sync.js');
-const { complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
+const { connect, forget, getCached, getHome, getMine, getSlept, noteChange, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
+const { allDone, complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
 const KEY = 'test-key-0123456789abcdef';
@@ -206,4 +206,92 @@ test('sends many changes in parts', async () => {
   await sync();
   assert.deepEqual(requests.map((r) => r.done.split(',').length), [40, 40, 10]);
   assert.equal(getCash(), 9000);
+});
+
+/* ---------- My character ---------- */
+
+// The new script, also a stand-in
+const DAY = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Copenhagen' });
+let mine;
+let raws;
+function newScript(params) {
+  raws.push(params);
+  for (const name of ['home', 'office', 'name', 'sleep']) if (params[name] !== undefined) mine[name] = params[name];
+  for (const text of params.done?.split(',') || []) {
+    const [id, reward, seconds, kind] = text.split('.');
+    game[id] = { reward: Number(reward) || 0, at: new Date(seconds * 1000).toISOString(), ...(kind && { kind }) };
+  }
+  for (const id of params.undone?.split(',') || []) delete game[id];
+  const known = list.flatMap((m) => [m.id, ...m.aliases]);
+  return { ok: true, missions: list, home: '', office: '', name: '', ...mine, log: { since: DAY, date: DAY, days: {} }, images: {},
+    cash: Object.values(game).reduce((sum, d) => sum + d.reward, 0),
+    done: Object.fromEntries(Object.entries(game).filter(([id, d]) => known.includes(id) || d.kind)) };
+}
+const gym = { ...mission('mail-a'), category: 'gym' };
+const meal = { id: `meal-${DAY}-1`, category: 'meal', reward: 20 };
+
+test('what counts for the character is told with its kind, and shared', async () => {
+  mine = {}; raws = []; answer = newScript;
+  finish(gym);
+  finish(meal);
+  finish({ ...mission('work-x'), category: 'work', shift: { from: '09:00', to: '17:00' } });
+  finish(list[2]);
+  await sync();
+  assert.deepEqual(Object.fromEntries(Object.entries(game).map(([id, d]) => [id, d.kind])), { 'mail-a': 'gym', [meal.id]: 'meal', 'work-x': 'shift', 'mail-c': undefined });
+  newBrowser();
+  await open();
+  assert.equal(getCash(), 320);
+  assert.equal(allDone()[meal.id].kind, 'meal', 'also what is on no list');
+  unfinish(meal.id);
+  await sync();
+  assert.ok(!game[meal.id]);
+  assert.equal(getCash(), 300);
+});
+
+test('undone in one browser is undone in the other', async () => {
+  mine = {}; raws = []; answer = newScript;
+  finish(meal);
+  await sync();
+  delete game[meal.id];
+  await sync();
+  assert.ok(!isDone(meal.id));
+  assert.equal(getCash(), 0);
+});
+
+test('waits for the new script with what the old one does not understand', async () => {
+  mine = {}; raws = [];
+  finish(gym);
+  finish(meal);
+  setMine('office', 'Eksempelvej 2, 1000 København K');
+  setSlept(DAY, 7.5);
+  requests = [];
+  const sentToOld = [];
+  answer = (params) => { if (params.done) sentToOld.push(params.done); return script({ ...params, sleep: undefined }); };
+  await sync();
+  assert.equal(requests[0].done, 'mail-a', 'the meal stays here');
+  assert.ok(sentToOld.every((text) => /^mail-a\.100\.\d{10}$/.test(text)), 'an old script refuses the kind');
+  assert.deepEqual([getCash(), allDone()['mail-a'].kind, isDone(meal.id)], [120, 'gym', true], 'and nothing is lost meanwhile');
+  assert.equal(requests.length, 1, 'without asking again and again');
+  await sync();
+  assert.equal(getCash(), 120);
+  answer = newScript;
+  await sync();
+  assert.deepEqual([game['mail-a'].kind, game[meal.id].kind], ['gym', 'meal']);
+  assert.deepEqual(mine, { office: 'Eksempelvej 2, 1000 København K', sleep: `${DAY}.7.5` });
+  assert.deepEqual([getCash(), getSlept().unsent, getMine('office')], [120, false, mine.office]);
+  raws = [];
+  await sync();
+  assert.deepEqual(raws, [{}], 'everything is told');
+  assert.equal(getCached().log.date, DAY);
+});
+
+test('the office and the name go with the connection', async () => {
+  mine = {}; raws = []; answer = newScript;
+  await connect({ url: URL_, key: KEY }, { name: 'Robin', office: 'Eksempelvej 2' });
+  assert.deepEqual(mine, { name: 'Robin', office: 'Eksempelvej 2' });
+  newBrowser();
+  await open();
+  assert.equal(getMine('name'), 'Robin');
+  forget();
+  assert.deepEqual(['home', 'office', 'name'].map(getMine), ['', '', '']);
 });

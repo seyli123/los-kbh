@@ -80,6 +80,9 @@ Fill in your **Home address** too, with the postcode. It puts your safehouse on 
 bills and everything else without a place wait for you. You can do this later under
 **Settings**, which also tells you if the address was found.
 
+The settings also have your **Office address**, your **Character name** and your **Character
+images**, see "Your character" below.
+
 Your real game starts at $0. The demo keeps its own cash.
 
 Use the app from your home screen, where it opens full screen: open its address in Safari, press
@@ -124,8 +127,13 @@ a new address.
   sent, and for your home not the floor or the door.
 - The script also keeps your game: which missions you finished, by id, when, and for how
   much. That makes it the same in every browser, and the 7:00 notification leaves them out.
-- Your phone's browser keeps the script's address, the key, your home address, the last list
-  and the places it found. **Forget this connection** in the settings removes them.
+- Your office address (`OFFICE`), your character's name (`NAME`) and your hours of sleep
+  (`sleep:` and the date) are in Script Properties too. Your office is looked up on the map like
+  your home.
+- Your character images are in the script's User Properties, which the editor doesn't show. They go
+  nowhere else, and never in this repo.
+- Your phone's browser keeps the script's address, the key, your addresses, your character's name
+  and images, the last list and the places it found. **Forget this connection** in the settings removes them.
 
 ### Flights, trips and places
 
@@ -135,15 +143,35 @@ a new address.
   the right last day, because that is when the "After your trip" notes stop.
 - To add a station or another place, copy a line in `KNOWN_PLACES`, at the top of the script.
 
-## 3. Reminders, calendar and the 7:00 notification
+### Your character
 
-You make three shortcuts in the **Shortcuts** app on your iPhone.
+Everything here is optional, under **Missions → Settings**.
+
+- **Office address**, with the postcode. Every working day has a "Clock in" mission that pays after
+  17:00. It's at home, until you open the app near the office between 7:00 and 18:00. Then it's at the
+  office for the rest of the day. The app can't see where you are while it's closed.
+- **Character name**, shown under the portrait.
+- **Character images**, one for each body. Press a tile and pick a photo. Upright images of 2:3
+  fit best, with the head near the top but not against it. The app cuts and shrinks them, and saves
+  them right away. They are sent to your script when the settings close, so you only do this once.
+  A body without an image keeps its silhouette.
+
+There is no "Clock in" during a trip, on Danish public holidays, on 5 June, 24 and 31 December, or on
+a day with an all-day event called "Ferie", "Day off", "Fri" or "Syg". To change the hours, the
+weekdays or the extra days off, edit `WORK` and `EXTRA_DAYS_OFF` at the top of the script.
+
+For your sleep, make the **Missions Sleep** shortcut in section 3. Without it, the app asks.
+
+## 3. Reminders, calendar, sleep and the 7:00 notification
+
+You make four shortcuts in the **Shortcuts** app on your iPhone.
 
 | Shortcut | What it does | Runs |
 | --- | --- | --- |
 | **Missions Sync** | Sends your reminders and the coming week of your calendar to the script, and completes the reminders you finished in the app | When another shortcut runs it, or by hand |
 | **Missions Sync Automation** | Runs Missions Sync, without showing anything | Every 15 minutes from 7:00 to 23:00, and when you close Reminders, Calendar or the Claude app |
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
+| **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -226,7 +254,36 @@ has no **Show Notification** or **Show Result**.
 > the key text from its result, and shows that as a notification with the title Missions. Run it
 > automatically every day at 7:00.
 
-Press play once in each of the three, and allow everything it asks for.
+#### Missions Sleep
+
+This is a separate shortcut, because iOS doesn't let a shortcut read Health while the iPhone is
+locked. In Missions Sync, that could stop your reminders and the 7:00 notification too.
+
+Create it:
+
+> Create a shortcut called Missions Sleep. Find all health samples where the type is Sleep and the
+> start date is in the last 2 days. Don't limit how many. For each one, make a dictionary with the
+> keys start, end and value, from its start date, its end date and its value. Write both dates in ISO
+> 8601 format with the time included.
+
+Then describe this change:
+
+> Keep all existing actions exactly as they are. Below the repeat, use Get Contents of URL with the
+> method POST and a JSON request body with one text field: sleep, with the results of the repeat. As
+> the very last action, add Stop and Output with Contents of URL.
+
+Tap the URL and paste the same address as in Missions Sync, with `?key=` and your key. Then describe
+the last change:
+
+> Keep all existing actions exactly as they are. Run this shortcut automatically, without asking and
+> without a notification, every time I close Reminders, Calendar or Claude.
+
+Compare it with the manual steps below, then see "Test Missions Sleep".
+
+It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
+the moment you fell asleep. The script only counts last night.
+
+Press play once in each of the four, and allow everything it asks for.
 
 ### The manual way
 
@@ -364,6 +421,42 @@ to 07:00.
 The number leaves out missions you finished in the app, also yesterday's. Tapping the
 notification opens Shortcuts, not the app; Apple doesn't let us change that.
 
+#### Missions Sleep, step by step
+
+Make a new shortcut called `Missions Sleep`:
+
+1. Add **Find Health Samples**. Set the type to **Sleep** (it can be called **Sleep Analysis**). Add
+   the filter **Start Date** **is in the last** **2 days**. Leave **Limit** off.
+2. Add **Repeat with Each**, for those **Health Samples**.
+3. Inside it, add a **Dictionary** with these Text items:
+
+   | Key | Value: Repeat Item → |
+   | --- | --- |
+   | `start` | Start Date, as ISO 8601 with time |
+   | `end` | End Date, as ISO 8601 with time |
+   | `value` | Value, such as Core, Deep, REM, Awake or In Bed |
+
+4. Below **End Repeat**, add **Get Contents of URL** with the same address as in Missions Sync. Set
+   **Method** to **POST** and **Request Body** to **JSON**, and add one **Text** field: `sleep`, with the
+   **Repeat Results**.
+5. Add **Stop and Output**, with **Contents of URL**.
+6. Let it run when **Reminders**, **Calendar** and **Claude** are closed, like in Missions Sync
+   Automation. Don't add a time of day, because the phone can be locked then.
+
+### Test Missions Sleep
+
+Open it and press play. Allow access to your sleep data. The result should look like this:
+
+```
+{"ok":true,"sleep":7.4,"samples":62}
+```
+
+`sleep` is how many hours you slept last night. Open the app, and the Sleep bar says the same. If
+`sleep` is `null`, the script found no sleep, and the app asks "How'd you sleep?" from 10:00.
+
+An iPhone without an Apple Watch or another sleep tracker often only knows when you were in bed.
+That doesn't count as sleep, so then the app keeps asking.
+
 ### Test Missions Sync
 
 Open Missions Sync and press play. Allow access to your reminders and calendar, and choose **Always Allow** when it
@@ -393,5 +486,7 @@ This shortcut has your key in it, so don't share it with anyone.
 | A reminder you finished in the app isn't completed | Look at the answer for `completeReminders`. If it isn't there, deploy the script as a **New version**. If the reminder is in it, check the filters in step 14, and that the dates in steps 4 and 16 have the same format |
 | A reminder you reopened is completed again | The script still has it as finished. Press undo in the app first, or give the reminder another date |
 | Finished reminders come back | Add the `completed` line. The filter in **Find Reminders** doesn't always work, so the script checks it too |
+| `"sleep":null` in Missions Sleep, but Health has your sleep | If `samples` is 0, check the type and the filter in step 1, and that Shortcuts may read your sleep, in the iPhone's settings for Health (look for data access, then Shortcuts). If it's more than 0, check the key names, the two dates, and that `value` has a word in it |
+| Missions Sleep says it can't read Health data | The iPhone was locked. It works the next time you close one of the apps |
 | No notification at 7:00 | Try it with the phone unlocked. If that works, iOS doesn't let the shortcut read your reminders or calendar while locked. In **Missions Morning**, replace **Run Shortcut** with **Get Contents of URL** and the address from step 8, and leave the method on GET. It then counts what the script already knows: new emails, but not today's calendar until Missions Sync Automation has run |
 | New reminders show up late in the app | Check in **Missions Sync Automation** that the automations are turned on. To send them right away, run **Missions Sync** by hand |

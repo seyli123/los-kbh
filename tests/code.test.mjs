@@ -12,30 +12,36 @@ const TODAY = '2026-12-14';
 const ME = 'Me <me@example.com>';
 const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
-function server({ mails = [], now = NOW } = {}) {
+// `job`: with the "Clock in" mission of every working day. Off, so the other tests don't see it.
+function server({ mails = [], now = NOW, job = false } = {}) {
   const props = new Map([['KEY', KEY]]);
+  const userProps = new Map();
   const log = { searches: [], triggers: [], console: [] };
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
   }
-  const store = {
-    getProperty: (k) => props.get(k) ?? null,
-    getProperties: () => Object.fromEntries(props),
-    setProperty: (k, v) => store.setProperties({ [k]: v }),
-    setProperties: (all) => Object.entries(all).forEach(([k, v]) => {
-      assert.ok(Buffer.byteLength(String(v)) <= 9 * 1024, `${k} is over 9 KB`);
-      props.set(k, String(v));
-    }),
-    getKeys: () => [...props.keys()],
-    deleteProperty: (k) => props.delete(k),
-  };
+  const storeOf = (map) => ({
+    getProperty: (k) => map.get(k) ?? null,
+    getProperties: () => Object.fromEntries(map),
+    setProperty(k, v) { this.setProperties({ [k]: v }); },
+    setProperties: (all) => {
+      Object.entries(all).forEach(([k, v]) => {
+        assert.ok(Buffer.byteLength(String(v)) <= 9 * 1024, `${k} is over 9 KB`);
+        map.set(k, String(v));
+      });
+      assert.ok([...map].reduce((sum, [k, v]) => sum + Buffer.byteLength(k + v), 0) <= 500 * 1024, 'the store is over 500 KB');
+    },
+    getKeys: () => [...map.keys()],
+    deleteProperty: (k) => map.delete(k),
+  });
+  const store = storeOf(props);
   const lock = { tryLock: () => true, releaseLock() {} };
   const output = (text) => ({ text, setMimeType(type) { this.type = type; return this; } });
   const context = vm.createContext({
     Date: FakeDate,
     console: Object.fromEntries(['log', 'warn', 'error'].map((l) => [l, (...a) => log.console.push([l, ...a])])),
-    PropertiesService: { getScriptProperties: () => store },
+    PropertiesService: { getScriptProperties: () => store, getUserProperties: () => storeOf(userProps) },
     LockService: { getScriptLock: () => lock, getUserLock: () => lock },
     ContentService: { createTextOutput: output, MimeType: { JSON: 'json', JAVASCRIPT: 'js' } },
     Utilities: {
@@ -73,9 +79,10 @@ function server({ mails = [], now = NOW } = {}) {
     },
   });
   vm.runInContext(CODE, context);
+  if (!job) vm.runInContext('WORK.days = []', context);
   const call = (name, event) => JSON.parse(context[name](event).text);
   return {
-    context, props, log,
+    context, props, userProps, log,
     get: (parameter = { key: KEY }) => call('doGet', { parameter }),
     post: (body, parameter = { key: KEY }) => call('doPost', { parameter, postData: { contents: JSON.stringify(body) } }),
     read: (mail) => {
@@ -261,7 +268,7 @@ test('finished missions need the key, a real id, and are forgotten in the end', 
   const s = server();
   assert.equal(s.get({ key: 'nope', done: 'mail-a' }).ok, false);
   has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x,mail-a.99999.1764000000,mail-a.1.2', undone: 'KEY,../KEY' }), { cash: 0 });
-  assert.deepEqual([...s.props.keys()], ['KEY']);
+  assert.deepEqual([...s.props.keys()], ['KEY', 'since']);
   s.props.set('done:mail-old', '2025-01-01T10:00:00.000Z 350');
   s.props.set('done:mail-new', '2026-12-01T10:00:00.000Z 200');
   s.context.refresh();
@@ -934,7 +941,7 @@ test('contacts no other service, and clears places saved by an earlier version',
   const s = server();
   s.props.set('places', '1').set('places.0', '{}');
   s.context.refresh();
-  assert.deepEqual([...s.props.keys()].sort(), ['KEY', 'mail', 'mail.0']);
+  assert.deepEqual([...s.props.keys()].sort(), ['KEY', 'mail', 'mail.0', 'since']);
 });
 
 test('finds Danish addresses in running text', () => {
@@ -1098,4 +1105,191 @@ test('calendar events go through the email rules too', () => {
     [['Robin', '', 'Remember the invoice'], 'bill'], [['Hent pakke'], 'parcel'], [['Review Q1'], 'work'], [['Anna', 'Salon Saks'], 'barber'], [['Change the light bulb'], 'home'],
     [['Musik trial ends'], 'subscription'], [['Something'], 'other'],
   ]) assert.equal(read(...args).category, category, args.join());
+});
+
+/* ---------- My character ---------- */
+
+const daysOfLog = (s) => s.get().log.days;
+const dayStart = (day, time = '08:00') => Date.parse(`${day}T${time}:00Z`);
+const seconds = (day, time) => dayStart(day, time) / 1000;
+
+test('every day counts what was finished, by kind', () => {
+  const s = server();
+  s.get({ key: KEY, done: [
+    `event-gym.300.${seconds('2026-12-14')}.gym`, `gym-2026-12-13.300.${seconds('2026-12-13')}.gym`,
+    `meal-2026-12-14-1.20.${seconds('2026-12-14')}.meal`, `meal-2026-12-14-2.20.${seconds('2026-12-14')}.meal`,
+    `mail-plan.250.${seconds('2026-12-13', '23:30')}.plans`, // after midnight in Copenhagen
+    `mail-bill.150.${seconds('2026-12-14')}`, `mail-odd.150.${seconds('2026-12-14')}.hacker`,
+  ].join() });
+  const { log, done, cash } = s.get();
+  assert.deepEqual(log, { since: TODAY, date: TODAY, days: { '2026-12-13': { gym: 1 }, '2026-12-14': { gym: 1, meal: 2, plans: 1 } } });
+  // What counted today comes along, also when it isn't on the list. Other finished ones don't.
+  assert.deepEqual(Object.keys(done).sort(), ['event-gym', 'mail-plan', 'meal-2026-12-14-1', 'meal-2026-12-14-2']);
+  assert.equal(done['event-gym'].kind, 'gym');
+  assert.equal(cash, 300 + 300 + 20 + 20 + 250 + 150 + 150);
+  s.get({ key: KEY, undone: 'event-gym,meal-2026-12-14-2' });
+  assert.deepEqual(daysOfLog(s)[TODAY], { meal: 1, plans: 1 });
+});
+
+test('"Clock in" is there on working days, and counts as a mission', () => {
+  const s = server({ job: true });
+  const { missions, left, stars } = s.get();
+  has(missions[0], { id: 'work-2026-12-14', title: 'Clock in', category: 'work', chapter: 'morning', time: '09:00', overdue: false, shift: { from: '09:00', to: '17:00' }, place: null, address: null });
+  assert.deepEqual([missions.length, left, stars], [1, 1, 0]);
+  assert.equal(s.post({ events: [] }).text, '1 mission today');
+  s.get({ key: KEY, done: `work-2026-12-14.500.${seconds(TODAY, '16:30')}.shift` });
+  assert.equal(s.get().left, 0);
+  assert.deepEqual(daysOfLog(s)[TODAY], { shift: 1 });
+  const on = (day) => server({ job: true, now: dayStart(day) }).get().missions.length;
+  for (const day of ['2026-12-19', '2026-12-20', '2026-12-24', '2026-12-25', '2026-12-31', '2027-01-01']) assert.equal(on(day), 0, day);
+  for (const day of ['2026-12-18', '2026-12-21', '2026-12-23', '2026-12-30']) assert.equal(on(day), 1, day);
+});
+
+test('Danish public holidays', () => {
+  const { context } = server();
+  // Maundy Thursday, Good Friday, Easter Monday, Ascension Day, Whit Monday
+  const moving = {
+    2026: ['04-02', '04-03', '04-06', '05-14', '05-25'],
+    2027: ['03-25', '03-26', '03-29', '05-06', '05-17'],
+    2028: ['04-13', '04-14', '04-17', '05-25', '06-05'],
+  };
+  for (const [year, days] of Object.entries(moving)) {
+    for (const day of days) assert.ok(context.isHoliday_(`${year}-${day}`), `${year}-${day}`);
+  }
+  for (const day of ['2026-05-01', '2027-04-23', '2026-12-28']) assert.ok(!context.isHoliday_(day), `${day} is a normal day`); // no Store Bededag any more
+});
+
+test('trips and days off have no "Clock in", and are remembered', () => {
+  for (const [event, off] of [
+    [{ title: 'In Rome', start: '2026-12-14', end: '2026-12-16T23:59', allDay: 'Yes' }, 'trip'],
+    [{ title: 'Ferie 🌴', start: '2026-12-14T00:00', end: '2026-12-16T23:59', allDay: 'Yes' }, 'free'],
+  ]) {
+    const s = server({ job: true });
+    s.post({ events: [event] });
+    assert.deepEqual(s.get().missions, [], off);
+    assert.equal(daysOfLog(s)[TODAY].off, off);
+    // The next day, the Shortcut doesn't send it any more.
+    const next = (day) => { const later = server({ job: true, now: dayStart(day) }); s.props.forEach((v, k) => later.props.set(k, v)); later.post({ events: [] }); return later; };
+    const second = next('2026-12-15');
+    assert.deepEqual(second.get().missions, []);
+    assert.deepEqual(daysOfLog(second), { '2026-12-14': { off }, '2026-12-15': { off } });
+    assert.equal(next('2026-12-17').get().missions.length, 1, 'back to work');
+  }
+  // A day that isn't off after all
+  const s = server({ job: true });
+  s.post({ events: [{ title: 'Syg', start: TODAY, allDay: 'Yes' }] });
+  assert.equal(s.get().missions.length, 0);
+  s.post({ events: [] });
+  assert.equal(s.get().missions.length, 1);
+  assert.deepEqual(daysOfLog(s), {});
+});
+
+test('only my own whole days off count', () => {
+  const { context } = server();
+  const off = (title, more) => Boolean(context.dayOffFromEvent_({ title, start: TODAY, allDay: 'Yes', ...more }));
+  for (const title of ['Ferie', 'ferie!', 'Day off', 'Fri', 'Feriefri', 'Sommerferie', 'Syg', 'Sick day', 'Vacation', 'Barns første sygedag']) assert.ok(off(title), title);
+  for (const title of ['Robin ferie', 'Fri entré', 'Book ferie', 'Holiday party', 'Offsite', 'Friday']) assert.ok(!off(title), title);
+  assert.ok(!off('Ferie', { start: `${TODAY}T10:00`, end: `${TODAY}T11:00`, allDay: 'No' }));
+});
+
+test('adds up the sleep of last night, without counting anything twice', () => {
+  const s = server();
+  const sample = (start, end, value) => ({ start, end, value });
+  const night = [
+    sample('2026-12-13T22:50:00+01:00', '2026-12-14T07:10:00+01:00', 'In Bed'),
+    sample('2026-12-13T23:00:00+01:00', '2026-12-14T02:00:00+01:00', 'Core'),
+    sample('2026-12-14T02:00:00+01:00', '2026-12-14T02:20:00+01:00', 'Awake'),
+    sample('2026-12-14T02:20:00+01:00', '2026-12-14T04:00:00+01:00', 'Deep'),
+    sample('2026-12-14T04:00:00+01:00', '2026-12-14T06:50:00+01:00', 'REM'),
+    sample('2026-12-13T23:30:00+01:00', '2026-12-14T06:30:00+01:00', 'Asleep'), // the iPhone's own guess
+    sample('2026-12-12T23:00:00+01:00', '2026-12-13T07:00:00+01:00', 'Core'),   // the night before
+  ];
+  // As the Shortcuts app sends a list: text, with one JSON object per line
+  assert.deepEqual(s.post({ sleep: night.map((x) => JSON.stringify(x)).join('\n') }), { ok: true, sleep: 7.83, samples: 7 });
+  assert.equal(daysOfLog(s)[TODAY].sleep, 7.83);
+  // Danish names
+  assert.equal(server().post({ sleep: [sample('2026-12-13T23:00', '2026-12-14T07:00', 'I sengen'), sample('2026-12-13T23:00', '2026-12-14T06:00', 'Kerne'), sample('2026-12-14T06:00', '2026-12-14T06:30', 'Vågen')] }).sleep, 7);
+  // Nothing useful: the app asks
+  for (const sleep of ['', [], [sample('2026-12-13T23:00', '2026-12-14T07:00', 'In Bed')], [sample('x', 'y', 'Core')], [sample('2026-12-13T23:00', '2026-12-14T07:00', '')]]) {
+    const empty = server();
+    assert.equal(empty.post({ sleep }).sleep, null);
+    assert.deepEqual(daysOfLog(empty), {});
+  }
+});
+
+test('sending sleep leaves the reminders and the calendar alone', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY }], events: [] });
+  s.post({ sleep: [{ start: '2026-12-13T23:00', end: '2026-12-14T07:00', value: 'Core' }] });
+  assert.equal(s.get().missions.length, 1);
+});
+
+test('Apple Health wins from a tap in the app', () => {
+  const s = server();
+  s.get({ key: KEY, sleep: '2026-12-14.5.5' });
+  assert.equal(daysOfLog(s)[TODAY].sleep, 5.5);
+  s.post({ sleep: [{ start: '2026-12-13T23:00', end: '2026-12-14T07:00', value: 'Core' }] });
+  s.get({ key: KEY, sleep: '2026-12-14.4.5' });
+  assert.equal(daysOfLog(s)[TODAY].sleep, 8);
+  for (const sleep of ['2026-12-15.7', '2026-11-01.7', '2026-12-13.99', '2026-12-13.0', 'x']) s.get({ key: KEY, sleep });
+  assert.deepEqual(Object.keys(daysOfLog(s)), [TODAY]);
+});
+
+test('meals are meals, and eating with others stays a plan', () => {
+  const { context } = server();
+  for (const title of ['Lunch', 'Cook dinner', 'Frokost', 'Lav aftensmad', 'Dinner', 'Eat a proper lunch', 'Meal prep', 'Madpakke', 'Cook pasta', 'Cook dinner for Robin']) {
+    assert.equal(context.reminderCategory_(title, ''), 'meal', title);
+    assert.equal(context.eventCategory_(title, '', ''), 'meal', title);
+  }
+  for (const title of ['Lunch with Robin', 'Frokost med holdet', 'Team lunch', 'Julefrokost', 'Dinner at Noma', 'Birthday dinner', 'Middag hos Alex', 'Dinner Robin', 'Book dinner', 'Brunch', 'Cook with Robin']) {
+    assert.equal(context.eventCategory_(title, '', ''), 'plans', title);
+  }
+  assert.equal(context.eventCategory_('Dinner', '', 'Restaurant Saks, Eksempelgade 1'), 'plans');
+  assert.equal(context.eventCategory_('Lunch', '', 'Home'), 'meal');
+  assert.equal(context.reminderCategory_('Buy milk for dinner', ''), 'groceries');
+  assert.equal(context.reminderCategory_('Clean the kitchen after lunch', ''), 'home');
+});
+
+test('a skipped meal never gives a star', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Lunch', due: '2026-12-13' }, { title: 'Cook dinner', due: TODAY }], events: [{ title: 'Lunch', start: '2026-12-16T12:00' }] });
+  const { missions, upcoming, stars } = s.get();
+  assert.deepEqual(missions.map((m) => m.title), ['Cook dinner']);
+  assert.deepEqual([stars, upcoming.length], [0, 0]);
+});
+
+test('the office and the name are as private as the home address', () => {
+  const s = server();
+  const mine = { home: 'Eksempelvej 1, 1000 København K', office: 'Eksempelvej 2, 1000 København K', name: 'Robin <b>' };
+  s.get({ key: KEY, ...mine });
+  has(s.get(), mine);
+  assert.deepEqual(s.get({ ...mine, key: 'nope' }), { ok: false, error: 'unauthorized' });
+  s.context.checkSetup();
+  for (const text of Object.values(mine)) assert.ok(!JSON.stringify(s.log.console).includes(text));
+  s.get({ key: KEY, office: '', name: ' ' });
+  has(s.get(), { home: mine.home, office: '', name: '' });
+});
+
+test('keeps five images apart from the missions, and gives one at a time', () => {
+  const s = server();
+  const image = (stage, c = 'A', length = 92000) => ({ stage, hash: c.toLowerCase().repeat(16), data: `/9j/${c.repeat(length - 4)}` });
+  const stages = ['skinny', 'lean', 'normal', 'fit', 'buff'];
+  for (const stage of stages) s.post({ image: image(stage) });
+  assert.deepEqual(Object.keys(s.get().images), stages);
+  assert.deepEqual(s.get({ key: KEY, image: 'fit' }), { ok: true, image: image('fit') });
+  assert.ok([...s.props.values()].every((v) => !v.includes('/9j/')), 'not in the store that every request reads');
+  // A smaller one leaves nothing behind
+  assert.equal(s.post({ image: image('fit', 'B', 9000) }).images.fit, 'b'.repeat(16));
+  assert.deepEqual(s.get({ key: KEY, image: 'fit' }).image, image('fit', 'B', 9000));
+  assert.equal([...s.userProps.keys()].filter((k) => k.startsWith('image:fit')).length, 2);
+  s.post({ image: { stage: 'fit' } });
+  assert.equal(s.get({ key: KEY, image: 'fit' }).image, null);
+  assert.equal(s.get().images.fit, undefined);
+  assert.equal([...s.userProps.keys()].filter((k) => k.startsWith('image:fit')).length, 0);
+  // Only with the key, and only JPEGs for a stage that exists
+  assert.deepEqual(s.get({ key: 'nope', image: 'buff' }), { ok: false, error: 'unauthorized' });
+  assert.deepEqual(s.post({ image: image('lean', 'C') }, {}), { ok: false, error: 'unauthorized' });
+  for (const bad of [image('huge'), { ...image('lean'), data: '<svg onload=alert(1)>' }, image('lean', 'A', 92001), { ...image('lean'), hash: 'x' }]) {
+    assert.deepEqual(s.post({ image: bad }), { ok: false, error: 'failed' });
+  }
 });

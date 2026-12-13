@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isWanted, leaveText, loadMissions, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isLocked, isWanted, leaveText, loadMissions, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -28,7 +28,7 @@ test('an overdue debt counts double, up to 5 stars', () => {
 
 test('every category has its own label, colour and icon', () => {
   for (const [name, category] of Object.entries(CATEGORIES)) {
-    assert.ok(category.label && category.color && category.reward >= 150, name);
+    assert.ok(category.label && category.color && category.reward >= (name === 'meal' ? 50 : 150), name);
     if (category.icon !== 'star') assert.notEqual(icon(category.icon), icon('star'), `${name} has no icon`);
   }
 });
@@ -211,3 +211,41 @@ test('while I am away, what can wait in Copenhagen says so', () => {
   assert.deepEqual(waiting('2026-12-12'), [], 'not before the trip');
   assert.deepEqual(waiting('2026-12-17'), []);
 });
+
+test('"Clock in" is at home, or at the office once I have been there', () => {
+  const at = (time, work) => {
+    mock.timers.enable({ apis: ['Date'], now: new Date(`2026-12-14T${time}:00`) });
+    try { return work(); } finally { mock.timers.reset(); }
+  };
+  const OFFICE = 'Eksempelgade 2, 1000 København K'; // made up
+  const shift = mission('work-2026-12-14', { title: 'Clock in', category: 'work', chapter: 'morning', time: '09:00', dueDate: '2026-12-14', shift: { from: '09:00', to: '17:00' }, bonus: 100 });
+  synced([shift]);
+  const load = () => loadMissions()[0];
+  const near = { lat: 55.6801, lng: 12.5801 };
+  at('10:00', () => {
+    assert.ok(!noticeOffice(near), 'no office address yet');
+    has(load(), { atHome: true, reward: 500 });
+    assert.equal(whenWhere(load()), '09:00–17:00 · From home');
+    saved.set('missions.office.v1', JSON.stringify({ address: OFFICE }));
+    assert.ok(!noticeOffice(near), 'not found on the map yet');
+    saved.set('missions.places.v1', JSON.stringify({ [OFFICE.toLowerCase()]: { lat: 55.68, lng: 12.58, area: 'Indre By' } }));
+    assert.ok(!noticeOffice({ lat: 55.69, lng: 12.58 }), 'a kilometre away');
+  });
+  at('06:00', () => assert.ok(!noticeOffice(near), 'too early'));
+  at('10:00', () => {
+    assert.ok(noticeOffice(near));
+    assert.ok(!noticeOffice(near), 'only news once');
+    has(load(), { atHome: false, lat: 55.68, area: 'Indre By' });
+    assert.equal(whenWhere(load()), '09:00–17:00 · Indre By');
+    assert.ok(isLocked(load()));
+  });
+  at('16:59', () => assert.ok(isLocked(load())));
+  at('17:00', () => {
+    assert.ok(!isLocked(load()));
+    complete(load());
+    assert.ok(!isLocked(load()));
+  });
+});
+function has(actual, expected) {
+  for (const [k, v] of Object.entries(expected)) assert.deepEqual(actual[k], v, k);
+}

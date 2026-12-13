@@ -27,7 +27,7 @@ const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
 // Plans and appointments show greyed out this many days before. Not the ones for work:
 // a week of meetings would fill the map.
 const UPCOMING_DAYS = 7;
-const NOT_UPCOMING = ['work'];
+const NOT_UPCOMING = ['work', 'meal'];
 // A reminder this many days overdue becomes a cold case. Those only raise the wanted level
 // when they are debts.
 const COLD_DAYS = 14;
@@ -36,6 +36,14 @@ const DONE_DAYS = 400;            // remember finished missions this long, like 
 // How much an overdue mission raises the wanted level, if not 1. Same as in js/config.js.
 const STARS = { debt: 2 };
 const MAX_STARS = 5;
+// My job. Every working day has a "Clock in" mission, except on trips, public holidays, these
+// extra days (month-day) and days with an all-day event like "Ferie", "Day off" or "Syg".
+const WORK = { days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00', bonus: 100 };
+const EXTRA_DAYS_OFF = ['06-05', '12-24', '12-31'];
+// What counts for the character in the app. js/config.js has the same list.
+const KINDS = ['gym', 'meal', 'work', 'shift', 'plans'];
+const STAGES = ['skinny', 'lean', 'normal', 'fit', 'buff'];
+const IMAGE_MAX = 92000; // characters per image, so five of them fit in 500 KB
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 5;
@@ -120,6 +128,7 @@ const TIPS = {
   subscription: 'Keep it, or cancel in time.',
   bike: 'Bring the bike, the keys and your phone.',
   plans: 'Say yes, then show up on time.',
+  meal: 'Sit down for it, without your phone.',
   flight: 'Passport · check in online',
   train: 'Have your ticket ready · check the platform',
   bus: 'Have your ticket ready · be there 15 minutes early',
@@ -151,38 +160,60 @@ const BRAIN = {
 
 // The app reads missions here: GET ?key=...  Add &callback=... for JSONP.
 // It also tells which missions I finished or undid since the last time, with
-// &done=id.reward.seconds,...&undone=id,... "drop" as the reward means I dropped it: it
-// pays nothing and is hidden. That is part of the GET because JSONP can't do a POST. The answer has the whole game, so every browser shows the same one.
-// &home=... saves my home address, which comes back in every answer. Never log it.
+// &done=id.reward.seconds.kind,...&undone=id,... "drop" as the reward means I dropped it: it
+// pays nothing and is hidden. The kind is one of KINDS, or left out. That is part of the GET because
+// JSONP can't do a POST. The answer has the whole game, so every browser shows the same one.
+// &home=, &office= and &name= save my addresses and my character's name, which come back in every
+// answer. Never log them. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
+// &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params) => {
+    if (params.image) return { image: loadImage_(params.image) };
     const today = today_();
     saveDone_(params);
-    if (params.home !== undefined) saveHome_(params.home);
+    Object.keys(PRIVATE).forEach((name) => { if (params[name] !== undefined) savePrivate_(name, params[name]); });
+    const slept = String(params.sleep || '').match(/^(\d{4}-\d\d-\d\d)\.(\d{1,2}(?:\.\d{1,2})?)$/);
+    if (slept) saveSleep_(slept[1], Number(slept[2]), 'tap');
+    noteDay_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
     const upcoming = buildUpcoming_(data, today);
-    // Only what the app can show: the finished ones that are on today's list.
-    const ids = missions.reduce((all, m) => all.concat(m.id, m.aliases), []);
-    const done = Object.fromEntries(ids.filter((id) => data.done.has(id)).map((id) => [id, data.done.get(id)]));
+    // Only what the app can show: the finished ones on today's list, and what counted today.
+    const ids = new Set(missions.reduce((all, m) => all.concat(m.id, m.aliases), []));
+    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
-    return Object.assign({ date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash, home: data.home }, count_(missions, data.done));
+    return Object.assign({
+      date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
+      log: log_(data, today), images: data.images,
+    }, data.mine, count_(missions, data.done));
   });
 }
 
-// The iOS Shortcut sends { "reminders": [...], "events": [...] } here: POST ?key=...
+// The iOS Shortcuts send { "reminders": [...], "events": [...] } here, and { "sleep": [...] }:
+// POST ?key=...
 //   reminder: { title, due, created, notes, location, completed }
 //   event:    { title, start, end, allDay, notes, location }
+//   sleep:    { start, end, value }, the samples from Apple Health. value is "Core", "In Bed"...
 // Dates are ISO 8601. Only the title is required. Each POST replaces the one
 // before it, but a list that isn't mentioned at all is kept. The answer has the text
-// for the 8:00 notification, and "completeReminders": the ones I finished or dropped in
+// for the 7:00 notification, and "completeReminders": the ones I finished or dropped in
 // the app, which the Shortcut then marks as completed on the phone.
+// The app itself sends { "image": { stage, hash, data } }, with a JPEG in base64. Without data,
+// the image is deleted.
 function doPost(e) {
   return respond_(e, () => {
+    const today = today_();
     const body = JSON.parse((e.postData && e.postData.contents) || '{}');
-    saveShortcut_(body);
+    if (body.image) return { images: saveImage_(body.image) };
+    if ('reminders' in body || 'events' in body) saveShortcut_(body);
+    if ('sleep' in body) {
+      const hours = sleepFromSamples_(body.sleep, today);
+      if (hours) saveSleep_(today, hours, 'health');
+      return { sleep: hours, samples: toList_(body.sleep).length };
+    }
+    noteDay_(today);
     const data = loadAll_();
-    const missions = buildMissions_(data, today_());
+    const missions = buildMissions_(data, today);
     return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(missions, data.done));
   });
 }
@@ -257,6 +288,7 @@ function refresh() {
   try {
     scanMail_();
     forgetPlaces_();
+    noteDay_(today_());
     forgetOldDone_();
   } finally {
     lock.releaseLock();
@@ -277,6 +309,12 @@ function checkSetup() {
   check('Notification', () => {
     const data = loadAll_();
     return count_(buildMissions_(data, today_()), data.done).text;
+  });
+  check('Character', () => {
+    const data = loadAll_();
+    const { since, days } = log_(data, today_());
+    const { sleep, off } = days[today_()] || {};
+    return `counting since ${since}, ${sleep ? `${sleep} hours of sleep` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${Object.keys(data.images).length} of ${STAGES.length} images`;
   });
 }
 
@@ -383,39 +421,42 @@ function loadAll_() {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
     done,
-    home: all.HOME || '',
+    mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
+    days: daysFrom_(all),
+    images: Object.fromEntries(STAGES.filter((stage) => all[IMAGE + stage]).map((stage) => [stage, all[IMAGE + stage].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
 }
 
-// Only here and in my browsers, never in the code. The app finds it on the map.
-function saveHome_(address) {
+// Only here and in my browsers, never in the code. The app finds the addresses on the map.
+const PRIVATE = { home: 'HOME', office: 'OFFICE', name: 'NAME' };
+function savePrivate_(name, value) {
   const props = PropertiesService.getScriptProperties();
-  const home = clean_(address, 150);
-  if (home) props.setProperty('HOME', home); else props.deleteProperty('HOME');
+  const text = clean_(value, name === 'name' ? 24 : 150);
+  if (text) props.setProperty(PRIVATE[name], text); else props.deleteProperty(PRIVATE[name]);
 }
 
 // Finished missions, one property each: "done:mail-18c2..." holds when, and the reward. That
 // way, two requests at the same time can't overwrite each other. A dropped one has "drop"
-// instead of a reward. My cash is the sum, so a
-// mission that two browsers finished, or sent twice, only pays once.
+// instead of a reward. The last part is the kind, if it counts for my character. My cash is the
+// sum, so a mission that two browsers finished, or sent twice, only pays once.
 const DONE = 'done:';
 const DROP = 'drop';
 const OLD_CASH = 'cash'; // what the missions paid that are forgotten by now
 
 function readDone_(value) {
-  const [at, reward] = value.split(' ');
-  return Object.assign({ at, reward: Number(reward) || 0 }, reward === DROP ? { dropped: true } : {});
+  const [at, reward, kind] = value.split(' ');
+  return Object.assign({ at, reward: Number(reward) || 0 }, reward === DROP ? { dropped: true } : {}, kind ? { kind } : {});
 }
 
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|reminder|event)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10}))?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|reminder|event|work|meal|gym)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
-  const done = read(params.done).map(([, id, reward, seconds]) => {
+  const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
-    return [DONE + id, `${at.toISOString()} ${reward || 0}`];
+    return [DONE + id, `${at.toISOString()} ${reward || 0}${KINDS.includes(kind) ? ` ${kind}` : ''}`];
   });
   if (done.length) props.setProperties(Object.fromEntries(done));
   read(params.undone).forEach(([, id]) => props.deleteProperty(DONE + id));
@@ -428,6 +469,7 @@ function forgetOldDone_() {
     props.setProperty(OLD_CASH, String((Number(props.getProperty(OLD_CASH)) || 0) + readDone_(v).reward));
     props.deleteProperty(k);
   });
+  props.getKeys().filter((k) => /^(sleep|off):/.test(k) && k.split(':')[1] < oldest).forEach((k) => props.deleteProperty(k));
 }
 
 // An earlier version looked addresses up here and saved the results. The app does that now.
@@ -451,6 +493,7 @@ function saveShortcut_(body) {
   if ('events' in body) {
     saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location']);
     saved.trips = trips_(saved, today_(), true);
+    saved.daysOff = daysOff_(saved, today_());
   }
   save_('shortcut', saved);
 }
@@ -469,6 +512,163 @@ function toList_(value) {
   return value && typeof value === 'object' ? [value] : [];
 }
 
+/* ========== My character ========== */
+
+// The script only keeps the facts of each day. The app turns them into Fitness, Energy, Sleep,
+// Hustle and Respect (js/character.js), so a rule can change without losing anything.
+
+// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, sleep, off } } }
+// since is the first day that counts, date is today. A day without anything is left out.
+function log_(data, today) {
+  const days = {};
+  const on = (day) => { days[day] = days[day] || {}; return days[day]; };
+  const since = data.days.since || today;
+  data.done.forEach((d) => {
+    if (!d.kind) return;
+    const day = on(day_(new Date(d.at)));
+    day[d.kind] = (day[d.kind] || 0) + 1;
+  });
+  Object.keys(data.days.sleep).forEach((day) => { on(day).sleep = data.days.sleep[day]; });
+  for (let day = since; day <= today; day = addDays_(day, 1)) {
+    const off = data.days.off[day] || (isHoliday_(day) ? 'holiday' : null);
+    if (off) on(day).off = off;
+  }
+  return { since, date: today, days };
+}
+
+// One property per day, for the same reason as the finished missions.
+const SLEEP = 'sleep:'; // "7.4 health" or "7.5 tap"
+const OFF = 'off:';     // "trip" or "free"
+function daysFrom_(all) {
+  const pick = (prefix, read) => Object.fromEntries(Object.keys(all).filter((k) => k.startsWith(prefix)).map((k) => [k.slice(prefix.length), read(all[k])]));
+  const oldest = addDays_(today_(), -DONE_DAYS);
+  return { since: all.since && all.since < oldest ? oldest : all.since, sleep: pick(SLEEP, parseFloat), off: pick(OFF, String) };
+}
+
+// Remembers whether today is a trip or a day off, because the calendar forgets. Also the first day.
+function noteDay_(today) {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('since')) props.setProperty('since', today);
+  const off = dayOff_(load_('shortcut', { reminders: [], events: [] }), today);
+  if (off) props.setProperty(OFF + today, off);
+  else if (props.getProperty(OFF + today)) props.deleteProperty(OFF + today);
+}
+
+function dayOff_(shortcut, day) {
+  const isNow = (range) => range.from <= day && range.to >= day;
+  return trips_(shortcut, day, true).some(isNow) ? 'trip' : daysOff_(shortcut, day).some(isNow) ? 'free' : null;
+}
+
+// "Ferie", "Day off" or "Syg", all day and as the whole title: { from, to }. "Robin ferie" isn't mine.
+const DAY_OFF = /^\P{L}*((sommer|vinter|efterårs|jule|påske)?ferie|feriefri|feriedag|feriefridag|fridag|fri|afspadsering|omsorgsdag|barsel|days? off|off( work)?|vacation|holidays?|annual leave|on leave|leave|pto|syg|sygedag|sygemeldt|barns? (første |1\. )?sygedag|sick( day| leave)?)\P{L}*$/iu;
+function dayOffFromEvent_(event) {
+  return isAllDay_(event) && DAY_OFF.test(clean_(event.title, 70)) ? daysOf_(event) : null;
+}
+
+// Like trips_: one that has begun isn't sent any more, so it's kept until it's over.
+function daysOff_(shortcut, today) {
+  const sent = (shortcut.events || []).map(dayOffFromEvent_).filter(Boolean);
+  const begun = (shortcut.daysOff || []).filter((d) => d.from < today && !sent.some((s) => s.from === d.from));
+  return begun.concat(sent).filter((d) => d.to >= today);
+}
+
+// Danish public holidays that can be on a weekday.
+function isHoliday_(day) {
+  const monthDay = day.slice(5);
+  if (['01-01', '12-25', '12-26'].concat(EXTRA_DAYS_OFF).includes(monthDay)) return true;
+  // Maundy Thursday, Good Friday, Easter Monday, Ascension Day, Whit Monday
+  const easter = easter_(Number(day.slice(0, 4)));
+  return [-3, -2, 1, 39, 50].some((n) => addDays_(easter, n) === day);
+}
+
+// Easter Sunday (the "anonymous Gregorian" method)
+function easter_(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return isoDay_(year, Math.floor(n / 31), (n % 31) + 1);
+}
+
+// Every working day. It pays after the last hour; the app checks that. The app also decides
+// whether it's at the office or at home, because only the phone knows where I am.
+function clockIn_(data, today) {
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  if (!WORK.days.includes(weekday) || isHoliday_(today) || dayOff_(data.shortcut, today)) return [];
+  return [Object.assign(missionFromItem_({
+    id: `work-${today}`, kind: 'shift', source: 'work', category: 'work', title: 'Clock in',
+    date: today, time: WORK.from, bonus: WORK.bonus, tip: `Your salary is ready after ${WORK.to}.`,
+  }, today), { shift: { from: WORK.from, to: WORK.to } })];
+}
+
+// Apple Health wins from what I tapped in the app.
+function saveSleep_(day, hours, from) {
+  const props = PropertiesService.getScriptProperties();
+  if (!(hours > 0 && hours <= 24) || day > today_() || day < addDays_(today_(), -2)) return;
+  if (from === 'tap' && /health$/.test(props.getProperty(SLEEP + day) || '')) return;
+  props.setProperty(SLEEP + day, `${Math.round(hours * 100) / 100} ${from}`);
+}
+
+// Hours asleep last night, or null. A night runs from 18:00 to 18:00, like in the Health app. The
+// iPhone and the Watch can both have samples of the same hour, so overlapping ones count once.
+const NOT_ASLEEP = /bed|seng|awake|vågen|wake/i;
+function sleepFromSamples_(samples, today) {
+  const at = (value) => {
+    const { date, time } = parseWhen_(value);
+    return date && time ? Math.round((Date.parse(`${date}T${time}:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 60000) : NaN;
+  };
+  const asleep = toList_(samples).slice(0, 1000)
+    .filter((s) => s && clean_(s.value) && !NOT_ASLEEP.test(s.value))
+    .map((s) => [Math.max(at(s.start), -360), Math.min(at(s.end), 1080)]) // minutes from midnight
+    .filter(([start, end]) => end > start)
+    .sort((a, b) => a[0] - b[0]);
+  let total = 0;
+  let until = -Infinity;
+  asleep.forEach(([start, end]) => {
+    total += Math.max(0, end - Math.max(start, until));
+    until = Math.max(until, end);
+  });
+  return total ? Math.round(total / 0.6) / 100 : null;
+}
+
+// The images of my character. They are in User Properties, which is a store of its own: that
+// needs no extra permission, and the missions don't have to wait for them. Script Properties only
+// has "hash pieces" for each one.
+const IMAGE = 'image:';
+function saveImage_({ stage, hash, data }) {
+  if (!STAGES.includes(stage)) throw new Error('Unknown stage');
+  const props = PropertiesService.getScriptProperties();
+  const mine = PropertiesService.getUserProperties();
+  const before = Number((props.getProperty(IMAGE + stage) || '').split(' ')[1]) || 0;
+  let count = 0;
+  if (data) {
+    // Only a JPEG, which in base64 always starts like this
+    if (!/^\/9j\/[\w+/]+=*$/.test(data) || data.length > IMAGE_MAX || !/^[0-9a-f]{16}$/.test(hash || '')) throw new Error('Not an image we can keep');
+    const pieces = {};
+    for (let i = 0; i < data.length; i += 8000) pieces[`${IMAGE}${stage}.${count++}`] = data.slice(i, i + 8000);
+    mine.setProperties(pieces);
+    props.setProperty(IMAGE + stage, `${hash} ${count}`);
+  } else {
+    props.deleteProperty(IMAGE + stage);
+  }
+  for (let i = count; i < before; i++) mine.deleteProperty(`${IMAGE}${stage}.${i}`);
+  return loadAll_().images;
+}
+
+// { stage, hash, data }, or null
+function loadImage_(stage) {
+  const saved = STAGES.includes(stage) && PropertiesService.getScriptProperties().getProperty(IMAGE + stage);
+  if (!saved) return null;
+  const [hash, count] = saved.split(' ');
+  const mine = PropertiesService.getUserProperties();
+  let data = '';
+  for (let i = 0; i < Number(count); i++) data += mine.getProperty(`${IMAGE}${stage}.${i}`) || '';
+  return { stage, hash, data };
+}
+
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
@@ -483,7 +683,8 @@ function buildMissions_(data, today) {
   const isDropped = (id) => Boolean(data.done && data.done.has(id) && data.done.get(id).dropped);
   return currentItems_(data, today)
     .filter((item) => isForToday_(item, today) && !isDropped(item.id))
-    .map((item) => missionFromItem_(item, today));
+    .map((item) => missionFromItem_(item, today))
+    .concat(clockIn_(data, today));
 }
 
 // What's coming this week, with the same fields. The app greys these out.
@@ -521,7 +722,8 @@ const leavesTheDayBefore_ = (item) => Boolean(item.travel && item.travel.departs
   && minutes_(item.time) < 160;
 
 function isExpired_(item, today) {
-  if (item.kind === 'todo') return false;
+  // A meal I skipped is nobody's business: no star, and gone the next day.
+  if (item.kind === 'todo') return item.category === 'meal' && Boolean(item.date) && item.date < today;
   if (item.kind === 'debt') return addDays_(item.received, DEBT_DAYS) < today;
   if (!item.date) return addDays_(item.received, FADE_DAYS) <= today;
   return addDays_(item.date, { bill: BILL_DAYS_AFTER, payment: FADE_DAYS }[item.kind] || 0) < today;
@@ -647,7 +849,7 @@ function itemFromReminder_(r) {
 
 function itemFromEvent_(event) {
   const start = parseWhen_(event.start);
-  if (!start.date || tripFromEvent_(event)) return null;
+  if (!start.date || tripFromEvent_(event) || dayOffFromEvent_(event)) return null;
   const end = parseWhen_(event.end);
   const allDay = isAllDay_(event);
   const time = allDay ? null : start.time;
@@ -672,6 +874,7 @@ function isAllDay_(event) {
 // title says nothing, or when they turn a payment into a debt.
 function reminderCategory_(title, notes) {
   const first = categoryOfNote_(title);
+  if (isMeal_(title, first)) return 'meal';
   if (first !== 'other' && first !== 'bill') return first;
   const more = categoryOfNote_(notes);
   return first === 'other' || more === 'debt' ? more : first;
@@ -681,6 +884,8 @@ function reminderCategory_(title, notes) {
 // come last.
 function eventCategory_(title, notes, location) {
   const isOnline = ONLINE.test(location);
+  // "Dinner" at a restaurant is a plan.
+  if ((!location || VAGUE.test(location)) && isMeal_(title, categoryOfNote_(title))) return 'meal';
   const tries = [
     () => categoryOfNote_(title),
     () => (isOnline ? 'other' : categoryFromRules_(location, CATEGORY_RULES.concat(NOTE_RULES))),
@@ -690,6 +895,18 @@ function eventCategory_(title, notes, location) {
   return tries.reduce((found, next) => (found === 'other' ? next() : found), 'other');
 }
 
+// "Lunch" and "Cook dinner" are meals. "Lunch with Robin", "Team lunch" and "Book dinner" aren't.
+const COOK = /^\P{L}*(cook(ing)?|tilbered|lav(e)? (mad|middag|aftensmad|frokost|morgenmad)|madlavning|meal ?prep|eat|spis(e)?)(?!\p{L})/iu;
+const MEAL_WORD = /(?<!\p{L})(frokost|madpakke|aftensmad|morgenmad|middag(smad)?|måltid|lunch|dinner|breakfast|supper|meal)(?!\p{L})/iu;
+const MEAL_WITH = /(?<!\p{L})(with|med|hos|for|til|team|work|firma\p{L}*|family|familie\p{L}*|birthday|fødselsdag\p{L}*|christmas|date|party|fest|afdeling\p{L}*)(?!\p{L})|[@:|→]| [-–] /iu; // "Copenhagen - Dinner"
+const MEAL_AT = /(?<!\p{L})([Aa]t|[Pp]å|[Ii]n?|[Ff]rokost|[Mm]iddag|[Ll]unch|[Dd]inner|[Bb]reakfast|[Mm]orgenmad) \p{Lu}/u; // "Lunch at Noma", "Dinner Robin"
+const MEAL_CHORE = /^\P{L}*(book|bestil|reserv\p{L}*|buy|køb|get|hent|pick up|order|plan\p{L}*|find|invit\p{L}*|ask|spørg|pay|betal)(?!\p{L})/iu;
+function isMeal_(title, category) {
+  if (!['plans', 'other'].includes(category) || WITH_SOMEONE.test(title)) return false;
+  return COOK.test(title) || (MEAL_WORD.test(title) && !MEAL_WITH.test(title) && !MEAL_AT.test(title) && !MEAL_CHORE.test(title));
+}
+
+const VAGUE = /^(hjem|hjemme|home|work|arbejde|kontor|kontoret|office|the office)$/i;
 const ONLINE = /https?:|\b(zoom|teams|google meet|online)\b/i;
 
 // Companies that collect debts in Denmark. In a reminder, their name says enough.
@@ -720,7 +937,7 @@ function describe_(entry, known) {
   const location = clean_(String(entry.location || '').replace(/\s*\n\s*/g, ', '), 120).replace(/,\s*(Danmark|Denmark)$/i, '');
   const online = ONLINE.test(location);
   const address = findAddress_(location) || findAddress_(`${title}\n${notes}`);
-  const vague = /^(hjem|hjemme|home|work|arbejde|kontor|kontoret|office|the office)$/i.test(location);
+  const vague = VAGUE.test(location);
   const firstNote = String(entry.notes || '').split('\n').map((l) => clean_(l, 140)).find((l) => l && !/https?:|[_=-]{4,}/.test(l));
   const isOwed = known === 'debt' || known === 'bill'; // an exact amount, not a guess at the price
   const cost = isOwed ? findBillAmount_(`${title}\n${notes}`) : findPrice_(`${title}\n${notes}`);
@@ -904,14 +1121,19 @@ function rideFromEmail_(mail, subject, text) {
 // "In Lisbon", all day, isn't something to do. The app shows it as a strip at the top:
 // { place, from, to }, or null for any other event.
 const NOT_A_TRIP = /^(dag|morgen|aften|office|the office|kontoret|bed|meeting|court|school|skole|week|weekend|sommer|vinter|summer|winter|skov|nørrebro|vesterbro|østerbro|amager|frederiksberg|valby|christianshavn|nordvest|tivoli|christmas|jule?|easter|påske|bank|public|family|new year|nytår)(?!\p{L})/iu;
-function tripFromEvent_(event) {
+function daysOf_(event) {
   // The day as it was written down: abroad, the phone has another time zone.
   const day = (value) => (/^\d{4}-\d\d-\d\d(?!.*Z$)/.test(value || '') ? value.slice(0, 10) : parseWhen_(value).date);
   const from = day(event.start);
   if (!from) return null;
   const end = day(event.end) || from;
   // It ends at 23:59 on the last day, or at midnight after it.
-  const to = end <= from ? from : /T00:00/.test(event.end) ? addDays_(end, -1) : end;
+  return { from, to: end <= from ? from : /T00:00/.test(event.end) ? addDays_(end, -1) : end };
+}
+function tripFromEvent_(event) {
+  const range = daysOf_(event);
+  if (!range) return null;
+  const { from, to } = range;
   if (!isAllDay_(event) && parseWhen_(event.start).time && to === from) return null;
   const title = clean_(event.title, 70).replace(/[^\p{L}\p{N}\s.'’&,()/-]+/gu, ' ').replace(/ {2,}/g, ' ').trim();
   const place = "(\\p{Lu}[\\p{L}.'’-]*(?: (?:(?:de|la|le|del|den|der|am|og|and|&) )?\\p{Lu}[\\p{L}.'’-]*){0,3})";

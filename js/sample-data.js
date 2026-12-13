@@ -39,6 +39,18 @@ export function sampleMissions() {
       reward: 400, overdue: false, dueDate: today, source: 'calendar',
     },
     {
+      id: 'shift', title: 'Clock in', category: 'work', chapter: 'morning',
+      time: '09:00', area: null, place: null, lat: null, lng: null, shift: { from: '09:00', to: '17:00' },
+      cost: 'Free', tip: 'Your salary is ready after 17:00.',
+      reward: 500, overdue: false, dueDate: today, source: 'work',
+    },
+    {
+      id: 'lunch', title: 'A proper lunch', category: 'meal', chapter: 'afternoon',
+      time: '12:30', area: null, place: null, lat: null, lng: null,
+      cost: null, tip: 'Sit down for it, without your phone.',
+      reward: 50, overdue: false, dueDate: today, source: 'reminder',
+    },
+    {
       id: 'haircut', title: 'Haircut on Jægersborggade', category: 'barber', chapter: 'afternoon',
       time: '13:30', area: 'Nørrebro', place: 'Barber shop, Jægersborggade 20', lat: 55.69251, lng: 12.54443,
       cost: '≈ 350 kr', tip: 'Save a photo of the cut you want.',
@@ -112,4 +124,24 @@ export function sampleMissions() {
   // A new id each day, so tomorrow's demo starts unfinished.
   const fresh = (list) => list.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
   return { missions: fresh(missions), upcoming: fresh(upcoming), trips };
+}
+
+// Four weeks of a made-up character, like `log` from the Apps Script: one week with three gym
+// days, then three perfect ones.
+export function sampleLog() {
+  const days = {};
+  const weekday = (new Date().getDay() + 6) % 7; // Monday is 0
+  const first = -weekday - 28;
+  for (let i = first; i < 0; i++) {
+    const n = i - first;
+    const inWeek = n % 7;
+    const facts = {
+      ...([0, 2, 4, ...(n >= 7 ? [5] : [])].includes(inWeek) && { gym: 1 }),
+      ...(inWeek < 5 && { shift: 1 }),
+      ...(n % 2 === 0 && { meal: 1 }),
+      ...(n % 9 === 5 && { plans: 1 }),
+    };
+    if (Object.keys(facts).length) days[day(i)] = facts;
+  }
+  return { since: day(first), date: day(0), days };
 }
