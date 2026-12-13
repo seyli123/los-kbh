@@ -19,7 +19,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
-| Extra: the CHARACTER tab, "Clock in", meals and sleep | Built (13 December 2026). **The owner has to update `Code.gs`, make `Missions Sleep`, and test it** |
+| Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -31,7 +31,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Sync Automation`** runs it silently every 15 minutes from 7:00 to 23:00, and when
   the owner closes Reminders, Calendar or the Claude app.
 - **`Missions Morning`** runs it at **7:00** and shows the notification.
-- **`Missions Sleep`** (to be made) posts last night's sleep when the owner closes one of those apps.
+- **`Missions Sleep`** posts last night's sleep at 9:00 and 9:45, and when the owner closes one of those
+  apps. It runs silently.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
@@ -230,7 +231,8 @@ Where these differ from the original brief, these win.
 - **Days off:** trips, Danish public holidays, `EXTRA_DAYS_OFF`, and all-day events with only a word like
   "Ferie" or "Syg" as the title (`DAY_OFF`). Like trips, they are remembered once they have begun.
 - **`Missions Sleep` is its own shortcut.** iOS blocks Health while the phone is locked, and in Missions
-  Sync that would also stop the reminders and the notification. So it has no time of day either.
+  Sync that would also stop the reminders and the notification. The owner also runs it at 9:00 and 9:45; that
+  can fail while the phone is locked, and then closing an app sends it.
 - **The script adds up the sleep,** from 18:00 to 18:00 like the Health app. Samples of the iPhone and
   the Watch overlap, and "In Bed" isn't sleep. It accepts English and Danish names.
 - **Images are in User Properties,** not in Drive: Drive needs a permission for all files, and then
@@ -400,9 +402,12 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**The character:** the owner pastes `Code.gs`, redeploys it as a new version, makes `Missions Sleep`, and
-tests it. Not tried on a real iPhone: Health data, the photo picker, and how the images look. The
-action names and the Health settings in the Missions Sleep guide were not checked on a phone.
+**The character:** the owner has deployed `Code.gs` and tested it (13 December 2026). Still open:
+
+- Whether `Missions Sleep` gets the hours from Apple Health. `sleep:<day>` in Script Properties ends in
+  `health` then, and in `tap` when the owner picked them in the app.
+- "Clock in" on a real working day, from 14 December 2026.
+- The owner's own images, which come later.
 
 **Travel and trips:** the owner reports titles that still get a star or a wrong place. Those words go in `NOTE_RULES` or `KNOWN_PLACES`, with a test.
 
