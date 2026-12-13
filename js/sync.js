@@ -91,14 +91,15 @@ export async function sync() {
 }
 
 // Changes wait here until the script has answered: { id: "350.1765500000" }, which is the
-// reward and the time in seconds, or { id: "" } when I undid it.
+// reward and the time in seconds, { id: "drop.1765500000" } when I dropped it, or { id: "" }
+// when I undid it.
 function getUnsent() {
   // The first time, the script needs to hear everything that was finished in this browser.
   return read(UNSENT_KEY) || Object.fromEntries(Object.entries(liveDone()).map(([id, done]) => [id, describe(done)]));
 }
-const describe = (done) => (done ? `${done.reward}.${Math.floor(Date.parse(done.at) / 1000)}` : '');
+const describe = (done) => (done ? `${done.dropped ? 'drop' : done.reward}.${Math.floor(Date.parse(done.at) / 1000)}` : '');
 
-// Call this after finishing or undoing a mission, and then sync().
+// Call this after finishing, dropping or undoing a mission, and then sync().
 export function noteChange(id) {
   write(UNSENT_KEY, { ...getUnsent(), [id]: describe(liveDone()[id]) });
 }

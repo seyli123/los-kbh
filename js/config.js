@@ -21,8 +21,8 @@ export const CATEGORIES = {
   other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
 };
 
-// The order is the order of the story. Overdue missions always go in `heat`, and what's
-// coming this week in `upcoming`.
+// The order is the order of the story. Overdue missions always go in `heat`, or in `cold` when
+// they have been for weeks, and what's coming this week in `upcoming`.
 export const CHAPTERS = [
   { id: 'heat',      label: 'The heat is on' },
   { id: 'morning',   label: 'Morning' },
@@ -30,6 +30,7 @@ export const CHAPTERS = [
   { id: 'evening',   label: 'Evening' },
   { id: 'anytime',   label: 'Anytime' },
   { id: 'upcoming',  label: 'Upcoming' },
+  { id: 'cold',      label: 'Cold cases' },
 ];
 
 export const MAX_STARS = 5;

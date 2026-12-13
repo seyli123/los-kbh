@@ -28,6 +28,9 @@ const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
 // a week of meetings would fill the map.
 const UPCOMING_DAYS = 7;
 const NOT_UPCOMING = ['work'];
+// A reminder this many days overdue becomes a cold case. Those only raise the wanted level
+// when they are debts.
+const COLD_DAYS = 14;
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
 const DONE_DAYS = 400;            // remember finished missions this long, like the app does
 // How much an overdue mission raises the wanted level, if not 1. Same as in js/config.js.
@@ -84,6 +87,7 @@ const FREE = ['home', 'work'];
  * over here. Swap either function for one with the same input and output.
  *
  *   category(text)  returns a category name, or "other"
+ *   reminder(title, notes)  the same, for something I wrote down myself
  *   email(mail, context)  gets { from, subject, body, day: "YYYY-MM-DD", mine, bulk }
  *                   and what is known about the conversation, such as the open mission.
  *                   Returns an errand, { closes: [...] } when the email settles one, or
@@ -91,6 +95,7 @@ const FREE = ['home', 'work'];
  */
 const BRAIN = {
   category: (text) => categoryFromRules_(text),
+  reminder: (title, notes) => reminderCategory_(title, notes),
   email: (mail, context) => itemFromEmail_(mail, context),
 };
 
@@ -98,8 +103,8 @@ const BRAIN = {
 
 // The app reads missions here: GET ?key=...  Add &callback=... for JSONP.
 // It also tells which missions I finished or undid since the last time, with
-// &done=id.reward.seconds,...&undone=id,... That is part of the GET because JSONP can't
-// do a POST. The answer has the whole game, so every browser shows the same one.
+// &done=id.reward.seconds,...&undone=id,... "drop" as the reward means I dropped it: it
+// pays nothing and is hidden. That is part of the GET because JSONP can't do a POST. The answer has the whole game, so every browser shows the same one.
 // &home=... saves my home address, which comes back in every answer. Never log it.
 function doGet(e) {
   return respond_(e, (params) => {
@@ -122,25 +127,37 @@ function doGet(e) {
 //   event:    { title, start, end, allDay, notes, location }
 // Dates are ISO 8601. Only the title is required. Each POST replaces the one
 // before it, but a list that isn't mentioned at all is kept. The answer has the text
-// for the 8:00 notification.
+// for the 8:00 notification, and "completeReminders": the ones I finished or dropped in
+// the app, which the Shortcut then marks as completed on the phone.
 function doPost(e) {
   return respond_(e, () => {
     const body = JSON.parse((e.postData && e.postData.contents) || '{}');
     saveShortcut_(body);
     const data = loadAll_();
     const missions = buildMissions_(data, today_());
-    return Object.assign({ missions: missions.length }, count_(missions, data.done));
+    return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(missions, data.done));
   });
+}
+
+// [{ title, created }], exactly as the Shortcut sent them, so it can find them again. They
+// leave this list by themselves: once completed, the Shortcut doesn't send them any more.
+function finishedReminders_(data) {
+  return data.shortcut.reminders
+    .filter((r) => { const item = itemFromReminder_(r); return item && data.done.has(item.id); })
+    .map((r) => ({ title: r.title, created: r.created || '' }));
 }
 
 // What's left today, counted like the app does: { left: 4, stars: 2, text: "4 missions today..." }
 function count_(missions, done) {
   const open = missions.filter((m) => ![m.id, ...m.aliases].some((id) => done.has(id)));
-  const stars = Math.min(MAX_STARS, open.filter((m) => m.overdue).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
+  const stars = Math.min(MAX_STARS, open.filter(isWanted_).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
   const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const text = open.length ? `${some(open.length, 'mission')} today${stars ? ` · ${some(stars, 'wanted star')}` : ''}` : 'No missions. Lay low.';
   return { left: open.length, stars, text };
 }
+
+// Cold cases don't raise the wanted level, unless it's a debt. Same as in js/missions.js.
+const isWanted_ = (m) => m.overdue && (!m.cold || m.category === 'debt');
 
 // Checks the key first. Apps Script can't set a status code, so errors are JSON too.
 function respond_(e, work) {
@@ -268,6 +285,7 @@ function addTestMissions() {
       { title: 'Buy milk and bread', due: today },
       { title: 'Test: rykker from the gym', due: addDays_(today, -1) },
       { title: 'Test: decide on a subscription', due: today },
+      { title: 'Test: sort the old photos', due: addDays_(today, -COLD_DAYS - 10) },
     ],
     events: [
       { title: 'Test: haircut', start: `${today}T13:30`, location: 'Jægersborggade 20, 2200 København N', notes: 'Made up by addTestMissions.' },
@@ -330,20 +348,22 @@ function saveHome_(address) {
 }
 
 // Finished missions, one property each: "done:mail-18c2..." holds when, and the reward. That
-// way, two requests at the same time can't overwrite each other. My cash is the sum, so a
+// way, two requests at the same time can't overwrite each other. A dropped one has "drop"
+// instead of a reward. My cash is the sum, so a
 // mission that two browsers finished, or sent twice, only pays once.
 const DONE = 'done:';
+const DROP = 'drop';
 const OLD_CASH = 'cash'; // what the missions paid that are forgotten by now
 
 function readDone_(value) {
   const [at, reward] = value.split(' ');
-  return { at, reward: Number(reward) || 0 };
+  return Object.assign({ at, reward: Number(reward) || 0 }, reward === DROP ? { dropped: true } : {});
 }
 
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|reminder|event)-[\w-]{1,60})(?:\.(\d{1,4})\.(\d{10}))?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|reminder|event)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10}))?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -407,7 +427,10 @@ function toList_(value) {
 // { thread, org, at, received, value, code, moved }.
 
 function buildMissions_(data, today) {
-  return currentItems_(data, today).filter((item) => isForToday_(item, today)).map((item) => missionFromItem_(item, today));
+  const isDropped = (id) => Boolean(data.done && data.done.has(id) && data.done.get(id).dropped);
+  return currentItems_(data, today)
+    .filter((item) => isForToday_(item, today) && !isDropped(item.id))
+    .map((item) => missionFromItem_(item, today));
 }
 
 // What's coming this week, with the same fields. The app greys these out.
@@ -451,14 +474,18 @@ function isOverdue_(item, today) {
   return ['todo', 'bill', 'debt'].includes(item.kind) && Boolean(item.date) && item.date < today;
 }
 
+// Reminders never go away by themselves, so the old ones get a chapter of their own.
+const isCold_ = (item, today) => item.kind === 'todo' && Boolean(item.date) && item.date < addDays_(today, -COLD_DAYS);
+
 function missionFromItem_(item, today) {
   const overdue = isOverdue_(item, today);
+  const cold = isCold_(item, today);
   return {
     id: item.id,
     aliases: item.aliases || [],
     title: item.title,
     category: item.category,
-    chapter: overdue ? 'heat' : chapter_(item.time),
+    chapter: cold ? 'cold' : overdue ? 'heat' : chapter_(item.time),
     time: item.time || null,
     place: item.place || null,
     address: item.address || null, // the app finds the area and the spot on the map
@@ -467,6 +494,7 @@ function missionFromItem_(item, today) {
     reward: null, // the app uses the category's reward, plus the bonus
     bonus: item.bonus || 0,
     overdue,
+    cold,
     dueDate: item.date || null,
     source: item.source,
   };
@@ -533,7 +561,7 @@ function isSameMoney_(a, b) {
 function itemFromReminder_(r) {
   if (/^(true|yes|ja|1)$/i.test(r.completed || '')) return null;
   const due = parseWhen_(r.due);
-  return Object.assign(describe_(r), {
+  return Object.assign(describe_(r, BRAIN.reminder(clean_(r.title), `${String(r.notes || '')}\n${String(r.location || '')}`)), {
     id: `reminder-${hash_([r.title, due.date || r.created || ''].join('|'))}`,
     kind: 'todo',
     source: 'reminder',
@@ -559,22 +587,56 @@ function itemFromEvent_(event) {
   });
 }
 
-function describe_(entry) {
+// Reminders go through the email rules too, but with less to prove: I wrote them down
+// myself, so there is something to do. The title counts first. The notes only decide when the
+// title says nothing, or when they turn a payment into a debt.
+function reminderCategory_(title, notes) {
+  const first = categoryOfNote_(title);
+  if (first !== 'other' && first !== 'bill') return first;
+  const more = categoryOfNote_(notes);
+  return first === 'other' || more === 'debt' ? more : first;
+}
+
+// Companies that collect debts in Denmark. In a reminder, their name says enough.
+const COLLECTOR = /(?<!\p{L})(intrum|lowell|collectia|sergel|kredinor|lindorff|gældsstyrelsen)(?!\p{L})/iu;
+const NOTE_SUBSCRIPTION = /(?<!\p{L})(opsig\p{L}*|trial|unsubscribe|(update|opdat[eé]r) (my |mit )?(card|kort|betalingskort))(?!\p{L})/iu;
+const NOTE_PARCEL = /(?<!\p{L})(hent|afhent|send|aflever|returner|pick ?up|collect|return|drop off)\p{L}*(?!\p{L})[^.\n]{0,30}(?<!\p{L})(pakken?|pakker|parcels?|packages?|ordren?|orders?)(?!\p{L})/iu;
+const WITH_SOMEONE = /(?<!\p{L})(med|with)\s+\p{Lu}/u;
+
+function categoryOfNote_(text) {
+  const isMoney = DEBT_MONEY.test(text) || BILL_WORD.test(text);
+  if (COLLECTOR.test(text) || says_(DEBT, text, SMALL_PRINT) || (isMoney && says_(DEBT_MAYBE, text, SMALL_PRINT))) return 'debt';
+  if (says_(FAILED, text, ONLY_IF)) return BIKE.test(text) ? 'bike' : 'subscription';
+  if (ENDS.test(text) || RENEWS.test(text) || (PRICE_UP.test(text) && SUBSCRIPTION.test(text)) || NOTE_SUBSCRIPTION.test(text)) return 'subscription';
+  if (PARCEL_READY.test(text) || NOTE_PARCEL.test(text)) return 'parcel';
+  const byWord = BRAIN.category(text);
+  // "Pay before the 1st, to avoid debt collection" is still only a bill.
+  const isSure = byWord !== 'debt' || text.split(/[.!?\n]+/).some((part) => !SMALL_PRINT.test(part) && BRAIN.category(part) === 'debt');
+  if (byWord !== 'other') return isSure ? byWord : 'bill';
+  if (BILL_WORD.test(text) || BILL_DUE.test(text)) return 'bill';
+  if (BIKE.test(text)) return 'bike';
+  // "Coffee with Alex" is a plan, "buy coffee" isn't.
+  return MEET.test(text) || (WITH_SOMEONE.test(text) && PLANS.some(([, words]) => words.test(text))) ? 'plans' : 'other';
+}
+
+function describe_(entry, known) {
   const title = clean_(entry.title, 70);
   const notes = clean_(entry.notes, 300);
   const location = clean_(String(entry.location || '').replace(/\s*\n\s*/g, ', '), 120).replace(/,\s*(Danmark|Denmark)$/i, '');
   const online = /https?:|\b(zoom|teams|google meet|online)\b/i.test(location);
   const address = findAddress_(location) || findAddress_(`${title}\n${notes}`);
   const vague = /^(hjem|hjemme|home|work|arbejde|kontor|kontoret|office|the office)$/i.test(location);
-  const category = BRAIN.category(title);
+  const byTitle = known || BRAIN.category(title);
+  const category = byTitle === 'other' && !known ? BRAIN.category(`${notes} ${location}`) : byTitle;
   const firstNote = String(entry.notes || '').split('\n').map((l) => clean_(l, 140)).find((l) => l && !/https?:|[_=-]{4,}/.test(l));
-  const cost = findPrice_(`${title}\n${notes}`);
+  const isOwed = known === 'debt' || known === 'bill'; // an exact amount, not a guess at the price
+  const cost = isOwed ? findBillAmount_(`${title}\n${notes}`) : findPrice_(`${title}\n${notes}`);
   return {
-    category: category === 'other' ? BRAIN.category(`${notes} ${location}`) : category,
+    category,
     title: sentence_(title),
     place: online ? 'Online' : location || address || null,
     address: online ? null : address || (location && !vague ? location : null),
-    cost: cost ? `≈ ${cost.text}` : null,
+    cost: cost ? `${isOwed ? '' : '≈ '}${cost.text}` : null,
     tip: firstNote || (online ? 'Use the link in your calendar.' : null),
   };
 }

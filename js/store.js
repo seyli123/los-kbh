@@ -26,7 +26,9 @@ export const getCash = () => game.cash;
 export const isDone = (id) => Object.hasOwn(game.done, id);
 export const doneAt = (id) => (isDone(id) ? new Date(game.done[id].at) : null);
 
-// My real game, also while the demo is open: { id: { reward, at } }
+export const isDropped = (id) => isDone(id) && Boolean(game.done[id].dropped);
+
+// My real game, also while the demo is open: { id: { reward, at, dropped } }
 export const liveDone = () => readGame(GAME_KEYS.live).done;
 
 // Takes over the game from the script. It only knows about the missions in `ids`.
@@ -43,6 +45,12 @@ export function complete(mission) {
   if (isDone(mission.id)) return;
   game.done[mission.id] = { reward: mission.reward, at: new Date().toISOString() };
   game.cash += mission.reward;
+  write(key, game);
+}
+
+// Over, but without the cash, and not shown any more.
+export function drop(id) {
+  game.done[id] = { reward: 0, at: new Date().toISOString(), dropped: true };
   write(key, game);
 }
 

@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } }); // a failed fetch doesn't try JSONP
 
 const { connect, forget, getHome, noteChange, setHome, sync } = await import('../js/sync.js');
-const { complete, getCash, isDone, openGame, undo } = await import('../js/store.js');
+const { complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
 const KEY = 'test-key-0123456789abcdef';
@@ -139,6 +139,20 @@ test('keeps its own game with a script that is too old to have one', async () =>
   answer = script;
   await sync();
   assert.equal(game['mail-a'].reward, 100);
+});
+
+test('a dropped mission is told as dropped, also the first time', async () => {
+  const sent = [];
+  answer = (params) => { sent.push(params.done); return { ...script({ ...params, done: undefined }), missions: list.slice(1) }; };
+  drop('mail-a');
+  noteChange('mail-a');
+  await sync();
+  assert.match(sent[0], /^mail-a\.drop\.\d{10}$/);
+  assert.ok(isDropped('mail-a'), 'still, when the script leaves it out');
+  assert.equal(getCash(), 0);
+  saved.delete('missions.unsent.v2');
+  await sync();
+  assert.match(sent[1], /^mail-a\.drop\.\d{10}$/);
 });
 
 test('the demo keeps its own cash', async () => {

@@ -87,8 +87,7 @@ game, because your cash and finished missions are saved in the script.
 ### See some missions right away
 
 Your calendar and reminders come with the iOS Shortcut in section 3. Before you make it, run
-`addTestMissions` in the script editor for two made-up reminders and two events. Reload
-the page, or close and reopen the app, to see them. Run `removeTestMissions` when you're done.
+`addTestMissions` in the script editor for a few made-up reminders and events. Reload the page, or close and reopen the app, to see them. Run `removeTestMissions` when you're done.
 
 ### If something doesn't work
 
@@ -130,7 +129,7 @@ You make three shortcuts in the **Shortcuts** app on your iPhone. It takes about
 
 | Shortcut | What it does |
 | --- | --- |
-| **Missions Sync** | Sends your reminders and the coming week of your calendar to the script |
+| **Missions Sync** | Sends your reminders and the coming week of your calendar to the script, and completes the reminders you finished in the app |
 | **Missions** | Runs Missions Sync, then opens the app. This becomes your app icon |
 | **Missions Morning** | Runs Missions Sync at 8:00 and shows "4 missions today · 2 wanted stars" |
 
@@ -198,17 +197,84 @@ using the search field at the bottom.
 
     Both variables look the same. Use **Select Variable** and tap the one under the right
     **End Repeat**.
-11. Add **Stop and Output**, with **Contents of URL**.
+
+**Complete what you finished in the app**
+
+The answer has a list called `completeReminders`, with the title and creation date of every
+reminder you finished or dropped in the app. These steps look each one up and complete it. If
+you already have a working Missions Sync, put them above its last action, **Stop and Output**.
+Or let the Shortcuts app do it, see "With Describe a change" below.
+
+11. Add **Get Dictionary Value**: get **Value** for `completeReminders` in **Contents of URL**.
+12. Add **Repeat with Each**, for that **Dictionary Value**.
+13. Inside the repeat, add these four actions:
+    - **Get Dictionary Value**: **Value** for `title` in **Repeat Item**
+    - **Set Variable**: name it `Done Title`
+    - **Get Dictionary Value**: **Value** for `created` in **Repeat Item**
+    - **Set Variable**: name it `Done Created`
+14. Still inside, add **Find Reminders** with two filters: **Title** **is** `Done Title`, and
+    **Is Completed** is **No**. Set it to match **All** of them.
+15. Still inside, add a second **Repeat with Each**, for those **Reminders**. Its item is called
+    **Repeat Item 2**.
+16. Inside the second repeat, add **Text** with only **Repeat Item 2 → Creation Date**, as ISO
+    8601 with time, exactly like in step 4.
+17. Below it, add **If**: **Text** **is** `Done Created`. Inside the If, add **Edit Reminder**: set
+    **Is Completed** of **Repeat Item 2** to **Yes**. Leave **Otherwise** empty.
+18. At the very bottom, below all repeats, add **Stop and Output**, with **Contents of URL**.
+
+Don't skip the **If**. It makes sure that only the right one is completed when two reminders
+have the same title.
 
 Press play. Allow access to your reminders and calendar, and choose **Always Allow** when it
 asks about sending to script.google.com or script.googleusercontent.com. The result should
 look like this:
 
 ```
-{"ok":true,"missions":4,"left":4,"stars":1,"text":"4 missions today · 1 wanted star"}
+{"ok":true,"missions":4,"completeReminders":[],"left":4,"stars":1,"text":"4 missions today · 1 wanted star"}
 ```
 
+To test the last part, make a reminder called `Missions test`, due today. Run the shortcut, finish
+the mission in the app, wait until the list says it has synced, and run the shortcut again. The
+reminder should now be completed. The first time, every reminder you finished in the app before
+is completed too.
+
 This shortcut has your key in it, so don't share it with anyone.
+
+#### With "Describe a change" (iOS 27)
+
+Instead of steps 11 to 17, you can let Apple Intelligence add them. First duplicate the shortcut,
+so you have a copy that works. Then open Missions Sync for editing and paste these into
+**Describe a change**, one at a time. It does better with small steps, and it can leave one out
+without telling you, mostly steps with dates.
+
+First:
+
+> Keep all existing actions exactly as they are. Just above the last action, Stop and Output, add
+> Get Dictionary Value to get the value for the key completeReminders from Contents of URL. Below
+> it, add a Repeat with Each that goes through that value. Inside the repeat, get the value for the
+> key title from Repeat Item and save it in a variable called Done Title. Then get the value for the
+> key created from Repeat Item and save it in a variable called Done Created.
+
+Second:
+
+> Inside the repeat you just added, after Done Created is saved, add Find Reminders with two filters
+> that must both match: Title is Done Title, and Is Completed is No. Below it, still inside that
+> repeat, add a second Repeat with Each that goes through the reminders it found.
+
+Third:
+
+> Inside the second repeat, add a Text action that contains only the Creation Date of Repeat Item 2,
+> in ISO 8601 format with the time included. Below it, add an If action: if that text is exactly
+> Done Created, use Edit Reminder to set Is Completed to Yes for Repeat Item 2. Otherwise do
+> nothing. Keep Stop and Output with Contents of URL as the very last action, outside all repeats.
+
+Before you press play, compare the result with steps 11 to 18, and check these above all:
+
+- **Find Reminders** has both filters, with `Done Title` in the first.
+- The **If** is there, and **Edit Reminder** is inside it. Without it, the wrong reminder could be
+  completed.
+- The Text's date format is **ISO 8601** with **Include ISO 8601 Time** on.
+- The steps you had before haven't changed.
 
 ### Shortcut 2: Missions, your app icon
 
@@ -265,6 +331,8 @@ notification opens Shortcuts, not the app; Apple doesn't let us change that.
 | The result has no `text` in it | The script is still the old version. Deploy it as a **New version** |
 | It says 0 missions, but you have some | Look at the two **Repeat Results** in step 10, and at the key names: they must be lowercase, except the D in `allDay` |
 | Times are missing or wrong | Set the dates to **ISO 8601** with the time turned on |
+| A reminder you finished in the app isn't completed | Look at the answer for `completeReminders`. If it isn't there, deploy the script as a **New version**. If the reminder is in it, check the filters in step 14, and that the dates in steps 4 and 16 have the same format |
+| A reminder you reopened is completed again | The script still has it as finished. Press undo in the app first, or give the reminder another date |
 | Finished reminders come back | Add the `completed` line. The filter in **Find Reminders** doesn't always work, so the script checks it too |
 | No notification at 8:00 | Try it with the phone unlocked. If that works, iOS doesn't let the shortcut read your reminders or calendar while locked. In **Missions Morning**, replace **Run Shortcut** with **Get Contents of URL** and the address from step 8, and leave the method on GET. It then counts what the script already knows: new emails, but not today's calendar if you haven't opened the app yet |
 | The app doesn't open without internet | The sync fails first. Open the app's address in Safari instead |

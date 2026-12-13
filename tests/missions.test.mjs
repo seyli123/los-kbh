@@ -11,9 +11,9 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, countLeft, countdown, dayLabel, homeLookup, homeSpot, inSafehouse, loadMissions, wantedLevel, whenWhere,
+  byChapter, countLeft, countdown, dayLabel, homeLookup, homeSpot, inSafehouse, isWanted, loadMissions, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
-const { complete, openGame } = await import('../js/store.js');
+const { complete, drop, openGame } = await import('../js/store.js');
 
 const overdue = (id, category) => ({ id, category, overdue: true, reward: 100 });
 
@@ -105,6 +105,20 @@ test('the upcoming chapter is the last one, in order of date', () => {
   ]);
   const chapters = on('2026-12-14', () => byChapter(loadMissions()));
   assert.deepEqual(chapters.map((c) => [c.id, titles(c.missions).join()]), [['anytime', 'today'], ['upcoming', 'morning,evening,later']]);
+});
+
+test('cold cases come last, raise no stars unless it is a debt, and disappear when dropped', () => {
+  const old = { overdue: true, cold: true, chapter: 'cold', dueDate: '2026-11-01' };
+  synced([mission('photos', old), mission('debt', { ...old, category: 'debt' }), mission('kitchen', { overdue: true, dueDate: '2026-12-10' })],
+    [mission('drinks', { category: 'plans', dueDate: '2026-12-18' })]);
+  on('2026-12-14', () => {
+    const missions = loadMissions();
+    assert.deepEqual(byChapter(missions).map((c) => [c.id, titles(c.missions).join()]), [['heat', 'kitchen'], ['upcoming', 'drinks'], ['cold', 'photos,debt']]);
+    assert.equal(wantedLevel(missions), 3);
+    assert.deepEqual(titles(missions.filter(isWanted)), ['debt', 'kitchen']);
+    drop('photos');
+    assert.deepEqual(titles(loadMissions()), ['debt', 'kitchen', 'drinks']);
+  });
 });
 
 test('the demo has a safehouse and something upcoming too', () => {

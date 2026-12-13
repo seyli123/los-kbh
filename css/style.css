@@ -108,7 +108,7 @@ ul { list-style: none; padding: 0; }
 }
 
 .blip { z-index: 1; width: 44px; height: 44px; display: grid; place-items: center; }
-.blip.upcoming { z-index: 0; }
+.blip.faded { z-index: 0; }
 .blip.selected { z-index: 3; }
 .blip-dot {
   position: relative;
@@ -133,9 +133,9 @@ ul { list-style: none; padding: 0; }
   animation: pulse 1.6s ease-out infinite;
 }
 .blip.overdue:not(.selected) .blip-dot { box-shadow: 0 0 0 2.5px #ff3b4e, 0 4px 12px rgb(0 0 0 / .5); }
-/* Still to come: small, grey and see-through, with the day below it */
-.blip.upcoming .blip-dot { width: 24px; height: 24px; filter: saturate(.2); opacity: .75; }
-.blip.upcoming.selected .blip-dot { opacity: 1; }
+/* Still to come, with the day below it, or a cold case: small, grey and see-through */
+.blip.faded .blip-dot { width: 24px; height: 24px; filter: saturate(.2); opacity: .75; }
+.blip.faded.selected .blip-dot { opacity: 1; }
 .blip-day {
   position: absolute;
   top: 36px;
@@ -149,7 +149,7 @@ ul { list-style: none; padding: 0; }
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
   transition: opacity .3s;
 }
-.blip.upcoming.selected .blip-day { top: 42px; color: var(--text); }
+.blip.faded.selected .blip-day { top: 42px; color: var(--text); }
 .card-open .blip:not(.selected) :is(.blip-dot, .blip-day) { opacity: .4; }
 @keyframes pulse {
   from { transform: scale(1); opacity: .75; }
@@ -196,8 +196,8 @@ ul { list-style: none; padding: 0; }
   letter-spacing: .05em;
   text-transform: uppercase;
 }
-.row.upcoming .disc { filter: saturate(.2); opacity: .7; }
-.row.upcoming .row-title { color: var(--muted); }
+.row.faded .disc { filter: saturate(.2); opacity: .7; }
+.row.faded .row-title { color: var(--muted); }
 .row.upcoming .row-main { padding-right: 14px; }
 .row-when:empty { display: none; }
 .row-day { font-weight: 600; }
@@ -327,6 +327,7 @@ ul { list-style: none; padding: 0; }
   transition: transform .15s;
 }
 .card-action:active { transform: scale(.98); }
+.card-drop { width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid var(--border); border-radius: 14px; color: var(--muted); font-weight: 600; }
 .card-action.undo { background: none; border: 1px solid var(--border); color: var(--text); }
 
 /* ---------- Tabs ---------- */

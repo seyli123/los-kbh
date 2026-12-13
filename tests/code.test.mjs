@@ -277,6 +277,68 @@ test('the script and the app give the same number of stars', async () => {
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([STARS, MAX_STARS])', context)), [inApp, MAX_STARS]);
 });
 
+test('reminders finished in the app go back to the Shortcut, until it has completed them', () => {
+  const s = server();
+  const created = '2026-12-01T10:00:00+01:00';
+  const reminders = [
+    { title: ' Pay  rent', due: '2026-12-13', created }, { title: 'Call the bank', created }, { title: 'Buy milk', due: TODAY, created },
+    { title: 'Done on the phone', due: TODAY, created, completed: 'Yes' },
+  ];
+  const events = [{ title: 'Team sync', start: `${TODAY}T11:00` }];
+  assert.deepEqual(s.post({ reminders, events }).completeReminders, []);
+  const id = (title) => s.get().missions.find((m) => m.title === title).id;
+  s.get({ key: KEY, done: ['Pay rent', 'Call the bank', 'Team sync'].map(id).join() });
+  // Exactly as they were sent, or the Shortcut can't find them
+  assert.deepEqual(s.post({ reminders, events }).completeReminders, [{ title: ' Pay  rent', created }, { title: 'Call the bank', created }]);
+  s.get({ key: KEY, undone: id('Call the bank') });
+  assert.deepEqual(s.post({ reminders, events }).completeReminders, [{ title: ' Pay  rent', created }]);
+  // Completed on the phone: not sent again, or a repeating one moves to its next date.
+  assert.deepEqual(s.post({ reminders: reminders.slice(1) }).completeReminders, []);
+  assert.deepEqual(s.post({ reminders: [{ ...reminders[0], due: '2027-01-13' }] }).completeReminders, []);
+});
+
+test('reminders go through the email rules', () => {
+  const s = server();
+  const read = (title, notes) => { s.post({ reminders: [{ title, notes }] }); return s.get().missions[0]; };
+  has(read('Log in at Lowell: 450 kr…'), { title: 'Log in at Lowell: 450 kr…', category: 'debt', cost: '450 kr', overdue: false });
+  const cases = [
+    ['Ring til dem', 'Inkasso, sag 123. Skyldigt beløb: 1.249 kr', 'debt'], ['Betal tandlægen', 'Sidste rykker', 'debt'], ['Pay overdue phone bill', '', 'debt'],
+    ['Pay rent', 'Before the 1st, to avoid debt collection', 'bill'], ['Betal elregning', '', 'bill'],
+    ['Opsig Musik', '', 'subscription'], ['Musik trial ends Friday', '', 'subscription'], ['Cancel membership', '', 'subscription'], ['Update my card', '', 'subscription'],
+    ['Hent min pakke', '', 'parcel'], ['Return the order', '', 'parcel'], ['Fix the bike', '', 'bike'], ['Aflever elcyklen', '', 'bike'],
+    ['Coffee with Robin', '', 'plans'], ['Middag med Alex', '', 'plans'], ['Book a table', 'Dinner with Robin', 'plans'],
+    ['Book tandlæge', '', 'health'], ['Buy milk', 'Robin has the invoice', 'groceries'],
+    ['Buy coffee', '', 'other'], ['Pakke kufferten', '', 'other'], ['Call mum', '', 'other'], ['Plan the trip', '', 'other'],
+  ];
+  for (const [title, notes, category] of cases) assert.equal(read(title, notes).category, category, `${title}: ${notes}`);
+  has(read('Ring til dem', 'Inkasso, sag 123. Skyldigt beløb: 1.249 kr'), { cost: '1.249 kr' });
+  has(read('Buy shoes', '500 kr'), { cost: '≈ 500 kr' });
+});
+
+test('reminders more than 14 days overdue are cold cases, without stars except for debt', () => {
+  const s = server();
+  const reminders = [
+    { title: 'Sort photos', due: '2026-11-29' }, { title: 'Clean the kitchen', due: '2026-11-30' }, { title: 'Lowell', due: '2026-11-01' },
+  ];
+  has(s.post({ reminders }), { left: 3, stars: 3 });
+  const missions = Object.fromEntries(s.get().missions.map((m) => [m.title, m]));
+  has(missions['Sort photos'], { cold: true, overdue: true, chapter: 'cold' }); // 15 days
+  has(missions['Clean the kitchen'], { cold: false, overdue: true, chapter: 'heat' }); // 14 days
+  has(missions.Lowell, { cold: true, category: 'debt' });
+});
+
+test('a dropped mission is hidden everywhere, pays nothing, and is completed on the phone', () => {
+  const s = server();
+  const reminders = [{ title: 'Sort photos', due: '2026-11-01', created: 'x' }, { title: 'Buy milk', due: TODAY }];
+  s.post({ reminders });
+  const { id } = s.get().missions.find((m) => m.title === 'Sort photos');
+  const answer = s.get({ key: KEY, done: `${id}.drop.1765500000` });
+  has(answer, { cash: 0, left: 1, done: {} });
+  assert.deepEqual(answer.missions.map((m) => m.title), ['Buy milk']);
+  has(s.post({ reminders }), { missions: 1, left: 1, completeReminders: [{ title: 'Sort photos', created: 'x' }] });
+  has(s.get({ key: KEY, undone: id }), { left: 2 });
+});
+
 /* ---------- Emails ---------- */
 
 test('reads a haircut email from a person', () => {

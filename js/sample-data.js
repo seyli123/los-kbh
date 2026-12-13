@@ -74,6 +74,12 @@ export function sampleMissions() {
       cost: '642 kr', tip: 'Pay it from your banking app.',
       reward: 150, overdue: false, dueDate: day(4), source: 'email',
     },
+    {
+      id: 'photos', title: 'Sort the holiday photos', category: 'other', chapter: 'cold',
+      time: null, area: null, place: null, lat: null, lng: null,
+      cost: 'Free', tip: 'Pick the best ten and delete the rest.',
+      reward: 150, overdue: true, cold: true, dueDate: day(-23), source: 'reminder',
+    },
   ];
   const upcoming = [
     {

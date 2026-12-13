@@ -4,12 +4,12 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { createMap } from './map.js';
 import {
-  byChapter, countLeft, countdown, dayLabel, hasLocation, homeLookup, homeSpot, inSafehouse, loadMissions,
+  byChapter, countLeft, countdown, dayLabel, hasLocation, homeLookup, homeSpot, inSafehouse, isWanted, loadMissions,
   wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
 import { PROBLEMS, openSettings } from './settings-screen.js';
-import { complete, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
+import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
 import { getCached, getSettings, isLive, noteChange, sync } from './sync.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -33,6 +33,8 @@ const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.
 
 const dollars = (n) => `$${n.toLocaleString('en-US')}`;
 const svg = (...args) => raw(icon(...args));
+// Grey on the map and in the list: not here yet, or a cold case that does no harm.
+const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
 const find = (id) => state.missions.find((m) => m.id === id);
 const SAFEHOUSE = 'safehouse';
 
@@ -128,7 +130,7 @@ function row(m) {
   const done = isDone(m.id);
   const category = CATEGORIES[m.category];
   return html`
-    <li class="row ${done && 'done'} ${m.overdue && 'overdue'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
+    <li class="row ${done && 'done'} ${isWanted(m) && 'overdue'} ${isFaded(m) && 'faded'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
       <button type="button" class="row-main" data-open="${m.id}">
         <span class="disc">${svg(category.icon, 20, 2.2)}</span>
         <span class="row-text">
@@ -178,7 +180,7 @@ function openCard(id) {
     </div>
     <h2 class="card-title">${m.title}</h2>
     ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
-    <p class="card-when ${m.overdue && 'overdue'}">${whenWhere(m)}</p>
+    <p class="card-when ${isWanted(m) && 'overdue'}">${whenWhere(m)}</p>
     <div class="card-facts">
       <div><span>Cost</span><strong>${m.cost || 'Unknown'}</strong></div>
       <div><span>Getting there</span><strong id="travel">${gettingThere(m)}</strong></div>
@@ -189,7 +191,8 @@ function openCard(id) {
     </div>`}
     ${!m.upcoming && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
       ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
-    </button>`}`);
+    </button>`}
+    ${m.cold && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
   showCard();
 }
 
@@ -255,11 +258,31 @@ function toggle(id) {
   if (!m || m.upcoming) return;
   const wasDone = isDone(id);
   const inList = state.selectedId === SAFEHOUSE || state.fromSafehouse;
+  // A reminder that is also in the calendar or an email has to be marked as completed too.
+  const reminders = m.ids.filter((other) => other !== id && other.startsWith('reminder-') && !isDone(other));
   // Two browsers can have finished it under different ids, so undo all of them.
-  const changed = wasDone ? m.ids.filter(isDone) : [id];
-  if (wasDone) changed.forEach(undo); else complete(m);
+  const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
+  if (wasDone) changed.forEach(undo);
+  else { complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
+  afterChange(changed, inList);
+  if (wasDone) hideBanner(); else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`);
+}
+
+// Only for cold cases: no cash, and it's gone.
+function dropCase(id) {
+  const m = find(id);
+  if (!m?.cold || isDone(id)) return;
+  const inList = state.fromSafehouse;
+  const ids = m.ids.filter((other) => other === id || other.startsWith('reminder-'));
+  ids.forEach(drop);
+  state.missions = state.missions.filter((other) => other !== m);
+  afterChange(ids, inList);
+  showBanner('Case dropped', m.title);
+}
+
+function afterChange(ids, inList) {
   if (isLive()) {
-    changed.forEach(noteChange);
+    ids.forEach(noteChange);
     syncNow(); // a sync that is already running takes it along
   }
   // Stay in the safehouse while there is more to do.
@@ -267,28 +290,27 @@ function toggle(id) {
   renderHud();
   renderStory();
   syncBlips();
-  if (wasDone) hideBanner(); else showBanner(m);
 }
 
 function syncBlips() {
   const blips = state.missions.filter((m) => hasLocation(m) && !isDone(m.id))
-    .map((m) => (m.upcoming ? { ...m, dayLabel: dayLabel(m) } : m));
+    .map((m) => ({ ...m, overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }));
   const home = blipOf({ atHome: true });
   if (home) {
     const left = inSafehouse(state.missions);
-    blips.push({ ...home, category: 'home', title: `${countLeft(left)} at home`, overdue: left.some((m) => m.overdue) });
+    blips.push({ ...home, category: 'home', title: `${countLeft(left)} at home`, overdue: left.some(isWanted) });
   }
   map?.setMissions(blips);
 }
 
 let bannerTimer = 0;
-function showBanner(m) {
+function showBanner(headline, title, cash) {
   clearTimeout(bannerTimer);
   render(banner, html`
     <div class="banner-in">
-      <strong>Mission passed</strong>
-      <span class="banner-title">${m.title}</span>
-      <span class="banner-cash">+${dollars(m.reward)}</span>
+      <strong>${headline}</strong>
+      <span class="banner-title">${title}</span>
+      ${cash && html`<span class="banner-cash">${cash}</span>`}
     </div>`);
   banner.classList.add('show');
   bannerTimer = setTimeout(hideBanner, 2000);
@@ -364,12 +386,13 @@ window.addEventListener('online', syncNow);
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-close], [data-settings], #scrim');
   if (!target) return;
-  const { tabBtn, open, toggle: toggleId } = target.dataset;
+  const { tabBtn, open, toggle: toggleId, drop: dropId } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
+  else if (dropId) dropCase(dropId);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });

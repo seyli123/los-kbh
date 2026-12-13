@@ -1,7 +1,7 @@
 // Where missions come from, and everything we work out about them.
 import { CATEGORIES, CHAPTERS, MAX_STARS } from './config.js';
 import { areaOf, findPlace, partsOf, tidyAddress } from './places.js';
-import { doneAt, isDone } from './store.js';
+import { doneAt, isDone, isDropped } from './store.js';
 import { SAMPLE_HOME, sampleMissions } from './sample-data.js';
 import { getCached, getHome, isLive } from './sync.js';
 
@@ -30,6 +30,7 @@ export const homeSpot = () => (isLive() ? homeLookup() && findPlace(homeLookup()
 // Finished missions stay for the rest of the day. Yesterday's appointments can
 // still be in the last sync when the phone is offline.
 function isCurrent(m) {
+  if (isDropped(m.id)) return false;
   const finished = doneAt(m.id);
   if (finished) return finished.toDateString() === new Date().toDateString();
   return m.overdue || !m.time || !m.dueDate || daysFromToday(m.dueDate) >= 0;
@@ -49,8 +50,9 @@ function normalise(m) {
   const ids = [m.id, ...(m.aliases || [])];
   const id = ids.find(isDone) ?? m.id;
   const category = Object.hasOwn(CATEGORIES, m.category) ? m.category : 'other';
-  const chapter = m.overdue ? 'heat'
-    : CHAPTERS.some((c) => c.id === m.chapter && !['heat', 'upcoming'].includes(c.id)) ? m.chapter
+  const cold = Boolean(m.overdue && m.cold);
+  const chapter = cold ? 'cold' : m.overdue ? 'heat'
+    : CHAPTERS.some((c) => c.id === m.chapter && !['heat', 'upcoming', 'cold'].includes(c.id)) ? m.chapter
     : 'anytime';
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
   // Bills and the like need no trip, so on the map they are in the safehouse. An address that
@@ -58,18 +60,22 @@ function normalise(m) {
   const atHome = !m.address && !hasLocation(m);
   // "Dinner with Robin, at home" would sound like I'm the one cooking.
   const noPlace = category === 'plans' ? 'No place yet' : 'At home';
-  return { ...m, ...located(m), atHome, place: m.place || (atHome ? noPlace : null), id, ids, category, chapter, reward };
+  return { ...m, ...located(m), atHome, place: m.place || (atHome ? noPlace : null), id, ids, category, chapter, cold, reward };
 }
 
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);
 export const countLeft = (missions) => missions.filter((m) => !m.upcoming && !isDone(m.id)).length;
 
-// What's waiting at home: the overdue ones first, the upcoming ones last.
+// Whether it raises the wanted level. A cold case doesn't, unless it's a debt. Same as in
+// Code.gs.
+export const isWanted = (m) => Boolean(m.overdue) && (!m.cold || m.category === 'debt');
+
+// What's waiting at home: the overdue ones first, the upcoming ones and cold cases last.
 export const inSafehouse = (missions) => byChapter(missions.filter((m) => m.atHome && !isDone(m.id)))
   .flatMap((chapter) => chapter.missions);
 export const wantedLevel = (missions) =>
   Math.min(MAX_STARS, missions
-    .filter((m) => m.overdue && !isDone(m.id))
+    .filter((m) => isWanted(m) && !isDone(m.id))
     .reduce((level, m) => level + (CATEGORIES[m.category].stars || 1), 0));
 
 export function byChapter(missions) {

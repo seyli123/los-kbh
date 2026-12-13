@@ -87,7 +87,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
   return {
     setMissions(missions) {
       // Keep the blips that look the same; a sync can move or recolour the others.
-      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.overdue, m.title, m.dayLabel]);
+      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.overdue, m.faded, m.title, m.dayLabel]);
       const looks = new Map(missions.map((m) => [m.id, look(m)]));
       for (const [id, blip] of blips) {
         if (looks.get(id) !== blip.look) { blip.marker.remove(); blips.delete(id); }
@@ -97,10 +97,10 @@ export async function createMap(container, { start, onBlip, onBackground }) {
         const { label, icon: iconName, color } = CATEGORIES[m.category];
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = ['blip', m.overdue && 'overdue', m.upcoming && 'upcoming', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
+        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
         element.style.setProperty('--color', color);
         element.setAttribute('aria-label', `${label}: ${[m.title, m.dayLabel].filter(Boolean).join(', ')}`);
-        element.innerHTML = `<span class="blip-dot">${icon(iconName, m.upcoming ? 13 : 16, 2.4)}</span>`;
+        element.innerHTML = `<span class="blip-dot">${icon(iconName, m.faded ? 13 : 16, 2.4)}</span>`;
         if (m.dayLabel) {
           const day = Object.assign(document.createElement('span'), { className: 'blip-day', textContent: m.dayLabel });
           element.append(day);

@@ -14,8 +14,9 @@ fake cash; overdue chores raise a wanted level.
 | --- | --- |
 | 1. App with sample data, on GitHub Pages | Done |
 | 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done. On the owner's iPhone the app connects, and the test haircut gets a blip |
-| 3. iOS Shortcut guide and 8:00 notification guide, and the game saved in the script | Built. **The owner has to test it on the iPhone** |
+| 3. iOS Shortcut guide and 8:00 notification guide, and the game saved in the script | Built. `Missions Sync` works on the iPhone (13 December 2026) |
 | Extra: the safehouse, and upcoming plans greyed out | Built, the owner has to test it |
+| Extra: reminders completed on the phone too, reminder categories, and cold cases | Built. **The owner has to update `Code.gs` and Missions Sync, and test it** |
 | 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -77,6 +78,10 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   location. It pulses when one of them is overdue.
 - **Upcoming:** plans and appointments of the next 7 days, as small grey blips with a day label
   and in their own chapter at the end.
+- **Two-way reminders:** the POST's answer has `completeReminders`, and Missions Sync completes
+  those in Apple Reminders.
+- **Reminder categories:** reminders go through the email rules (`reminderCategory_`).
+- **Cold cases:** reminders more than 14 days overdue, in the last chapter, with **Drop it**.
 
 ## Decisions
 
@@ -129,6 +134,30 @@ Where these differ from the original brief, these win.
   Reminders aren't either, because the owner asked for plans and appointments.
 - **The day label** is the weekday, or the date when it's 7 days away and the weekday would be
   the same as today's.
+
+### Reminders and cold cases
+
+- **`completeReminders` is worked out on every POST,** from the reminders in that same POST that
+  are finished here. So there is no queue: once the phone has completed one, it isn't sent any
+  more. A repeating one moves to its next date, which gives it a new id.
+- **Title and creation date go back exactly as they came,** because the Shortcut compares them as
+  text. Shortcuts has no ids for reminders.
+- **Finishing a mission also finishes the reminders merged into it** (`toggle` in `js/app.js`),
+  with $0. Otherwise one that was also in the calendar would be back the next day, overdue.
+- **Undo doesn't reopen a reminder** that the phone has already completed. The owner only asked for
+  completing. A reopened reminder is completed again, unless it's undone in the app or gets
+  another date.
+- **Reminders have less to prove than emails** (`categoryOfNote_`): no amount or deadline is
+  needed. The title goes first; the notes decide when it says nothing, or when they make it a
+  debt. They stay `todo`, so they keep their own title and day, and don't show up 3 days early.
+- **Words that are only for reminders** aren't in `CATEGORY_RULES`, because emails use those too.
+  So `RULES_VERSION` didn't have to change.
+- **`cold` comes from the script,** next to `overdue`, which stays true. `isWanted` (the app) and
+  `isWanted_` (the script) decide about the stars, and have to say the same.
+- **A cold debt** moves to Cold cases too, but keeps its colour, its pulse and its 2 stars.
+- **Cold cases still count** as missions left. The owner only asked to stop the stars.
+- **Dropping** is finishing with `drop` instead of a reward, so it syncs the same way. The script
+  leaves it out of `missions`, and there is no undo.
 
 ### Addresses
 
@@ -249,11 +278,13 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 - Report what `explainEmails` gets wrong. The report of 12 December 2026 led to the rules for
   quoted emails, holidays and sender names.
 - Fill in the home address, and check the safehouse and the grey blips on the map.
-- Make the three shortcuts. `Missions Sync` has to send 8 days of calendar events, not only
-  today's, or calendar appointments don't show up as upcoming. None of this could be tried
-  on an iPhone here, so ask about: the names in the guide, whether the lists arrive as text,
-  and whether the 8:00 shortcut can read reminders and the calendar while the phone is
-  locked. If it can't, `SETUP.md` has a fallback with a GET.
+- Add steps 11 to 18 to `Missions Sync` (`SETUP.md`, section 3), by hand or with "Describe a
+  change". This couldn't be tried on an iPhone here, so ask whether **Edit Reminder** and the
+  comparison of the creation dates work.
+- `Missions Sync` has to send 8 days of calendar events, not only today's, or calendar
+  appointments don't show up as upcoming. Ask whether it does.
+- Make the 8:00 shortcut, and find out whether it can read and complete reminders while the phone
+  is locked. If it can't, `SETUP.md` has a fallback with a GET.
 - Decide about the AI classifier, after about a week.
 
 **Phase 4, polish:** smoother animations, and a better look for what already works simply:
@@ -271,7 +302,8 @@ Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running b
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
 switching to the demo and back, and forgetting the key. Phase 3 was checked the same way:
 finishing and undoing missions, with `fetch` and JSONP, offline and after a reload, and two
-separate browsers sharing one game. Address
+separate browsers sharing one game. Cold cases, dropping one and `completeReminders` were checked
+like that too. Address
 lookups were checked the same way with the real Photon and Nominatim, and with each one
 blocked.
 

@@ -53,7 +53,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `aliases` | string[] | Optional. Other ids for the same errand, e.g. its email when the calendar has it too |
 | `title` | string | Short and game-like, e.g. `Grab the parcel` |
 | `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `plans` `debt` `other`. Unknown ones become `other` |
-| `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat` |
+| `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat`, or in `cold` if they are cold cases |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
 | `place` | string or null | Name and/or address. Without one, and without `address`, the app puts the mission in the safehouse |
@@ -64,6 +64,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `reward` | number or null | Whole dollars, about 150–800. Null means the category's default plus `bonus`. The Apps Script always sends null, so rewards are set in `js/config.js` |
 | `bonus` | number | Optional. Extra dollars for effort, e.g. a long appointment |
 | `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
+| `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
 | `source` | string | `calendar` `email` `reminder`. Stored, never shown |
 
@@ -82,6 +83,10 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | Bike repair, swap, return or pickup | Bike repair at Swapfiets | On the day |
 | A friend about meeting up | Julefrokost with Alex | On the day |
 | Anything else that asks for an answer in its subject | The subject | On the deadline |
+
+Reminders get their category from the same rules, with less to prove: "Log in at Lowell: 450
+kr" is a debt, without a deadline or the word inkasso. They keep their own title and day. Only
+when nothing matches they are a side job, with the plain star.
 
 Plans and appointments, also from the calendar but not the ones for work, show greyed out in
 the 7 days before. They can't be finished yet and aren't counted.
@@ -103,15 +108,20 @@ can't set another one.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
     time in seconds. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
-    in between. Sending them twice is fine.
+    in between. Sending them twice is fine. `drop` as the reward (`reminder-1a.drop.1765500000`)
+    drops a cold case: it pays nothing, and it's left out of `missions` from then on.
   - `cash` is the total of everything finished. `done` is `{ id: { at, reward } }`, only for
     the missions in this answer.
   - `missions` still has the finished ones, because the app shows them for the rest of the
     day. `left`, `stars` and `text` don't count them.
   - `text` is the 8:00 notification: `4 missions today · 2 wanted stars`.
 - **POST** takes `{ "reminders": [...], "events": [...] }` and returns
-  `{ ok, missions, left, stars, text }`, where `missions` is how many there are today,
-  finished or not. Each list replaces the one sent before; a list that's left out is kept.
+  `{ ok, missions, completeReminders, left, stars, text }`, where `missions` is how many there
+  are today, finished or not. Each list replaces the one sent before; a list that's left out
+  is kept.
+  - `completeReminders` is `[{ title, created }]`: the reminders in this POST that were finished or
+    dropped in the app, exactly as they were sent. The Shortcut completes them in Apple Reminders,
+    and then doesn't send them any more.
   - Reminder: `title`, `due`, `created`, `notes`, `location`, `completed`
   - Event: `title`, `start`, `end`, `allDay`, `notes`, `location`
   - Only `title` (and `start` for events) is required. Dates are ISO 8601.
