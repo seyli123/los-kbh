@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -91,11 +91,48 @@ test('an upcoming plan counts down, and becomes a normal mission on its day', ()
     if (!m) return null;
     return [byChapter([m])[0].id, m.upcoming ? `${dayLabel(m)} | ${countdown(m)}` : 'normal', whenWhere(m), countLeft([m])];
   });
-  assert.deepEqual(see('2026-12-18'), ['upcoming', '25 Dec | In 7 days · Fri 25 Dec', '18:30 · Amager', 0]);
-  assert.deepEqual(see('2026-12-21'), ['upcoming', 'Fri | In 4 days · Fri 25 Dec', '18:30 · Amager', 0]);
-  assert.deepEqual(see('2026-12-24'), ['upcoming', 'Fri | Tomorrow · Fri 25 Dec', '18:30 · Amager', 0]);
+  assert.deepEqual(see('2026-12-18'), ['upcoming', '25 Dec | Fri 25 Dec', '18:30 · Amager', 0]);
+  assert.deepEqual(see('2026-12-21'), ['upcoming', 'Fri | Fri 25 Dec', '18:30 · Amager', 0]);
+  assert.deepEqual(see('2026-12-24'), ['upcoming', 'Fri | Tomorrow', '18:30 · Amager', 0]);
   assert.deepEqual(see('2026-12-25'), ['evening', 'normal', '18:30 · Amager', 1]);
   assert.equal(see('2026-12-26'), null);
+});
+
+test('a bill is active before its day, and only the next of what repeats shows', () => {
+  synced([], [
+    mission('rent', { category: 'bill', source: 'reminder', time: '10:00', chapter: 'morning', dueDate: '2026-12-19', activeFrom: '2026-12-16' }),
+    ...['17', '15', '16'].map((d) => mission(`gym ${d}`, { category: 'gym', time: '07:00', dueDate: `2026-12-${d}`, activeFrom: `2026-12-${d}`, series: 'g' })),
+    mission('milk', { source: 'reminder', dueDate: '2026-12-15', activeFrom: '2026-12-15' }),
+  ]);
+  const see = (day) => on(day, () => loadMissions().map((m) => `${m.title}${m.upcoming ? ' later' : ''}`).sort().join());
+  assert.equal(see('2026-12-14'), 'gym 15 later,milk later,rent later');
+  assert.equal(see('2026-12-15'), 'gym 15,gym 16 later,milk,rent later');
+  assert.equal(see('2026-12-16'), 'gym 16,gym 17 later,milk,rent', 'also offline');
+  on('2026-12-16', () => {
+    const rent = loadMissions().find((m) => m.title === 'rent');
+    assert.deepEqual([whenWhere(rent), rent.chapter], ['Due Sat 19 Dec · At home', 'anytime']);
+  });
+});
+
+test('work without a place is at the office, once that is on the map', () => {
+  const OFFICE = 'Eksempelgade 2, 1000 København K'; // made up
+  const work = (id, more) => mission(id, { category: 'work', time: '10:00', chapter: 'morning', dueDate: '2026-12-14', ...more });
+  const list = [
+    work('sync'), work('later', { dueDate: '2026-12-16', activeFrom: '2026-12-16' }), work('room', { address: 'Room 4', place: 'Room 4' }),
+    work('there', { address: OFFICE, place: OFFICE }), work('client', { address: 'Eksempelvej 9, 2100 København Ø' }), mission('milk'),
+  ];
+  synced(list.filter((m) => m.id !== 'later'), [list[1]]);
+  on('2026-12-14', () => {
+    assert.deepEqual(titles(inOffice(loadMissions())), [], 'no office yet');
+    assert.ok(titles(inSafehouse(loadMissions())).includes('sync'));
+    saved.set('missions.office.v1', JSON.stringify({ address: OFFICE }));
+    saved.set('missions.places.v1', JSON.stringify({ [OFFICE.toLowerCase()]: { lat: 55.68, lng: 12.58, area: 'Indre By' }, 'room 4': { retryAt: Date.now() + 1e9 } }));
+    const missions = loadMissions();
+    assert.deepEqual(titles(inOffice(missions)).sort(), ['later', 'room', 'sync', 'there']);
+    assert.equal(titles(inOffice(missions)).at(-1), 'later');
+    assert.deepEqual(titles(inSafehouse(missions)), ['milk']);
+    assert.equal(whenWhere(missions.find((m) => m.title === 'sync')), '10:00 · At the office');
+  });
 });
 
 test('the upcoming chapter is the last one, in order of date', () => {

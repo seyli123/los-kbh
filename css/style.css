@@ -213,6 +213,8 @@ ul { list-style: none; padding: 0; }
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
   transition: opacity .3s;
 }
+.blip:not(.faded) .blip-day { top: 40px; }
+.blip.selected:not(.faded) .blip-day { top: 46px; color: var(--text); }
 .blip.faded.selected .blip-day { top: 42px; color: var(--text); }
 .card-open .blip:not(.selected) :is(.blip-dot, .blip-day) { opacity: .4; }
 @keyframes pulse {
@@ -462,12 +464,14 @@ ul { list-style: none; padding: 0; }
 #app[data-tab="character"] .hud { padding-bottom: 30px; background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / 0)); }
 #app[data-tab="character"].scrolled .hud { background: linear-gradient(var(--bg) 78%, rgb(13 10 20 / 0)); }
 #portrait { position: relative; height: clamp(300px, 58dvh, 560px); overflow: hidden; background: var(--bg); }
-.portrait-layer { position: absolute; inset: 0; }
-.portrait-layer > * { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
+#sky, #figure, .layer { position: absolute; inset: 0; }
+.layer > * { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
+#sky .layer > * { object-position: 50% 50%; }
+#figure { filter: drop-shadow(0 0 14px rgb(13 10 20 / .45)); }
 /* The bottom fades into the page. The glow of a streak comes from the edges. */
 #portrait::before, #portrait::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 #portrait::before { --glow: transparent; box-shadow: inset 0 0 60px 8px var(--glow); opacity: .75; animation: glow 3.2s ease-in-out infinite alternate; }
-#portrait::after { background: linear-gradient(transparent 62%, rgb(13 10 20 / .75) 86%, var(--bg)); }
+#portrait::after { background: linear-gradient(transparent 50%, rgb(13 10 20 / .5) 72%, rgb(13 10 20 / .88) 88%, var(--bg)); }
 #portrait[data-glow="1"]::before { --glow: #ffae6b; }
 #portrait[data-glow="2"]::before { --glow: #ff5c9d; box-shadow: inset 0 0 80px 14px var(--glow); }
 #portrait[data-glow="3"]::before { --glow: #ffd23d; box-shadow: inset 0 0 100px 20px var(--glow); }
@@ -564,6 +568,8 @@ ul { list-style: none; padding: 0; }
 .settings-images { min-width: 0; padding: 0; border: 0; }
 .settings-images legend { padding: 0; font-size: 13px; font-weight: 600; }
 .image-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 8px 0; }
+.image-tiles.skies { grid-template-columns: repeat(4, 1fr); }
+.skies .image-frame { aspect-ratio: 4 / 5; }
 .image-tile { min-width: 0; text-align: center; }
 .image-tile label { position: relative; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .image-frame { display: grid; place-items: center; aspect-ratio: 2 / 3; border: 1px dashed var(--star-off); border-radius: 10px; background: var(--card); overflow: hidden; }

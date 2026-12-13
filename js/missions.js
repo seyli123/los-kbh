@@ -2,7 +2,7 @@
 import { addDays, dayOf } from './character.js';
 import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
-import { areaOf, findPlace, partsOf, tidyAddress } from './places.js';
+import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped } from './store.js';
 import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
@@ -11,21 +11,34 @@ import { getCached, getHome, getMine, isLive } from './sync.js';
 // What we have right now: the last sync, or the demo. sync() in sync.js fetches new ones.
 export function loadMissions() {
   const { missions = [], upcoming = [] } = (isLive() ? getCached() : sampleMissions()) || {};
-  return [
+  return onlyNext([
     // When I have to leave home can be on another day than the flight.
     ...missions.map((m) => (m.travel?.departs && !m.overdue ? comingUp(m) : normalise(m))).filter(Boolean),
     ...upcoming.map(comingUp).filter(Boolean),
-  ].filter(isCurrent);
+  ].filter(isCurrent));
 }
 
-// Plans and appointments of the next 7 days. Whether one is still to come depends on today's
+// Of what repeats, like a daily gym slot, only the next one is upcoming.
+function onlyNext(missions) {
+  const next = new Map();
+  for (const m of missions) {
+    if (m.upcoming && m.series && !(sortKey(next.get(m.series) || m) < sortKey(m))) next.set(m.series, m);
+  }
+  return missions.filter((m) => !m.upcoming || !m.series || next.get(m.series) === m);
+}
+
+// Everything with a date in the next 7 days. Whether one is still to come depends on today's
 // date and not on the last sync, so it also turns into a normal mission without internet.
 function comingUp(m) {
   const mission = normalise(m);
   if (!mission.dueDate) return mission;
-  const days = daysFromToday(mission.dueDate);
-  if (days < 0 || (days > 0 && isDone(mission.id))) return null;
-  return days ? { ...mission, upcoming: true, chapter: 'upcoming' } : mission;
+  // Chores stay when their day is over, also before the next sync. Appointments don't.
+  const isChore = (m.source === 'reminder' && m.category !== 'meal') || ['bill', 'debt'].includes(m.category);
+  if (daysFromToday(mission.dueDate) < 0 && !isChore) return null;
+  // Bills and the like can be paid a few days early. A flight has its own day, see leaveBy.
+  const isEarly = daysFromToday((!mission.leave && m.activeFrom) || mission.dueDate) > 0;
+  if (!isEarly) return mission;
+  return isDone(mission.id) ? null : { ...mission, upcoming: true, chapter: 'upcoming' };
 }
 
 // The safehouse: { lat, lng, area }, or null if I didn't fill in my address or nobody knows it.
@@ -57,6 +70,13 @@ function workplace(m) {
   return office
     ? { lat: office.lat, lng: office.lng, area: office.area, address: officeLookup(), place: `The office, ${officeLookup()}` }
     : { place: 'From home' };
+}
+
+// Work without a place of its own, or in "Room 4", is at the office, if that is on the map.
+function isAtOffice(m, spot) {
+  const office = officeSpot();
+  if (!office || hasLocation(m)) return false;
+  return !m.address || isMissing(m.address) || (hasLocation(spot) && distanceKm(spot, office) < 0.05);
 }
 
 // It only pays when the working day is over.
@@ -110,16 +130,19 @@ function normalise(original) {
   const id = ids.find(isDone) ?? m.id;
   const category = Object.hasOwn(CATEGORIES, m.category) ? m.category : 'other';
   const cold = Boolean(m.overdue && m.cold);
-  const chapter = cold ? 'cold' : m.overdue ? 'heat'
+  const isLater = Boolean(m.dueDate) && daysFromToday(m.dueDate) > 0; // a bill that is due in 2 days, at 10:00
+  const chapter = cold ? 'cold' : m.overdue ? 'heat' : isLater ? 'anytime'
     : CHAPTERS.some((c) => c.id === m.chapter && !['heat', 'upcoming', 'cold'].includes(c.id)) ? m.chapter
     : 'anytime';
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
   // Bills and the like need no trip, so on the map they are in the safehouse. An address that
   // nobody can find isn't at home, though.
-  const atHome = !m.address && !hasLocation(m) && !m.travel?.departs;
+  const spot = located(m);
+  const atOffice = category === 'work' && !m.shift && isAtOffice(m, spot);
+  const atHome = !atOffice && !m.address && !hasLocation(m) && !m.travel?.departs;
   // "Dinner with Robin, at home" would sound like I'm the one cooking.
-  const noPlace = category === 'plans' ? 'No place yet' : 'At home';
-  const mission = { ...m, ...located(m), atHome, place: m.place || (atHome ? noPlace : null), id, ids, category, chapter, cold, reward };
+  const noPlace = atOffice ? 'At the office' : !atHome ? null : ['plans', 'appointment'].includes(category) ? 'No place yet' : 'At home';
+  const mission = { ...m, ...spot, ...(atOffice && { lat: null, lng: null }), atHome, atOffice, place: m.place || noPlace, id, ids, category, chapter, cold, reward };
   return { ...mission, ...leaveBy(mission) };
 }
 
@@ -185,6 +208,9 @@ export const isWanted = (m) => Boolean(m.overdue) && (!m.cold || m.category === 
 // What's waiting at home: the overdue ones first, the upcoming ones and cold cases last.
 export const inSafehouse = (missions) => byChapter(missions.filter((m) => m.atHome && !isDone(m.id)))
   .flatMap((chapter) => chapter.missions);
+// And at the office: the work there, and "Clock in" once I've been there today.
+export const inOffice = (missions) => byChapter(missions.filter((m) => (m.atOffice || (m.shift && hasLocation(m))) && !isDone(m.id)))
+  .flatMap((chapter) => chapter.missions);
 export const wantedLevel = (missions) =>
   Math.min(MAX_STARS, missions
     .filter((m) => isWanted(m) && !isDone(m.id))
@@ -206,13 +232,10 @@ const sortKey = (m) => (m.overdue ? m.dueDate || '' : `${m.upcoming ? m.dueDate 
 export function whenWhere(m) {
   return [when(m), whereIs(m)].filter(Boolean).join(' · ');
 }
-export const whereIs = (m) => m.area || (m.atHome ? m.place : null);
+export const whereIs = (m) => m.area || (m.atHome || m.atOffice ? m.place : null);
 
-// "In 4 days · Fri 25 Dec", for an upcoming one
-export function countdown(m) {
-  const days = daysFromToday(m.dueDate);
-  return `${days === 1 ? 'Tomorrow' : `In ${days} days`} · ${shortDate(m.dueDate)}`;
-}
+// "Tomorrow" or "Wed 16 Dec", for an upcoming one
+export const countdown = (m) => (daysFromToday(m.dueDate) === 1 ? 'Tomorrow' : shortDate(m.dueDate));
 
 // "Thu", or "25 Dec" when that weekday could also be today
 export function dayLabel(m) {
@@ -230,8 +253,8 @@ function when(m) {
   if (m.overdue) return days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} overdue` : 'Overdue';
   if (m.leave) return leaveText(m);
   if (m.shift) return `${m.shift.from}–${m.shift.to}`;
-  if (m.time) return m.time;
   if (days > 0) return `Due ${shortDate(m.dueDate)}`;
+  if (m.time) return m.time;
   return 'Any time today';
 }
 

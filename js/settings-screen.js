@@ -1,10 +1,10 @@
 // The screen where I connect my Apps Script, or choose the demo.
-import { STAGES } from './config.js';
+import { SKIES, STAGES } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
+import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
 import { isLooking, isMissing } from './places.js';
-import { imageOf, removeImage, setImage } from './portraits.js';
 import { ago } from './status.js';
 import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, parseConnection, setMine, useDemo } from './sync.js';
 
@@ -45,7 +45,7 @@ export function refreshPlaces() {
   }
 }
 
-const imageTiles = () => STAGES.map(({ id, label }) => {
+const imageTiles = (list) => list.map(({ id, label }) => {
   const image = imageOf(id);
   return html`<div class="image-tile">
     <label><span class="image-frame">${image ? html`<img src="${image}" alt="">` : raw(icon('plus', 22, 2))}</span>${label}
@@ -54,11 +54,14 @@ const imageTiles = () => STAGES.map(({ id, label }) => {
   </div>`;
 });
 
+const driveStatus = () => (!hasImages() ? '' : isAllSent() ? 'All images are in your Google Drive too.'
+  : 'Not all images are in your Google Drive yet. If this stays, run checkSetup in Apps Script and allow Google Drive.');
+
 // Resolves when the screen closes: true if the choice or the connection changed.
 export function openSettings({ firstRun = false } = {}) {
   const saved = getSettings();
   const live = isLive();
-  const mine = { home: getMine('home'), office: getMine('office'), name: getMine('name') };
+  const mine = { home: getMine('home'), office: getMine('office'), name: getMine('name'), job: getMine('job') };
   render(screen, html`
     <form class="settings-in" novalidate>
       <div class="settings-top">
@@ -84,20 +87,31 @@ export function openSettings({ firstRun = false } = {}) {
                placeholder="Street 12, 1620 København V" value="${mine.office}">
         ${hint('office')}
       </label>
+      <label>My job
+        <input name="job" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="150"
+               placeholder="Company, company.com" value="${mine.job}">
+        <span class="settings-hint">Your employer, and the part after the @ in your work email. The app then knows which meetings are work.</span>
+      </label>
       <label>Character name
         <input name="nickname" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="24"
                placeholder="Player One" value="${mine.name}">
       </label>
       ${live && html`<fieldset class="settings-images">
         <legend>Character images</legend>
-        <div class="image-tiles">${imageTiles()}</div>
-        <p class="settings-hint" data-images role="status">One for each body, from skinny to buff. Upright images fit best.</p>
+        <div class="image-tiles" data-tiles="stages">${imageTiles(STAGES)}</div>
+        <p class="settings-hint">One for each body, from skinny to buff. Upright images fit best. A see-through PNG or a plain dark background lets the skyline show.</p>
+      </fieldset>
+      <fieldset class="settings-images">
+        <legend>Skyline images</legend>
+        <div class="image-tiles skies" data-tiles="skies">${imageTiles(SKIES)}</div>
+        <p class="settings-hint">Behind your character, by the real sun in Copenhagen.</p>
+        <p class="settings-hint" data-images role="status">${driveStatus()}</p>
       </fieldset>`}
       <p class="settings-problem" role="alert"></p>
       <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
       ${saved?.url && html`<button type="button" class="button quiet" data-do="forget">Forget this connection</button>`}
-      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, name and character images are also saved in your own script.</p>
+      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, names and job are also saved in your own script, and the images in your own Google Drive.</p>
     </form>`);
 
   const form = screen.querySelector('form');
@@ -130,12 +144,13 @@ export function openSettings({ firstRun = false } = {}) {
       try {
         await work();
         imagesChanged = true;
-        says.textContent = 'Saved.';
+        says.textContent = 'Saved on this phone. It goes to your Google Drive when you close the settings.';
       } catch (error) {
         console.error(error);
         says.textContent = 'That image doesn’t work. Try another one.';
       }
-      render(form.querySelector('.image-tiles'), imageTiles());
+      render(form.querySelector('[data-tiles="stages"]'), html`${imageTiles(STAGES)}`);
+      render(form.querySelector('[data-tiles="skies"]'), html`${imageTiles(SKIES)}`);
     };
     form.addEventListener('change', ({ target }) => {
       if (target.dataset.stage && target.files[0]) changeImage(() => setImage(target.dataset.stage, target.files[0]));
@@ -152,7 +167,7 @@ export function openSettings({ firstRun = false } = {}) {
       problem.textContent = '';
       try {
         const connection = parseConnection(form.address.value, form.key.value);
-        const typed = { home: form.home.value, office: form.office.value, name: form.nickname.value };
+        const typed = { home: form.home.value, office: form.office.value, name: form.nickname.value, job: form.job.value };
         const changed = Object.fromEntries(Object.entries(typed)
           .map(([name, text]) => [name, text.trim().replace(/\s+/g, ' ')])
           .filter(([name, text]) => text !== mine[name]));

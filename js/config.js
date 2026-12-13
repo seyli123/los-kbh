@@ -17,6 +17,8 @@ export const CATEGORIES = {
   subscription: { label: 'Subscription', icon: 'repeat', color: '#b46bff', reward: 200 },
   bike:      { label: 'Bike',        icon: 'bike',      color: '#2de2c9', reward: 300, local: true },
   travel:    { label: 'Travel',      icon: 'plane',     color: '#8fd3ff', reward: 400 },
+  // A meeting with the bank, the pension fund and so on. `work` is only my own job.
+  appointment: { label: 'Appointment', icon: 'calendar', color: '#8fb8ff', reward: 300 },
   plans:     { label: 'Plans',       icon: 'glass',     color: '#ff5c9d', reward: 250 },
   meal:      { label: 'Meal',        icon: 'utensils',  color: '#c3e86b', reward: 50 },
   // `stars` is how much it raises the wanted level when overdue. The others count for 1.
@@ -77,6 +79,13 @@ export const STAGES = [
   { id: 'normal', label: 'Normal', from: 40 },
   { id: 'fit',    label: 'Fit',    from: 60 },
   { id: 'buff',   label: 'Buff',   from: 80 },
+];
+// The skyline behind it, by the sun in Copenhagen, see sun.js
+export const SKIES = [
+  { id: 'sunrise', label: 'Sunrise' },
+  { id: 'day',     label: 'Day' },
+  { id: 'sunset',  label: 'Sunset' },
+  { id: 'night',   label: 'Night' },
 ];
 export const STREAKS = [2, 4, 8]; // perfect weeks in a row, for a stronger glow each time
 // Points for hours of sleep, with a straight line in between

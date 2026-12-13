@@ -39,8 +39,10 @@ node tools/stamp.mjs
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
 | `js/character.js` | From what happened each day to the five stats, and the line under each bar |
 | `js/character-screen.js` | The Character tab: the portrait, the bars and the quick buttons |
-| `js/portraits.js` | The character images: shrinking them, IndexedDB, and sharing them through the script |
-| `js/silhouettes.js` | The five bodies, until there are images |
+| `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
+| `js/cutout.js` | Cuts the character out of a plain dark background |
+| `js/silhouettes.js`, `js/skies.js` | The five bodies and the four skylines, until there are images |
+| `js/sun.js` | Sunrise and sunset in Copenhagen, and which skyline that makes it |
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
@@ -56,7 +58,7 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the character, syncing, the address lookup, the wanted level, the messages and `sw.js` |
+| `tests/` | Tests for the Apps Script, the character, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -68,7 +70,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `id` | string | Must stay the same between syncs; progress is saved against it |
 | `aliases` | string[] | Optional. Other ids for the same errand, e.g. its email when the calendar has it too |
 | `title` | string | Short and game-like, e.g. `Grab the parcel` |
-| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `travel` `plans` `meal` `debt` `other`. Unknown ones become `other` |
+| `category` | string | A key in `CATEGORIES`: `barber` `health` `clothes` `groceries` `parcel` `work` `gym` `laundry` `home` `bill` `subscription` `bike` `travel` `appointment` `plans` `meal` `debt` `other`. Unknown ones become `other` |
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat`, or in `cold` if they are cold cases |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
@@ -83,6 +85,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
+| `activeFrom` | string or null | The day it stops being upcoming: `dueDate`, or 3 days before for what can be paid early. Null: right away |
+| `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
 | `source` | string | `calendar` `email` `reminder` `work`. Stored, never shown |
 
@@ -122,6 +126,9 @@ all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
 | Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
 | Respect | 6 for each finished plan | 0.5 a day, after 14 days without one |
 
+Behind the character is the skyline of the moment, by the real sun in Copenhagen: sunrise and sunset
+from an hour before to an hour after, day in between, and night.
+
 Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
 weeks in a row give a badge and a glow at 2, 4 and 8.
 
@@ -137,6 +144,7 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | Unpaid bill | Pay Musik | 3 days before the due date, then overdue |
 | Parcel or order ready for pickup | Grab the Musik parcel | Right away, until the last pickup day |
 | Booking | Haircut at Salon Saks | On the day |
+| Meeting with a company | Meeting with Nordlys Pension | On the day |
 | Bike repair, swap, return or pickup | Bike repair at Swapfiets | On the day |
 | Ticket for a flight, train or bus | Flight to Rome | On the day, at the time to leave home |
 | A friend about meeting up | Julefrokost with Alex | On the day |
@@ -147,8 +155,13 @@ kr" is a debt, without a deadline or the word inkasso. They keep their own title
 when nothing matches, also not the extra words in `NOTE_RULES`, they are a side job with the plain
 star.
 
-Plans and appointments, also from the calendar but not the ones for work, show greyed out in
-the 7 days before. They can't be finished yet and aren't counted.
+Everything with a date, from any source, shows greyed out in the 7 days before. It can't be finished
+yet and isn't counted. Of what repeats, only the next one shows. Bills, debts and subscriptions become
+normal missions 3 days before, because they can be paid early.
+
+A calendar event is only `work` when it's about my own job: my employer, my work email or my office in
+it, an invitation from my work email, a word like "standup", or a plain "Meeting" during working hours.
+A meeting with a bank, a pension fund, a lawyer and so on (`OUTSIDE` in `Code.gs`) is an `appointment`.
 
 A conversation has one mission at a time, and later emails update it. A receipt, pickup or
 cancellation closes it, also from another conversation with the same sender. Without a date,
@@ -161,21 +174,22 @@ Every request needs `?key=...`. Without the right one, the answer is
 can't set another one.
 
 - **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, shifts,
-  home, office, name, left, stars, text }`. Add `&callback=name` for JSONP.
-  - `upcoming` has the plans and appointments of the next 7 days, with the same fields as
-    `missions`. The app treats them as normal missions once their date is today.
+  home, office, name, job, drive, left, stars, text }`. Add `&callback=name` for JSONP.
+  - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
+    treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
     ones that begin in the next 7 days.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
-    for `office` and `name`.
+    for `office`, `name` and `job` (my employer and the domain of my work email, with a comma).
   - `log` is `{ since, date, days }`, with what counts for the character:
     `{ "2026-12-14": { gym, meal, work, shift, plans, sleep, off } }`. The first five are how many,
     `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
   - `shifts` is `{ from: "09:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
     holidays, trips and days off.
   - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
-  - `images` has a hash for each character image. `&image=fit` returns only
-    `{ ok, image: { stage, hash, data } }`, with a JPEG in base64.
+  - `images` has a hash for each character and skyline image (`skinny` `lean` `normal` `fit` `buff`
+    `sunrise` `day` `sunset` `night`). `&image=fit` returns only `{ ok, image: { stage, hash, data } }`,
+    with the file in base64. `drive: true` says that the script keeps them in Google Drive.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
     time in seconds. A fourth part says what it counts for: `gym`, `meal`, `work`, `shift` or
     `plans`. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
@@ -194,17 +208,17 @@ can't set another one.
     dropped in the app, exactly as they were sent. The Shortcut completes them in Apple Reminders,
     and then doesn't send them any more.
   - Reminder: `title`, `due`, `created`, `notes`, `location`, `completed`
-  - Event: `title`, `start`, `end`, `allDay`, `notes`, `location`
+  - Event: `title`, `start`, `end`, `allDay`, `notes`, `location`, and if you like `organizer` and `calendar`
   - Only `title` (and `start` for events) is required. Dates are ISO 8601.
   - `{ "sleep": [{ start, end, value }] }` has the samples from Apple Health, and returns
     `{ ok, sleep, samples }`: the hours asleep last night, or null, and how many samples came in.
-  - `{ "image": { stage, hash, data } }` saves a character image, or deletes it without `data`. The app
+  - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 
 ## Privacy
 
 This repo holds only code and made-up sample data. Never commit real missions, the
-Apps Script URL, the secret key or the character images.
+Apps Script URL, the secret key, my employer's name or the images.
 
 ## Credits
 

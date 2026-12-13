@@ -1,15 +1,15 @@
-import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
+import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
 import { ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
+import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
 import { createMap } from './map.js';
 import {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inSafehouse,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
   isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
-import { forgetImages, loadImages, syncImages } from './portraits.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, write } from './storage.js';
@@ -29,7 +29,7 @@ const state = {
   missions: [],
   trip: null,       // see currentTrip
   selectedId: null, // a mission id, or SAFEHOUSE, OFFICE, LOCATION or SLEEP while that card is open
-  fromSafehouse: false, // the open mission was picked from that list
+  from: null,       // SAFEHOUSE or OFFICE, when the open mission was picked from that list
   me: null,
   locationOff: false,
   locationHelpSeen: false, // then the pill has made its point
@@ -189,7 +189,7 @@ function act(action) {
   else if (action === 'quick-gym' || action === 'quick-meal') quickAdd(action.slice(6));
   else if (action === 'undo-gym' || action === 'undo-meal') {
     const id = quickAdded(action.slice(5));
-    if (id) { undo(id); afterChange([id], false); }
+    if (id) { undo(id); afterChange([id]); }
   }
   else if (action === 'change-sleep') { changeSleep(true); renderHud(); }
 }
@@ -251,6 +251,8 @@ function refreshSynced() {
   if (inSettings) inSettings.textContent = syncedText();
 }
 setInterval(refreshSynced, 15000);
+const refreshSky = () => { if (state.tab === 'character' && !document.hidden) showSky(); };
+setInterval(refreshSky, 15000);
 
 // "14:02" today, "Sun 14:02" before that
 function lastSync() {
@@ -284,15 +286,17 @@ function row(m) {
 /* ---------- Detail card ---------- */
 
 function gettingThere(m) {
-  if (!hasLocation(m)) {
+  if (!hasLocation(m) && !m.atOffice) {
     if (m.travel?.departs && !m.address) return m.place ? 'Not on the map' : 'Not known yet';
     if (m.shift) return 'You’re home';
-    if (!m.address) return m.category === 'plans' ? 'Not known yet' : 'From anywhere';
+    if (!m.address) return ['plans', 'appointment'].includes(m.category) && m.place !== 'Online' ? 'Not known yet' : 'From anywhere';
     return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
   }
+  const spot = m.atOffice ? officeSpot() : m;
+  if (m.place === 'Online') return 'From anywhere';
   if (state.locationOff) return 'Location is off';
   if (!state.me) return 'Finding you…';
-  return m.travel?.departs ? transitText(state.me, m) : travelText(state.me, m);
+  return m.travel?.departs ? transitText(state.me, m) : travelText(state.me, spot);
 }
 
 const departure = (m) => [`Departs ${m.leave.departs}`, whereIs(m) || m.place].filter(Boolean).join(' · ');
@@ -309,13 +313,12 @@ function refreshTravel() {
 }
 
 function openCard(id) {
-  if (id === SAFEHOUSE) { openSafehouse(); return; }
-  if (id === OFFICE) { openOffice(); return; }
+  if (isPlace(id)) { openPlace(id); return; }
   if (id === LOCATION) { openLocationHelp(); return; }
   const m = find(id);
   if (!m) return;
-  // Opened from the safehouse's list, or drawn again: there is a way back.
-  state.fromSafehouse = state.selectedId === SAFEHOUSE || (state.selectedId === id && state.fromSafehouse);
+  // Opened from the list of the safehouse or the office, or drawn again: there is a way back.
+  state.from = isPlace(state.selectedId) ? state.selectedId : state.selectedId === id ? state.from : null;
   const swapped = state.selectedId !== null && state.selectedId !== id;
   state.selectedId = id;
   const done = isDone(id);
@@ -323,7 +326,7 @@ function openCard(id) {
   card.style.setProperty('--color', category.color);
   render(card, html`
     <div class="card-top">
-      ${state.fromSafehouse && html`<button type="button" class="card-back" data-open="${SAFEHOUSE}" aria-label="Back to the safehouse">${svg('back', 20, 2.4)}</button>`}
+      ${state.from && html`<button type="button" class="card-back" data-open="${state.from}" aria-label="Back to the ${state.from}">${svg('back', 20, 2.4)}</button>`}
       <span class="disc">${svg(iconOf(m), 18, 2.4)}</span>
       <span class="card-category">${category.label}</span>
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
@@ -359,46 +362,62 @@ function showCard(swapped) {
   showRoute();
 }
 
-// The missions that need no trip, at home.
-function openSafehouse() {
-  if (!homeSpot()) { closeCard(); return; }
-  const swapped = state.selectedId !== null && state.selectedId !== SAFEHOUSE;
-  state.selectedId = SAFEHOUSE;
-  state.fromSafehouse = false;
-  renderSafehouse();
-  showCard(swapped);
+// The safehouse and the office: one blip, with a list of the missions there.
+const isPlace = (id) => id === SAFEHOUSE || id === OFFICE;
+const listOf = (id) => (id === OFFICE ? inOffice : inSafehouse)(state.missions);
+const placeBlip = (id) => (id === OFFICE ? officeBlip() : homeBlip());
+
+function homeBlip() {
+  const spot = homeSpot();
+  const there = listOf(SAFEHOUSE);
+  return spot ? { ...spot, id: SAFEHOUSE, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(there)} at home`, overdue: there.some(isWanted), ...nextDay(there) } : null;
 }
 
-// The office is always on the map. While "Clock in" is there, that mission's blip takes its place.
+// The office is always on the map, muted when there is nothing to do. With only "Clock in", that
+// mission's own blip takes its place.
 function officeBlip() {
   const spot = officeSpot();
-  const isLit = state.missions.some((m) => m.shift && hasLocation(m) && !isDone(m.id));
-  return spot && !isLit ? { ...spot, id: OFFICE, category: 'work', icon: CATEGORIES.work.icon, title: 'Office', landmark: true } : null;
+  const there = listOf(OFFICE);
+  if (!spot || (there.length === 1 && there[0].shift)) return null;
+  const left = countLeft(there);
+  return { ...spot, id: OFFICE, category: 'work', icon: CATEGORIES.work.icon, title: left ? `${left} at the office` : 'Office', landmark: !left, overdue: there.some(isWanted), ...nextDay(there) };
 }
+// When everything there is still to come: the first day
+const nextDay = (there) => (there.length && there.every((m) => m.upcoming) ? { dayLabel: dayLabel(there[0]) } : {});
 
-function openOffice() {
-  if (!officeBlip()) { closeCard(); return; }
-  const swapped = state.selectedId !== null && state.selectedId !== OFFICE;
-  state.selectedId = OFFICE;
-  state.fromSafehouse = false;
-  renderOffice();
+function openPlace(id) {
+  if (!placeBlip(id)) { closeCard(); return; }
+  const swapped = state.selectedId !== null && state.selectedId !== id;
+  state.selectedId = id;
+  state.from = null;
+  renderPlace(id);
   showCard(swapped);
 }
 
-function renderOffice() {
-  const next = nextShift(state.missions);
-  card.style.setProperty('--color', CATEGORIES.work.color);
+function renderPlace(id) {
+  const isOffice = id === OFFICE;
+  const missions = listOf(id);
+  const left = countLeft(missions);
+  const { color, icon: sign, label } = CATEGORIES[isOffice ? 'work' : 'home'];
+  const next = isOffice && nextShift(state.missions);
+  const where = isOffice ? 'at the office' : 'at home';
+  const scrolled = card.querySelector('.card-list')?.scrollTop || 0;
+  card.style.setProperty('--color', color);
   render(card, html`
     <div class="card-top">
-      <span class="disc">${svg(CATEGORIES.work.icon, 18, 2.4)}</span>
-      <p class="card-line"><b>Office</b>${next && ` · ${next}`}</p>
+      <span class="disc">${svg(sign, 18, 2.4)}</span>
+      ${isOffice ? html`<p class="card-line"><b>Office</b>${next && ` · ${next}`}</p>` : html`<span class="card-category">${label}</span>`}
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
-    </div>`);
+    </div>
+    ${(!isOffice || missions.length > 0) && html`<h2 class="card-title">${left ? `${left} ${left === 1 ? 'mission' : 'missions'} ${where}` : `All quiet ${where}`}</h2>`}
+    ${missions.length > 0 && html`<ul class="card-list">${missions.map(row)}</ul>`}`);
+  const list = card.querySelector('.card-list');
+  if (list) list.scrollTop = scrolled;
 }
 
 function openLocationHelp() {
   state.selectedId = LOCATION;
-  state.fromSafehouse = false;
+  state.from = null;
   state.locationHelpSeen = true;
   card.style.setProperty('--color', 'var(--pink)');
   render(card, html`
@@ -426,7 +445,7 @@ function askSleep() {
   if (read(ASKED_KEY) === characterDay() || getStats().hours) return;
   write(ASKED_KEY, characterDay());
   state.selectedId = SLEEP;
-  state.fromSafehouse = false;
+  state.from = null;
   card.style.setProperty('--color', STATS.sleep.color);
   render(card, html`
     <div class="card-top">
@@ -448,41 +467,23 @@ function slept(hours) {
   syncNow();
 }
 
-function renderSafehouse() {
-  const missions = inSafehouse(state.missions);
-  const left = countLeft(missions);
-  const { color, icon: house, label } = CATEGORIES.home;
-  const scrolled = card.querySelector('.card-list')?.scrollTop || 0;
-  card.style.setProperty('--color', color);
-  render(card, html`
-    <div class="card-top">
-      <span class="disc">${svg(house, 18, 2.4)}</span>
-      <span class="card-category">${label}</span>
-      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
-    </div>
-    <h2 class="card-title">${left ? `${left} ${left === 1 ? 'mission' : 'missions'} at home` : 'All quiet at home'}</h2>
-    ${missions.length > 0 && html`<ul class="card-list">${missions.map(row)}</ul>`}`);
-  const list = card.querySelector('.card-list');
-  if (list) list.scrollTop = scrolled;
-}
-
-// The blip a mission belongs to: its own, or the safehouse.
+// The blip a mission belongs to: its own, the first one at the same place, the office or the safehouse.
 function blipOf(m) {
-  if (hasLocation(m)) return m;
-  const home = m.atHome && homeSpot();
-  return home ? { ...home, id: SAFEHOUSE } : null;
+  if (m.atOffice || (m.shift && hasLocation(m))) return officeBlip() || m;
+  if (hasLocation(m)) return (m.upcoming && shownBlips.find((blip) => spotKey(blip) === spotKey(m))) || m;
+  return m.atHome ? homeBlip() : null;
 }
 
 function showRoute() {
   const m = find(state.selectedId);
-  const blip = state.selectedId === SAFEHOUSE ? blipOf({ atHome: true }) : state.selectedId === OFFICE ? officeBlip() : m && !isDone(m.id) ? blipOf(m) : null;
+  const blip = isPlace(state.selectedId) ? placeBlip(state.selectedId) : m && !isDone(m.id) ? blipOf(m) : null;
   map?.select(blip, card.offsetHeight + TAB_BAR_AND_GAP);
 }
 
 function closeCard() {
   if (state.selectedId === null) return;
   state.selectedId = null;
-  state.fromSafehouse = false;
+  state.from = null;
   card.inert = true;
   app.classList.remove('card-open');
   map?.select(null);
@@ -495,14 +496,14 @@ function toggle(id) {
   if (!m || m.upcoming || isLocked(m)) return;
   const wasDone = isDone(id);
   const statsBefore = getStats();
-  const inList = state.selectedId === SAFEHOUSE || state.fromSafehouse;
+  const from = isPlace(state.selectedId) ? state.selectedId : state.from;
   // A reminder that is also in the calendar or an email has to be marked as completed too.
   const reminders = m.ids.filter((other) => other !== id && other.startsWith('reminder-') && !isDone(other));
   // Two browsers can have finished it under different ids, so undo all of them.
   const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
   if (wasDone) changed.forEach(undo);
   else { complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
-  afterChange(changed, inList);
+  afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
   }
@@ -527,7 +528,7 @@ function quickAdd(kind) {
   if (!mission) return;
   const statsBefore = getStats();
   complete(mission);
-  afterChange([mission.id], false);
+  afterChange([mission.id]);
   showBanner(kind === 'gym' ? 'Good session' : 'Well fed', kind === 'gym' ? 'Gym' : 'A proper meal', `+${dollars(mission.reward)}`, raisedStat(mission, statsBefore));
 }
 
@@ -535,37 +536,41 @@ function quickAdd(kind) {
 function dropCase(id) {
   const m = find(id);
   if (!m?.cold || isDone(id)) return;
-  const inList = state.fromSafehouse;
+  const { from } = state;
   const ids = m.ids.filter((other) => other === id || other.startsWith('reminder-'));
   ids.forEach(drop);
   state.missions = state.missions.filter((other) => other !== m);
-  afterChange(ids, inList);
+  afterChange(ids, from);
   showBanner('Case dropped', m.title);
 }
 
-function afterChange(ids, inList) {
+// `from` is the list I did it in, if any.
+function afterChange(ids, from) {
   if (isLive()) {
     ids.forEach(noteChange);
     syncNow(); // a sync that is already running takes it along
   }
-  // Stay in the safehouse while there is more to do.
-  if (inList && countLeft(inSafehouse(state.missions))) openSafehouse(); else closeCard();
+  // Stay in the list while there is more to do.
+  if (from && countLeft(listOf(from))) openPlace(from); else closeCard();
   renderHud();
   renderStory();
   syncBlips();
 }
 
+let shownBlips = [];
+const spotKey = ({ lat, lng }) => `${lat.toFixed(4)} ${lng.toFixed(4)}`;
 function syncBlips() {
-  const blips = state.missions.filter((m) => hasLocation(m) && !isDone(m.id))
-    .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }));
-  const home = blipOf({ atHome: true });
-  if (home) {
-    const left = inSafehouse(state.missions);
-    blips.push({ ...home, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(left)} at home`, overdue: left.some(isWanted) });
-  }
-  const office = officeBlip();
-  if (office) blips.push(office);
-  map?.setMissions(blips);
+  const places = [homeBlip(), officeBlip()].filter(Boolean);
+  const hasOffice = places.some((blip) => blip.id === OFFICE);
+  const onMap = state.missions.filter((m) => hasLocation(m) && !isDone(m.id) && !(m.shift && hasOffice));
+  // Of what is still to come at one place, only the first. Nothing if there is something today.
+  const taken = new Set(onMap.filter((m) => !m.upcoming).map(spotKey));
+  const upcoming = byChapter(onMap.filter((m) => m.upcoming)).flatMap((chapter) => chapter.missions)
+    .filter((m) => !taken.has(spotKey(m)) && taken.add(spotKey(m)));
+  shownBlips = [...onMap.filter((m) => !m.upcoming), ...upcoming]
+    .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
+    .concat(places);
+  map?.setMissions(shownBlips);
 }
 
 let bannerTimer = 0;
@@ -594,8 +599,7 @@ function showMissions() {
   state.trip = currentTrip();
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
-  if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();
-  else if (state.selectedId === OFFICE && officeBlip()) renderOffice();
+  if (isPlace(state.selectedId) && placeBlip(state.selectedId)) renderPlace(state.selectedId);
   else if (state.selectedId !== null && ![LOCATION, SLEEP].includes(state.selectedId) && !find(state.selectedId)) closeCard();
   renderHud();
   renderStory();
@@ -627,7 +631,7 @@ async function syncNow() {
   try {
     const result = await sync();
     state.syncProblem = null;
-    syncImages(result?.images).then((changed) => { if (changed) renderHud(); })
+    syncImages(result || {}).then((changed) => { if (changed) renderHud(); })
       .catch((error) => console.warn('Could not sync the images yet', error));
   } catch (error) {
     if (!error.code) console.error(error);
@@ -656,6 +660,7 @@ async function changeSettings() {
 // may have finished something in the other browser.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !getSettings()) return;
+  refreshSky();
   if (state.day !== new Date().toDateString()) showMissions();
   syncNow();
   checkForUpdate();
@@ -764,7 +769,7 @@ async function loadMap() {
 
 async function start() {
   watchForUpdates(offerUpdate);
-  await loadImages();
+  loadImages().then(() => { renderHud(); return cutOutImages(); }).then((changed) => { if (changed) renderHud(); });
   const firstRun = !getSettings();
   if (firstRun) {
     renderHud();

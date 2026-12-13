@@ -10,10 +10,11 @@ const SETTINGS_KEY = 'missions.settings.v1';
 const CACHE_KEY = 'missions.cache.v1';
 // My home address, my office address and my character's name. Like the key, they are only in this
 // browser and in my script: { address, unsent }, also for the name.
-const MINE = { home: 'missions.home.v1', office: 'missions.office.v1', name: 'missions.name.v1' };
+const MINE = { home: 'missions.home.v1', office: 'missions.office.v1', name: 'missions.name.v1', job: 'missions.job.v1' };
 const SLEPT_KEYS = { demo: 'missions.slept.demo.v1', live: 'missions.slept.v1' };
 const UNSENT_KEY = 'missions.unsent.v2';
 const SEND_AT_ONCE = 40; // ids, to keep the address short
+const IMAGE_TIMEOUT = 120000; // they can be 15 MB
 const FETCH_TIMEOUT = 30000; // a sleeping Apps Script can take a while to wake up
 const ADDRESS = /^https:\/\/script\.google\.com\/(?:macros(?:\/u\/\d+)?|a\/macros\/[\w.-]+|a\/[\w.-]+\/macros)\/s\/[\w-]+\/exec$/;
 
@@ -182,7 +183,7 @@ export const fetchImage = async (stage) => (await ask(getSettings(), { image: st
 export async function sendImage(image) {
   const { url, key } = getSettings();
   const response = await fetch(`${url}?${new URLSearchParams({ key })}`, {
-    method: 'POST', body: JSON.stringify({ image }), credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(FETCH_TIMEOUT),
+    method: 'POST', body: JSON.stringify({ image }), credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(IMAGE_TIMEOUT),
   });
   return checked(await response.json()).images;
 }

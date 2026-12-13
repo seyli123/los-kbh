@@ -6,6 +6,8 @@
  *   setup               Creates the secret key and the 30-minute trigger. Run this first.
  *   checkSetup          Tests every part and logs what works.
  *   explainEmails       Logs every email of the last 14 days: taken or skipped, and why.
+ *   explainSync         Logs every reminder and event of the last Missions Sync, and today's
+ *                       emails: shown, upcoming, hidden, merged or skipped, and why.
  *   addTestMissions     Adds made-up missions, as if the iOS Shortcut had sent them.
  *   removeTestMissions  Removes them again.
  *
@@ -22,12 +24,12 @@ const THREAD_DAYS = 60;           // how far back to read inside a conversation
 const FADE_DAYS = 7;              // forget an errand from an email without a date after this long
 const BILL_DAYS_AFTER = 30;       // forget an overdue bill after this long
 const DEBT_DAYS = 180;            // debts don't fade; this only keeps the storage small
-// Missions appear on their day. These deadlines show up this many days before:
-const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
-// Plans and appointments show greyed out this many days before. Not the ones for work:
-// a week of meetings would fill the map.
+// Everything with a date shows greyed out this many days before, and becomes a mission on its day.
 const UPCOMING_DAYS = 7;
-const NOT_UPCOMING = ['work', 'meal'];
+// What can be paid or decided early becomes a mission this many days before: these kinds of
+// emails, and these categories from anywhere.
+const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
+const EARLY_CATEGORIES = { bill: 3, debt: 3, subscription: 3 };
 // A reminder this many days overdue becomes a cold case. Those only raise the wanted level
 // when they are debts.
 const COLD_DAYS = 14;
@@ -43,10 +45,12 @@ const EXTRA_DAYS_OFF = ['06-05', '12-24', '12-31'];
 // What counts for the character in the app. js/config.js has the same list.
 const KINDS = ['gym', 'meal', 'work', 'shift', 'plans'];
 const STAGES = ['skinny', 'lean', 'normal', 'fit', 'buff'];
-const IMAGE_MAX = 92000; // characters per image, so five of them fit in 500 KB
+const SKIES = ['sunrise', 'day', 'sunset', 'night']; // the skyline behind it
+const IMAGE_MAX = 21000000; // characters in base64, which is 15 MB
+const IMAGE_FOLDER = 'Missions images'; // in my Google Drive
 
 // Raise this after changing the email rules, so the last 14 days are read again.
-const RULES_VERSION = 5;
+const RULES_VERSION = 6;
 
 /* ========== Known places ========== */
 
@@ -127,6 +131,7 @@ const TIPS = {
   debt: 'Check that it is real, then pay in your banking app. Fake reminders are common.',
   subscription: 'Keep it, or cancel in time.',
   bike: 'Bring the bike, the keys and your phone.',
+  appointment: 'Write down your questions before you go.',
   plans: 'Say yes, then show up on time.',
   meal: 'Sit down for it, without your phone.',
   flight: 'Passport · check in online',
@@ -143,7 +148,8 @@ const FREE = ['home', 'work'];
  *
  *   category(text)  returns a category name, or "other"
  *   reminder(title, notes)  the same, for something I wrote down myself
- *   event(title, notes, location)  the same, for my calendar
+ *   event(title, notes, location, about)  the same, for my calendar. about is { isMyJob,
+ *                   isWorkTime }, and gets a `why` for explainSync
  *   email(mail, context)  gets { from, subject, body, day: "YYYY-MM-DD", mine, bulk }
  *                   and what is known about the conversation, such as the open mission.
  *                   Returns an errand, { closes: [...] } when the email settles one, or
@@ -152,7 +158,7 @@ const FREE = ['home', 'work'];
 const BRAIN = {
   category: (text) => categoryFromRules_(text),
   reminder: (title, notes) => reminderCategory_(title, notes),
-  event: (title, notes, location) => eventCategory_(title, notes, location),
+  event: (title, notes, location, about) => eventCategory_(title, notes, location, about),
   email: (mail, context) => itemFromEmail_(mail, context),
 };
 
@@ -163,8 +169,8 @@ const BRAIN = {
 // &done=id.reward.seconds.kind,...&undone=id,... "drop" as the reward means I dropped it: it
 // pays nothing and is hidden. The kind is one of KINDS, or left out. That is part of the GET because
 // JSONP can't do a POST. The answer has the whole game, so every browser shows the same one.
-// &home=, &office= and &name= save my addresses and my character's name, which come back in every
-// answer. Never log them. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
+// &home=, &office=, &name= and &job= save my addresses, my character's name and where I work, which
+// come back in every answer. Never log them. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
 // &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params) => {
@@ -184,7 +190,7 @@ function doGet(e) {
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
-      log: log_(data, today), images: data.images, shifts: shifts_(data, today),
+      log: log_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
     }, data.mine, count_(missions, data.done));
   });
 }
@@ -192,14 +198,14 @@ function doGet(e) {
 // The iOS Shortcuts send { "reminders": [...], "events": [...] } here, and { "sleep": [...] }:
 // POST ?key=...
 //   reminder: { title, due, created, notes, location, completed }
-//   event:    { title, start, end, allDay, notes, location }
+//   event:    { title, start, end, allDay, notes, location, organizer, calendar }
 //   sleep:    { start, end, value }, the samples from Apple Health. value is "Core", "In Bed"...
 // Dates are ISO 8601. Only the title is required. Each POST replaces the one
 // before it, but a list that isn't mentioned at all is kept. The answer has the text
 // for the 7:00 notification, and "completeReminders": the ones I finished or dropped in
 // the app, which the Shortcut then marks as completed on the phone.
-// The app itself sends { "image": { stage, hash, data } }, with a JPEG in base64. Without data,
-// the image is deleted.
+// The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
+// data, the image is deleted.
 function doPost(e) {
   return respond_(e, () => {
     const today = today_();
@@ -290,6 +296,7 @@ function refresh() {
     forgetPlaces_();
     noteDay_(today_());
     forgetOldDone_();
+    try { moveImages_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
   } finally {
     lock.releaseLock();
   }
@@ -314,7 +321,12 @@ function checkSetup() {
     const data = loadAll_();
     const { since, days } = log_(data, today_());
     const { sleep, off } = days[today_()] || {};
-    return `counting since ${since}, ${sleep ? `${sleep} hours of sleep` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${Object.keys(data.images).length} of ${STAGES.length} images`;
+    return `counting since ${since}, ${sleep ? `${sleep} hours of sleep` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${STAGES.filter((stage) => data.images[stage]).length} of ${STAGES.length} images`;
+  });
+  check('Images in Google Drive', () => {
+    const folder = imageFolder_();
+    moveImages_();
+    return `OK, in the folder "${folder.getName()}", ${Object.keys(loadAll_().images).length} of ${STAGES.length + SKIES.length} images`;
   });
 }
 
@@ -329,24 +341,18 @@ function explainEmails() {
   const lines = [];
   threads.forEach(({ id, mails, notes, item }) => mails.forEach((mail, i) => {
     if (mail.at < since) return;
-    const note = notes[i];
-    const kind = note.skipped ? 'skipped' : note.closes ? 'settled' : note.updates ? 'updated' : 'opened';
-    count[kind]++;
-    let result = {
-      skipped: `SKIPPED: ${note.skipped}`,
-      settled: 'SETTLES earlier missions from this sender, such as a paid bill or a cancelled booking',
-      updated: `UPDATES the mission: ${summary_(note)}`,
-      opened: `NEW MISSION: ${summary_(note)}`,
-    }[kind];
+    const told = explainNote_(notes[i]);
+    count[told.kind]++;
+    let result = told.text;
     // What became of it in the end
     if (item && i === mails.length - 1) {
       const left = items.find((x) => x.thread === id);
       result += `\n    => ${left ? showsWhen_(left, today) : isExpired_(item, today) ? 'over, so not a mission any more' : 'settled by another email'}`;
     }
-    lines.push({ at: mail.at, text: `${mail.day}  "${clean_(mail.subject, 120)}"\n    from ${clean_(mail.from, 100)}\n    ${result}` });
+    lines.push({ at: mail.at, text: explainMail_(mail, result) });
   }));
   lines.sort((a, b) => a.at - b.at);
-  for (let i = 0; i < lines.length; i += 10) console.log('%s', lines.slice(i, i + 10).map((l) => l.text).join('\n\n'));
+  logAll_(lines.map((l) => l.text));
   console.log('%s emails scanned: %s opened a mission, %s updated one, %s settled one, %s skipped.%s', lines.length,
     count.opened, count.updated, count.settled, count.skipped, isCut ? ` Only the newest ${MAIL_MAX_THREADS} conversations were read.` : '');
   console.log('%s missions left, without the ones that are over, settled or double:%s', missions.length,
@@ -354,13 +360,92 @@ function explainEmails() {
   console.log('%s conversations under Promotions or Social were not scanned.', hidden());
 }
 
+// A long log is cut off, so a few at a time.
+function logAll_(texts) {
+  for (let i = 0; i < texts.length; i += 10) console.log('%s', texts.slice(i, i + 10).join('\n\n'));
+}
+const explainMail_ = (mail, result) => `${mail.day}  "${clean_(mail.subject, 120)}"\n    from ${clean_(mail.from, 100)}\n    ${result}`;
+function explainNote_(note) {
+  const kind = note.skipped ? 'skipped' : note.closes ? 'settled' : note.updates ? 'updated' : 'opened';
+  return { kind, text: {
+    skipped: `SKIPPED: ${note.skipped}`,
+    settled: 'SETTLES earlier missions from this sender, such as a paid bill or a cancelled booking',
+    updated: `UPDATES the mission: ${summary_(note)}`,
+    opened: `NEW MISSION: ${summary_(note)}`,
+  }[kind] };
+}
+
+// What became of every reminder and event in the last Missions Sync, and of every email from today.
+// Changes nothing. The log is private, like the one of explainEmails.
+function explainSync() {
+  const today = today_();
+  const data = loadAll_();
+  const { shortcut } = data;
+  const inbox = readInbox_(Date.now() - MAIL_DAYS * 86400000, {});
+  data.mail = { items: inbox.items, invites: inbox.invites };
+  const all = currentItems_(data, today);
+  const fate = (id) => fate_(id, all, data.done, today);
+  const at = shortcut.at ? `${shortcut.at.slice(0, 10)} ${Utilities.formatDate(new Date(shortcut.at), TZ, 'HH:mm')}` : 'before this version, so run it once more';
+  console.log('Last Missions Sync: %s. It sent %s reminders and %s events.', at, shortcut.reminders.length, shortcut.events.length);
+
+  const job = jobOf_(data);
+  const lines = shortcut.events.map((event) => {
+    const start = parseWhen_(event.start);
+    const about = {};
+    const item = itemFromEvent_(event, job, about);
+    const trip = tripFromEvent_(event);
+    const head = `EVENT  "${clean_(event.title, 70)}", ${[[start.date || 'no date', !isAllDay_(event) && start.time].filter(Boolean).join(' '), clean_(event.location, 80)].filter(Boolean).join(', ')}`;
+    const result = trip ? `SHOWN as a trip: the strip at the top, from ${addDays_(trip.from, -UPCOMING_DAYS)}`
+      : !start.date ? `SKIPPED: no start date the script can read: "${clean_(event.start, 40)}"`
+      : !item ? 'SKIPPED: a day off, which only takes "Clock in" away'
+      : isExpired_(item, today) ? 'SKIPPED: it is over' : fate(item.id);
+    return `${head}${item ? `\n    ${item.category}: ${item.travel ? 'a journey' : about.why}` : ''}\n    ${result}`;
+  }).concat(shortcut.reminders.map((r) => {
+    const item = itemFromReminder_(r);
+    const head = `REMINDER  "${clean_(r.title, 70)}", ${item && item.date ? [item.date, item.time].filter(Boolean).join(' ') : 'no date'}`;
+    const result = !item ? 'SKIPPED: it is already completed on the phone' : isExpired_(item, today) ? 'SKIPPED: a meal that is over' : fate(item.id);
+    return `${head}${item ? `\n    ${item.category}` : ''}\n    ${result}`;
+  }));
+  logAll_(lines);
+
+  const mails = [];
+  inbox.threads.forEach(({ id, mails: thread, notes, item }) => thread.forEach((mail, i) => {
+    if (mail.day !== today) return;
+    let result = explainNote_(notes[i]).text;
+    if (INVITE.test(mail.subject)) {
+      const event = shortcut.events.find((e) => clean_(e.title).toLowerCase() === inviteTitle_(mail.subject));
+      result += `\n    => ${event ? 'that event was in the last Missions Sync, see above' : 'NOT in the last Missions Sync. Look for it in the Calendar app, and accept it there'}`;
+    } else if (item && !notes[i].skipped && !notes[i].closes) {
+      const left = inbox.items.find((x) => x.thread === id);
+      result += `\n    => ${left ? fate(left.id) : isExpired_(item, today) ? 'SKIPPED: it is over' : 'settled by another email'}`;
+    }
+    mails.push({ at: mail.at, text: `EMAIL  ${explainMail_(mail, result)}` });
+  }));
+  logAll_(mails.sort((a, b) => a.at - b.at).map((m) => m.text));
+  console.log('%s emails from today. %s of the last %s days are under Promotions or Social, and were not read.', mails.length, inbox.hidden(), MAIL_DAYS);
+}
+
+// Where one item is in the app, and why: "UPCOMING: greyed out, a mission on 2026-12-16"
+function fate_(id, all, done, today) {
+  const item = all.find((i) => i.id === id || i.aliases.includes(id));
+  if (!item) return 'HIDDEN: not on the list';
+  const into = item.id === id ? '' : `MERGED into "${item.title}" from the ${item.source === 'calendar' ? 'calendar' : item.source}, which is:\n    `;
+  const finished = [item.id].concat(item.aliases).map((i) => done.get(i)).find(Boolean);
+  const where = item.address ? `at ${item.address}, if the app can find that` : item.travel && item.travel.departs ? 'only in the list' : item.category === 'work' ? 'at the office, or at home without an office address' : 'in the safehouse';
+  const next = nextInSeries_(item, all, today);
+  return into + (finished ? (finished.dropped ? 'HIDDEN: you dropped it in the app' : 'FINISHED in the app, so it is gone the day after')
+    : isForToday_(item, today) ? `SHOWN: a ${isCold_(item, today) ? 'cold case' : isOverdue_(item, today) ? 'mission that is overdue' : 'mission now'}, ${where}`
+    : item.date > addDays_(today, UPCOMING_DAYS) ? `HIDDEN: more than ${UPCOMING_DAYS} days away. Greyed out from ${addDays_(item.date, -UPCOMING_DAYS)}`
+    : next !== item ? `HIDDEN: it repeats, so only the next one shows, on ${next.date}`
+    : `UPCOMING: greyed out, a mission on ${activeFrom_(item)}, ${where}`);
+}
+
 const summary_ = (item) => `${item.title} (${[item.category, item.date || 'no date', item.time, item.cost, item.place].filter(Boolean).join(', ')})`;
 
 function showsWhen_(item, today) {
   if (isForToday_(item, today)) return 'in the app now';
-  if (!canBeUpcoming_(item)) return `in the app from ${addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0))}`;
   const from = addDays_(item.date, -UPCOMING_DAYS);
-  return `greyed out in the app ${from <= today ? 'now' : `from ${from}`}, a mission on ${item.date}`;
+  return `greyed out in the app ${from <= today ? 'now' : `from ${from}`}, a mission on ${activeFrom_(item)}`;
 }
 
 function addTestMissions() {
@@ -372,12 +457,16 @@ function addTestMissions() {
       { title: 'Test: rykker from the gym', due: addDays_(today, -1) },
       { title: 'Test: decide on a subscription', due: today },
       { title: 'Test: sort the old photos', due: addDays_(today, -COLD_DAYS - 10) },
+      { title: 'Test: buy wrapping paper', due: addDays_(today, 2) },
+      { title: 'Test: pay the rent', due: addDays_(today, 6) },
     ],
     events: [
       { title: 'Test: haircut', start: `${today}T13:30`, location: 'Jægersborggade 20, 2200 København N', notes: 'Made up by addTestMissions.' },
       { title: 'Test: team sync', start: `${today}T11:00`, location: 'https://meet.example.com/test' },
       { title: 'Test: hand in the bike', start: `${today}T16:00`, location: 'Vesterbrogade 100, 1620 København V' },
       { title: 'Test: dinner with Robin', start: `${today}T19:00` },
+      { title: 'Test: meeting with the pension fund', start: `${addDays_(today, 1)}T10:00` },
+      ...[1, 2, 3].map((n) => ({ title: 'Test: standup', start: `${addDays_(today, n)}T09:15` })),
     ],
   });
   console.log('Added. Open the app to see them. Run removeTestMissions when you are done.');
@@ -423,16 +512,19 @@ function loadAll_() {
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
     days: daysFrom_(all),
-    images: Object.fromEntries(STAGES.filter((stage) => all[IMAGE + stage]).map((stage) => [stage, all[IMAGE + stage].split(' ')[0]])),
+    images: Object.fromEntries(STAGES.concat(SKIES).filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
 }
 
 // Only here and in my browsers, never in the code. The app finds the addresses on the map.
-const PRIVATE = { home: 'HOME', office: 'OFFICE', name: 'NAME' };
+// JOB is my employer's name and the domain of my work email, with a comma in between.
+const PRIVATE = { home: 'HOME', office: 'OFFICE', name: 'NAME', job: 'JOB' };
 function savePrivate_(name, value) {
   const props = PropertiesService.getScriptProperties();
   const text = clean_(value, name === 'name' ? 24 : 150);
+  // Read the emails again, to see which ones are from work.
+  if (name === 'job' && text !== (props.getProperty(PRIVATE.job) || '')) save_('mail', Object.assign(load_('mail', {}), { rules: 0 }));
   if (text) props.setProperty(PRIVATE[name], text); else props.deleteProperty(PRIVATE[name]);
 }
 
@@ -486,15 +578,16 @@ function saveShortcut_(body) {
     .slice(0, MAX_ITEMS)
     .map((item) => {
       const kept = {};
-      fields.forEach((f) => { if (item[f] !== undefined && item[f] !== null && item[f] !== '') kept[f] = String(item[f]).slice(0, 300); });
+      fields.forEach((f) => { if (item[f] !== undefined && item[f] !== null && item[f] !== '') kept[f] = String(item[f]).slice(0, ['organizer', 'calendar'].includes(f) ? 100 : 300); });
       return kept;
     });
   if ('reminders' in body) saved.reminders = tidy(body.reminders, ['title', 'due', 'created', 'notes', 'location', 'completed']);
   if ('events' in body) {
-    saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location']);
+    saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location', 'organizer', 'calendar']);
     saved.trips = trips_(saved, today_(), true);
     saved.daysOff = daysOff_(saved, today_());
   }
+  saved.at = new Date().toISOString();
   save_('shortcut', saved);
 }
 
@@ -647,39 +740,81 @@ function sleepFromSamples_(samples, today) {
   return total ? Math.round(total / 0.6) / 100 : null;
 }
 
-// The images of my character. They are in User Properties, which is a store of its own: that
-// needs no extra permission, and the missions don't have to wait for them. Script Properties only
-// has "hash pieces" for each one.
+// The images of my character and the skyline, in a folder of my Google Drive, exactly as I picked them.
+// Script Properties only has "hash file-id" for each one.
+// Google has no permission for one folder, so the script is allowed to use all of my Drive. It must
+// never do that: only this folder, which it made itself, and the files whose ids it saved.
 const IMAGE = 'image:';
-function saveImage_({ stage, hash, data }) {
-  if (!STAGES.includes(stage)) throw new Error('Unknown stage');
+const IMAGE_TYPES = [['image/jpeg', 'jpg', '/9j/'], ['image/png', 'png', 'iVBORw0KGgo'], ['image/webp', 'webp', 'UklGR']]; // how each one begins in base64
+function imageFolder_() {
   const props = PropertiesService.getScriptProperties();
-  const mine = PropertiesService.getUserProperties();
-  const before = Number((props.getProperty(IMAGE + stage) || '').split(' ')[1]) || 0;
-  let count = 0;
-  if (data) {
-    // Only a JPEG, which in base64 always starts like this
-    if (!/^\/9j\/[\w+/]+=*$/.test(data) || data.length > IMAGE_MAX || !/^[0-9a-f]{16}$/.test(hash || '')) throw new Error('Not an image we can keep');
-    const pieces = {};
-    for (let i = 0; i < data.length; i += 8000) pieces[`${IMAGE}${stage}.${count++}`] = data.slice(i, i + 8000);
-    mine.setProperties(pieces);
-    props.setProperty(IMAGE + stage, `${hash} ${count}`);
-  } else {
-    props.deleteProperty(IMAGE + stage);
+  const id = props.getProperty('IMAGE_FOLDER');
+  if (id) {
+    // I may have deleted it. Without permission, this fails too, and then making a new one does.
+    try { const folder = DriveApp.getFolderById(id); if (!folder.isTrashed()) return folder; } catch (error) { console.warn('The images folder is gone: %s', error.message); }
   }
-  for (let i = count; i < before; i++) mine.deleteProperty(`${IMAGE}${stage}.${i}`);
+  const folder = DriveApp.createFolder(IMAGE_FOLDER);
+  props.setProperty('IMAGE_FOLDER', folder.getId());
+  return folder;
+}
+
+function saveImage_({ stage, hash, data }) {
+  if (!STAGES.concat(SKIES).includes(stage)) throw new Error('Unknown image');
+  const props = PropertiesService.getScriptProperties();
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(30000)) throw new Error('Another image is being saved');
+  try {
+    const before = props.getProperty(IMAGE + stage);
+    if (data) {
+      const [type, ending] = IMAGE_TYPES.find(([, , start]) => data.startsWith(start)) || [];
+      if (!type || data.length > IMAGE_MAX || !/^[\w+/]+=*$/.test(data.slice(0, 1000)) || !/^[0-9a-f]{16}$/.test(hash || '')) throw new Error('Not an image we can keep');
+      const file = imageFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(data), type, `${STAGES.includes(stage) ? 'character' : 'skyline'}-${stage}.${ending}`));
+      props.setProperty(IMAGE + stage, `${hash} ${file.getId()}`);
+    } else {
+      props.deleteProperty(IMAGE + stage);
+    }
+    if (before) forgetImage_(stage, before);
+  } finally {
+    lock.releaseLock();
+  }
   return loadAll_().images;
+}
+
+// The old file goes to the bin of my Drive. If I deleted it myself, there is nothing to do.
+function forgetImage_(stage, saved) {
+  const [, where] = saved.split(' ');
+  if (isInPieces_(where)) {
+    const mine = PropertiesService.getUserProperties();
+    for (let i = 0; i < Number(where); i++) mine.deleteProperty(`${IMAGE}${stage}.${i}`);
+    return;
+  }
+  try { DriveApp.getFileById(where).setTrashed(true); } catch (error) { console.warn('Could not remove the old image: %s', error.message); }
 }
 
 // { stage, hash, data }, or null
 function loadImage_(stage) {
-  const saved = STAGES.includes(stage) && PropertiesService.getScriptProperties().getProperty(IMAGE + stage);
+  const saved = STAGES.concat(SKIES).includes(stage) && PropertiesService.getScriptProperties().getProperty(IMAGE + stage);
   if (!saved) return null;
-  const [hash, count] = saved.split(' ');
+  const [hash, where] = saved.split(' ');
+  if (isInPieces_(where)) return { stage, hash, data: imageFromPieces_(stage, where) };
+  const file = DriveApp.getFileById(where);
+  return file.isTrashed() ? null : { stage, hash, data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+// An earlier version kept them in User Properties, in pieces of 8000 characters: "hash 12".
+const isInPieces_ = (where) => /^\d{1,3}$/.test(where);
+function imageFromPieces_(stage, count) {
   const mine = PropertiesService.getUserProperties();
   let data = '';
   for (let i = 0; i < Number(count); i++) data += mine.getProperty(`${IMAGE}${stage}.${i}`) || '';
-  return { stage, hash, data };
+  return data;
+}
+function moveImages_() {
+  const props = PropertiesService.getScriptProperties();
+  STAGES.forEach((stage) => {
+    const [hash, where] = (props.getProperty(IMAGE + stage) || '').split(' ');
+    if (where && isInPieces_(where)) saveImage_({ stage, hash, data: imageFromPieces_(stage, where) });
+  });
 }
 
 /* ========== Items to missions ========== */
@@ -700,19 +835,32 @@ function buildMissions_(data, today) {
     .concat(clockIn_(data, today));
 }
 
-// What's coming this week, with the same fields. The app greys these out.
+// What's coming this week, with the same fields. The app greys these out, and only shows the first
+// one of each `series`. It gets all of them, so it also knows the next one after a day offline.
 function buildUpcoming_(data, today) {
   return currentItems_(data, today)
-    .filter((item) => canBeUpcoming_(item) && item.date > today && !isForToday_(item, today) && item.date <= addDays_(today, UPCOMING_DAYS))
+    .filter((item) => !isForToday_(item, today) && item.date <= addDays_(today, UPCOMING_DAYS))
     .map((item) => missionFromItem_(item, today));
 }
 
-const canBeUpcoming_ = (item) => (item.kind === 'plan' || item.kind === 'appointment') && !NOT_UPCOMING.includes(item.category);
+// What repeats, such as a daily gym slot: the same title at the same place. Shortcuts doesn't tell
+// whether something repeats. null for what can't.
+function series_(item) {
+  if (!['calendar', 'reminder'].includes(item.source) || (item.travel && item.travel.departs)) return null;
+  return hash_([item.title, item.category, item.address || item.place || ''].join('|').toLowerCase());
+}
+const moment_ = (item) => `${item.date} ${item.time || '99:99'}`;
+function nextInSeries_(item, all, today) {
+  const series = series_(item);
+  return all.filter((other) => series && series_(other) === series && !isForToday_(other, today))
+    .reduce((first, other) => (moment_(other) < moment_(first) ? other : first), item);
+}
 
 // Everything that isn't over, without doubles.
 function currentItems_(data, today) {
+  const job = jobOf_(data);
   const items = [
-    ...data.shortcut.events.map(itemFromEvent_),
+    ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
   ].filter((item) => item && !isExpired_(item, today));
@@ -721,13 +869,14 @@ function currentItems_(data, today) {
 
 const emailMissions_ = (items, today) => merge_(items.filter((item) => !isExpired_(item, today)));
 
-// Missions appear on their day, or a few days before for some deadlines. A parcel that
-// is ready can be picked up right away; its date is the last day.
-function isForToday_(item, today) {
-  if (!item.date || item.kind === 'parcel') return true;
-  if (leavesTheDayBefore_(item)) return addDays_(item.date, -1) <= today;
-  return addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || 0)) <= today;
+// Missions begin on their day, or a few days before when they can be paid early. A parcel that
+// is ready can be picked up right away; its date is the last day. null: right away.
+function activeFrom_(item) {
+  if (!item.date || item.kind === 'parcel') return null;
+  if (leavesTheDayBefore_(item)) return addDays_(item.date, -1);
+  return addDays_(item.date, -(SHOW_DAYS_BEFORE[item.kind] || EARLY_CATEGORIES[item.category] || 0));
 }
+const isForToday_ = (item, today) => (activeFrom_(item) || today) <= today;
 
 // For a flight at 01:30 I leave home in the evening. The app knows how far the airport is and
 // works out the time (leaveBy in js/missions.js); this is only about which day it is.
@@ -774,6 +923,8 @@ function missionFromItem_(item, today) {
     overdue,
     cold,
     dueDate: item.date || null,
+    activeFrom: activeFrom_(item), // until then, it's upcoming
+    series: series_(item),
     source: item.source,
   };
 }
@@ -798,6 +949,8 @@ function merge_(items) {
     twin.aliases = aliases;
     if (!twin.address) ['address', 'lat', 'lng', 'area'].forEach((f) => { twin[f] = item[f]; }); // these belong together
     ['time', 'place', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
+    // "Meeting" in the calendar says less than the email from the pension fund.
+    if (item.category === 'appointment' && twin.kind === 'appointment' && LOOSE.includes(twin.category)) twin.category = 'appointment';
     // The email knows the flight number, and the calendar often doesn't.
     if (twin.travel && item.travel) {
       twin.travel = Object.assign({}, twin.travel);
@@ -807,6 +960,7 @@ function merge_(items) {
   return merged;
 }
 
+const LOOSE = ['other', 'appointment', 'work']; // these can be two words for one meeting
 function isSame_(a, b) {
   if (a.id === b.id || isSameMoney_(a, b)) return true;
   const bothMail = a.source === 'email' && b.source === 'email';
@@ -823,7 +977,8 @@ function isSame_(a, b) {
   }
   if (a.title.toLowerCase() === b.title.toLowerCase() && a.time === b.time) return true;
   const isVisit = (x) => x.kind === 'appointment' || x.kind === 'plan';
-  if (!isVisit(a) || !isVisit(b) || a.category !== b.category) return false;
+  const isLoose = !bothMail && !a.isMyJob && !b.isMyJob && [a, b].every((x) => LOOSE.includes(x.category));
+  if (!isVisit(a) || !isVisit(b) || (a.category !== b.category && !isLoose)) return false;
   if (!a.time || !b.time) return a.category === 'plans' && !bothMail; // "Julefrokost" in the calendar
   return Math.abs(minutes_(a.time) - minutes_(b.time)) <= 15;
 }
@@ -860,22 +1015,44 @@ function itemFromReminder_(r) {
   });
 }
 
-function itemFromEvent_(event) {
+// `job` is from jobOf_. `about` gets a `why`, for explainSync.
+function itemFromEvent_(event, job, about) {
   const start = parseWhen_(event.start);
   if (!start.date || tripFromEvent_(event) || dayOffFromEvent_(event)) return null;
   const end = parseWhen_(event.end);
   const allDay = isAllDay_(event);
   const time = allDay ? null : start.time;
   const length = time && end.time && end.date === start.date ? minutes_(end.time) - minutes_(time) : 0;
-  return Object.assign(describe_(event, BRAIN.event(clean_(event.title), String(event.notes || ''), String(event.location || ''))), {
+  const isMyJob = isMyJob_(event, job);
+  const isWorkTime = Boolean(time) && isWorkday_(start.date) && time >= WORK.from && time < WORK.to;
+  const category = BRAIN.event(clean_(event.title), String(event.notes || ''), String(event.location || ''), Object.assign(about || {}, { isMyJob, isWorkTime }));
+  return Object.assign(describe_(event, category), {
     id: `event-${hash_([event.title, start.date, time || ''].join('|'))}`,
     kind: 'appointment',
     source: 'calendar',
     date: start.date,
     time,
     bonus: Math.max(0, Math.min(200, Math.floor((length - 60) / 30) * 50)), // long ones pay more
-  });
+  }, isMyJob ? { isMyJob } : {});
 }
+
+// How to recognise my own job: { words, invites }. The words are from the settings: my employer, my
+// work email's domain and the street of my office. The invites are the subjects of emails from that
+// domain, as hashes, because the title of an invitation says nothing about who sent it.
+function jobOf_(data) {
+  const { job, office } = data.mine || {};
+  const street = clean_(office).split(',')[0];
+  const words = String(job || '').split(/[,;]/).map((w) => w.trim().replace(/^.*@/, '')).concat(/\p{L}.*\d/u.test(street) ? street : '').filter((w) => w.length > 1);
+  return { words: words.length ? wholeWords_(words) : null, invites: ((data.mail || {}).invites || []).map((i) => i.title) };
+}
+function isMyJob_(event, job) {
+  if (!job) return false;
+  const text = [event.title, event.location, event.notes, event.organizer, event.calendar].filter(Boolean).join('\n');
+  return Boolean(job.words && job.words.test(text)) || job.invites.includes(hash_(clean_(event.title).toLowerCase()));
+}
+// "Updated invitation: Team sync @ Mon 14 Dec 2026 10:00 (CET) (me@example.com)" is "team sync"
+const inviteTitle_ = (subject) => clean_(subject)
+  .replace(/^((re|sv|fwd?|vs|(updated |opdateret )?invitation|accepted|declined|accepteret|afvist)( [^:]{0,20})?:\s*)+/i, '').replace(/\s+@ .*$/, '').toLowerCase();
 
 function isAllDay_(event) {
   const [start, end] = [parseWhen_(event.start), parseWhen_(event.end)];
@@ -888,6 +1065,7 @@ function isAllDay_(event) {
 function reminderCategory_(title, notes) {
   const first = categoryOfNote_(title);
   if (isMeal_(title, first)) return 'meal';
+  if (OUTSIDE.test(title) && (first === 'work' || (first === 'other' && MEETING.test(title)))) return 'appointment';
   if (first !== 'other' && first !== 'bill') return first;
   const more = categoryOfNote_(notes);
   return first === 'other' || more === 'debt' ? more : first;
@@ -895,18 +1073,43 @@ function reminderCategory_(title, notes) {
 
 // The same for the calendar. Its notes are often an invitation that somebody else wrote, so they
 // come last.
-function eventCategory_(title, notes, location) {
+function eventCategory_(title, notes, location, about) {
+  const told = about || {};
+  const say = (category, why) => { told.why = why; return category; };
   const isOnline = ONLINE.test(location);
   // "Dinner" at a restaurant is a plan.
-  if ((!location || VAGUE.test(location)) && isMeal_(title, categoryOfNote_(title))) return 'meal';
+  if ((!location || VAGUE.test(location)) && isMeal_(title, categoryOfNote_(title))) return say('meal', 'eating, with nobody else in the title');
+  const ownNotes = notes.replace(/https?:\/\/\S+/g, ' ');
   const tries = [
-    () => categoryOfNote_(title),
-    () => (isOnline ? 'other' : categoryFromRules_(location, CATEGORY_RULES.concat(NOTE_RULES))),
-    () => categoryOfNote_(notes.replace(/https?:\/\/\S+/g, ' ')),
-    () => (isOnline ? 'work' : WITH_SOMEONE.test(title) ? 'plans' : 'other'), // "Walk with Robin"
+    [() => categoryOfNote_(title), 'a word in the title'],
+    [() => (isOnline ? 'other' : categoryFromRules_(location, CATEGORY_RULES.concat(NOTE_RULES))), 'a word in the location'],
+    [() => categoryOfNote_(ownNotes), 'a word in the notes'],
+    [() => (isOnline ? 'work' : WITH_SOMEONE.test(title) ? 'plans' : 'other'), isOnline ? 'it is online' : 'it is with somebody'], // "Walk with Robin"
   ];
-  return tries.reduce((found, next) => (found === 'other' ? next() : found), 'other');
+  let found = 'other';
+  let why = 'no word the script knows';
+  for (const [next, reason] of tries) {
+    found = next();
+    if (found !== 'other') { why = reason; break; }
+  }
+  // Only my own job is work. A meeting with the bank isn't, and "Bank" alone isn't a bill.
+  const isWeakBill = found === 'bill' && categoryFromRules_(title) !== 'bill' && !BILL_WORD.test(title);
+  if (found !== 'work' && found !== 'other' && !(isWeakBill && OUTSIDE.test(title))) return say(found, why);
+  if (told.isMyJob) return say('work', 'it has your employer, your work email or your office in it');
+  if (OUTSIDE.test(`${title}\n${location}`)) return say('appointment', 'with an outside company');
+  if (found !== 'work') return say(found, why);
+  if (OWN_WORK.test(title)) return say('work', 'a word in the title that is only for your own job');
+  if (OUTSIDE.test(ownNotes.slice(0, 400))) return say('appointment', 'its notes are about an outside company');
+  return told.isWorkTime ? say('work', 'a meeting during your working hours') : say('appointment', 'a meeting outside your working hours');
 }
+
+// Companies and authorities that aren't my job, whatever the meeting is called.
+const OUTSIDE = /(?<!\p{L})(\p{L}*pension\p{L}*|\p{L}*bank(en)?|sparekasse\p{L}*|realkredit\p{L}*|kreditforening\p{L}*|boliglån\p{L}*|lån(et)?|mortgage|loan|\p{L}*forsikring\p{L}*|insurance|\p{L}*advokat\p{L}*|lawyers?|attorney|solicitor|notar\p{L}*|revisor\p{L}*|accountant|skat|skattestyrelsen|tax(es)?|\p{L}*kommune[nrs]?|borgerservice|jobcenter\p{L}*|a-?kasse\p{L}*|fagforening\p{L}*|trade union|\p{L}*mægler\p{L}*|real estate|realtor|estate agent|landlord|udlejer\p{L}*|boligselskab\p{L}*|boligforening\p{L}*|fremvisning\p{L}*|apartment viewing|flat viewing|ambassade\p{L}*|embassy|immigration|politi(et)?|police|dyrlæge\p{L}*|vet|financial advis[eo]r|jobsamtale\p{L}*|job interview|recruiter)(?!\p{L})/iu;
+// What only colleagues have together. "Meeting" alone can be with anybody.
+const OWN_WORK = /(?<!\p{L})(stand-?up|sync|1[:-]1|sprint\p{L}*|retro(spective)?|all[ -]hands|town ?hall|team ?(meeting|møde)\p{L}*|afdelingsmøde\p{L}*|personalemøde\p{L}*|medarbejder\p{L}*|kolleg\p{L}*|colleagues?|onboarding|kontor(et)?|office|arbejde|work)(?!\p{L})/iu;
+const MEETING = /(?<!\p{L})(\p{L}*møde[tr]?|meetings?|\p{L}*samtale\p{L}*|calls?|ring(e)?|opkald|konsultation\p{L}*|consultation|\p{L}*rådgivning\p{L}*|appointment|aftale)(?!\p{L})/iu;
+// In a newsletter, "meeting" says nothing. "Your meeting" does.
+const YOUR_MEETING = /(?<!\p{L})(dit|din|your|vores|our|jeres)\s+(\p{L}+\s+){0,2}(\p{L}*møde[tr]?|meeting|\p{L}*samtale|call|opkald|konsultation|consultation|\p{L}*rådgivning|appointment|aftale|tid)(?!\p{L})/iu;
 
 // "Lunch" and "Cook dinner" are meals. "Lunch with Robin", "Team lunch" and "Book dinner" aren't.
 const COOK = /^\P{L}*(cook(ing)?|tilbered|lav(e)? (mad|middag|aftensmad|frokost|morgenmad)|madlavning|meal ?prep|eat|spis(e)?)(?!\p{L})/iu;
@@ -985,7 +1188,7 @@ const MEET_THERE = /^\P{L}*(hent|pick up|collect|meet|mød|drop off|kør|aflever
 // Short hops are by train: "Copenhagen → Malmö"
 const BY_TRAIN = /^(malm[öøo]|lund|helsingborg|helsingør|göteborg|gothenburg|roskilde|ringsted|odense|aarhus|århus|aalborg|ålborg|esbjerg|kolding|vejle|fredericia|horsens|randers|herning|næstved|køge|hillerød|hamburg)(?!\p{L})/iu;
 
-const wholeWords_ = (words) => new RegExp(`(?<![\\p{L}\\d])(?:${words.map((w) => w.replace(/[.]/g, '\\.')).join('|')})(?![\\p{L}\\d])`, 'iu');
+const wholeWords_ = (words) => new RegExp(`(?<![\\p{L}\\d])(?:${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\d])`, 'iu');
 const spotOf_ = (place) => ({ place: `${place.name}, ${place.address}`, address: place.address, lat: place.lat, lng: place.lng, area: place.area });
 
 const namesOf_ = (place, isTravel) => place.aliases.concat((isTravel && place.onlyTravel) || []);
@@ -1189,15 +1392,17 @@ function scanMail_() {
     scannedAt: now,
     items: inbox.items.slice(-MAX_ITEMS),
     closers: inbox.closers.slice(-MAX_ITEMS),
+    invites: inbox.invites.slice(-MAX_ITEMS),
   });
 }
 
 // Everything the scan and explainEmails have in common:
-// { items, closers, threads: [{ mails, notes, item }], isCut, hidden }
+// { items, closers, invites, threads: [{ mails, notes, item }], isCut, hidden }
 function readInbox_(since, saved) {
   const today = today_();
   const { threads, isCut, hidden } = recentThreads_(since);
-  const read = threads.map((t) => Object.assign(t, readThread_(t.mails, t.id)));
+  const { words } = jobOf_({ mine: { job: PropertiesService.getScriptProperties().getProperty(PRIVATE.job) } });
+  const read = threads.map((t) => Object.assign(t, readThread_(t.mails, t.id, words)));
   const isNew = new Set(read.map((t) => t.id));
   const old = (list) => (list || []).filter((x) => !isNew.has(x.thread));
   const byTime = (a, b) => a.at - b.at;
@@ -1205,7 +1410,12 @@ function readInbox_(since, saved) {
   const closers = old(saved.closers).concat(...read.map((t) => t.closers)).filter((c) => c.at > longAgo).sort(byTime);
   const open = old(saved.items).concat(read.map((t) => t.item).filter(Boolean)).sort(byTime);
   const items = settle_(open, closers).filter((item) => !isExpired_(item, today));
-  return { items, closers, threads: read, isCut, hidden };
+  // What my work sent me, to recognise it in the calendar. See jobOf_.
+  const fromWork = [].concat(...threads.map((t) => t.mails)).filter((m) => words && words.test(addressOf_(m.from)))
+    .map((m) => ({ title: hash_(inviteTitle_(m.subject)), at: m.at }));
+  const invites = (words ? saved.invites || [] : []).filter((i) => i.at > longAgo && !fromWork.some((n) => n.title === i.title)).concat(fromWork)
+    .filter((i, n, list) => list.findIndex((x) => x.title === i.title) === n);
+  return { items, closers, invites, threads: read, isCut, hidden };
 }
 
 function recentThreads_(since) {
@@ -1255,9 +1465,10 @@ function mailFrom_(m, me, isPromo) {
 
 // Plays a conversation back: { item, closers, notes }. The mission keeps the id of the
 // email that opened it. Once settled, a new problem in the same conversation is new.
-function readThread_(mails, id) {
+function readThread_(mails, id, job) {
   const people = mails.filter((m) => !m.mine && isPerson_(m, mails.some((x) => x.mine)));
   const context = {
+    job, // a pattern for my work's addresses, or null
     thread: id || mails[0].id,
     people: people.map((m) => m.id),
     friend: people.length ? firstName_(people[0].from) : '',
@@ -1408,7 +1619,7 @@ const DEADLINE = /forfald\p{L}*|betalingsfrist|betalingsdato|betales|rettidig\p{
 // { kind, category, title... } for an errand, { closes: [...] } when it settles one, or
 // { skipped: "why" }. kind is a key of FAMILY.
 function itemFromEmail_(mail, context) {
-  const { open, friend, people } = Object.assign({ people: [] }, context);
+  const { open, friend, people, job } = Object.assign({ people: [] }, context);
   const subject = clean_(mail.subject, 200);
   const body = readable_(mail.body);
   const text = `${subject}\n${body}`;
@@ -1417,7 +1628,7 @@ function itemFromEmail_(mail, context) {
   const why = []; // why this isn't an errand, for explainEmails
 
   // Calendar invitations are in the calendar already.
-  if (INVITE.test(subject)) return { skipped: 'a calendar invitation, which is in the calendar already' };
+  if (INVITE.test(subject)) return { skipped: 'a calendar invitation, so it should be in the calendar already' };
 
   if (friend && (mail.mine || people.includes(mail.id))) {
     const plan = planFromEmail_(mail, context, obvious === 'barber' || obvious === 'health');
@@ -1552,8 +1763,12 @@ function itemFromEmail_(mail, context) {
   if (!category && booked) {
     const guess = BRAIN.category(body.slice(0, 1500));
     if (EMAIL_APPOINTMENTS.includes(guess)) category = guess;
-    else if (BOOKING.test(subject)) category = 'other';
+    else if (BOOKING.test(subject)) category = 'appointment';
   }
+  // A meeting with the pension fund, the bank or anybody else
+  const isOutside = OUTSIDE.test(`${subject} ${mail.from}`);
+  if (!category && (MEETING.test(subject) || isOutside) && (YOUR_MEETING.test(text) || (MEETING.test(subject) && !mail.bulk))) category = 'appointment';
+  if (category === 'appointment' && job && job.test(addressOf_(mail.from))) category = 'work';
   if (category) {
     const when = findAppointment_(text, mail.day, people.includes(mail.id));
     if (isCancelled) return { closes: ['visit'], date: when && when.date };
@@ -1596,6 +1811,7 @@ function itemFromEmail_(mail, context) {
   return { skipped: why.join('; ') || 'nothing asks you to do something' };
 }
 
+const BOOKED_TABLE = /(?<!\p{L})(bord|table|reservation\p{L}*|reserveret)(?!\p{L})/iu;
 function appointmentTitle_(category, name, text) {
   const what = {
     barber: 'Haircut',
@@ -1603,9 +1819,8 @@ function appointmentTitle_(category, name, text) {
     gym: 'Training',
     clothes: 'Fitting',
     laundry: 'Laundry run',
-    other: 'Show up',
-  }[category];
-  return name ? `${what} at ${name}` : category === 'other' ? 'Show up on time' : what;
+  }[category] || (MEETING.test(text) && !BOOKED_TABLE.test(text) ? 'Meeting' : 'Show up');
+  return name ? `${what} ${what === 'Meeting' ? 'with' : 'at'} ${name}` : what === 'Show up' ? 'Show up on time' : what;
 }
 
 function bikeFromEmail_(mail, { subject, body, text, name, isCancelled }) {

@@ -17,7 +17,8 @@ fake cash; overdue chores raise a wanted level.
 | 3. iOS Shortcut guide and morning notification guide, and the game saved in the script | Done, tested on the owner's iPhone |
 | Extra: the safehouse, and upcoming plans greyed out | Done, tested on the owner's iPhone |
 | Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
-| Extra: the office on the map | Built (13 December 2026). **The owner has to update `Code.gs`, and test it** |
+| Extra: the office on the map | Built (13 December 2026), the owner has to test it |
+| Extra: upcoming for everything, the `appointment` category, `explainSync`, the skyline, and images in Google Drive | Built (13 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, allow Google Drive, deploy a new version, fill in "My job", and test it** |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
@@ -40,8 +41,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 ## Rules
 
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
-  missions, or personal data (email addresses, home or office address, names from emails, the
-  character images).
+  missions, or personal data (email addresses, home or office address, the owner's employer, names from
+  emails, the character and skyline images).
   Examples and sample data must be made up.
 - **Ask before committing and pushing,** unless the owner's message already says to. A push to
   `main` updates the live site.
@@ -73,7 +74,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
     both behind the key in Script Properties.
   - A Gmail scan every 30 minutes, with Danish and English keyword rules.
   - To run by hand: `setup`, `checkSetup`, `explainEmails` (why each email was taken or
-    skipped), `addTestMissions` and `removeTestMissions`.
+    skipped), `explainSync` (the same for the last sync), `addTestMissions` and `removeTestMissions`.
 - **Settings screen** on first run, reopened from the end of the Missions list, with the
   demo as the other choice.
 - **Syncing** (`js/sync.js`): the last list shows first, then `fetch`, with JSONP as the
@@ -134,7 +135,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   `js/character.js` has the rules and the lines under the bars, `CHARACTER` in `js/config.js` the numbers,
   and `README.md` a table.
 - **Portraits:** silhouettes drawn in `js/silhouettes.js`, or the owner's own images
-  (`js/portraits.js`), with a crossfade when the body changes.
+  (`js/images.js`), with a crossfade when the body changes.
 - **"Clock in"** (`clockIn_` in `Code.gs`, `WORK` at its top): every working day, locked until 17:00.
 - **The `meal` category** (`isMeal_`), and two quick buttons: "Hit the gym" and "Ate a proper meal".
 - **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
@@ -142,6 +143,18 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The banner** says which stat went up (`raisedStat`).
 - **The office** is always on the map (`officeBlip`), muted. While "Clock in" is there, that mission's
   blip takes its place. Tapping the muted one shows "Office · next shift Mon 9:00" (`nextShift`).
+
+## What came after the office
+
+- **Everything with a date is upcoming** in the 7 days before: reminders, calendar, emails, work and meals.
+- **The `appointment` category** for meetings with companies (`OUTSIDE` in `Code.gs`), also from emails.
+- **"My job"** in the settings: the employer and the domain of the work email.
+- **The office has a list card** like the safehouse (`openPlace` in `js/app.js`), for work without a place.
+- **`explainSync`** logs what became of every reminder and event of the last POST, and of today's emails.
+- **The skyline** behind the character (`js/skies.js`, `js/sun.js`): four parts of the day, with drawings
+  until the owner adds images. Crossfade of 4 seconds, not with Reduce Motion.
+- **Images in Google Drive** (`js/images.js`, `imageFolder_`), exactly as picked, and on the phone.
+- **The cut-out** (`js/cutout.js`): a plain background around `#0d0a14` is made see-through.
 
 ## Decisions
 
@@ -215,6 +228,44 @@ Where these differ from the original brief, these win.
 - **The owner's real trips don't belong in this repo,** also not as an example or in a test. Use
   Rome and Lisbon.
 
+### Upcoming, work and appointments
+
+- **`activeFrom`** is the day something stops being upcoming. Bills, debts and subscriptions: 3 days before,
+  by category (`EARLY_CATEGORIES`), so reminders and events too. Until then they can't be finished.
+- **Upcoming ones never count:** no stars, no cash, not in "missions left" or the notification.
+- **"Clock in" isn't upcoming.** The office already says when the next shift is.
+- **Of what repeats, only the next one shows** (`series_`, `onlyNext`). Shortcuts doesn't tell what repeats,
+  so it's the same title at the same place. Today's one doesn't count: tomorrow's is then the next. The
+  script sends all of them and the app picks, so it's also right after a day offline.
+- **One upcoming blip per place,** the first one, and none where there is something today.
+- **A parcel that is ready isn't upcoming.** Its date is the last day.
+- **The employer's name is a setting** (`job`, `JOB` in Script Properties), because the repo is public. Don't
+  write it in code, tests or docs.
+- **What is work** (`eventCategory_`): the job, the work domain or the office in the event; then not when it's
+  `OUTSIDE`; then words like "standup" (`OWN_WORK`); and a plain "Meeting" only during working hours.
+- **Invitations from the work email** are recognised by their subject, kept as a hash (`invites`). Changing
+  the job reads the last 14 days again.
+- **`organizer` and `calendar`** are optional in the Shortcut. Nobody has tried yet if iOS has them.
+- **A vague meeting in the calendar and an email about it** at the same time are one mission (`LOOSE`), and
+  the email decides that it's an appointment.
+
+### Images and the skyline
+
+- **Images are in Google Drive,** because the owner wants full quality and User Properties only has 500 KB.
+  Script Properties has `image:fit` with "hash file-id". Old ones in User Properties move by themselves
+  (`moveImages_`).
+- **DriveApp only has a permission for all of Drive.** The script must never use anything but its own folder
+  and the files whose ids it saved. The stand-in in `tests/code.test.mjs` fails on any other id.
+- **Without the permission, everything else keeps working.** It has to be approved by running `checkSetup`
+  in the editor, before deploying: a web app and a trigger can't ask for it.
+- **The app only sends images when the answer has `drive: true`.** An older script can't take them.
+- **The original is never changed.** The cut-out is made on each phone and kept next to it. Raise
+  `CUT_VERSION` after changing `js/cutout.js`.
+- **The cut-out starts at the edges,** so dark clothes stay. A gap between an arm and the body stays dark
+  too; a PNG without a background is the fix.
+- **IndexedDB has plain bytes,** not Blobs: WebKit can't always keep those.
+- **The sun is always Copenhagen's,** also when the phone is somewhere else.
+
 ### The character
 
 - **The script keeps facts, the app works out the stats** (`log_` and `stats`). So two browsers can't
@@ -242,9 +293,6 @@ Where these differ from the original brief, these win.
   can fail while the phone is locked, and then closing an app sends it.
 - **The script adds up the sleep,** from 18:00 to 18:00 like the Health app. Samples of the iPhone and
   the Watch overlap, and "In Bed" isn't sleep. It accepts English and Danish names.
-- **Images are in User Properties,** not in Drive: Drive needs a permission for all files, and then
-  `setup` would have to run again. It's a separate 500 KB, so the app makes each image a JPEG of at
-  most 90,000 characters. Script Properties only has the hashes.
 - **Sending an image needs `fetch`.** JSONP can't do a POST. Getting one works with both.
 - **The tab bar has the text under the icon,** because three tabs don't fit next to each other.
 
@@ -263,8 +311,8 @@ Where these differ from the original brief, these win.
 - **Without a home address** there is no safehouse blip, and the list works the same.
 - **`upcoming` is its own list** in the answer, so it can't be counted by accident. The app
   decides by the date when one becomes a normal mission, so that also works offline.
-- **Work events aren't upcoming** (`NOT_UPCOMING`): a week of meetings would fill the map.
-  Reminders aren't either, because the owner asked for plans and appointments.
+- **Everything with a date is upcoming,** since the owner asked for that on 13 December 2026. See "Upcoming,
+  work and appointments".
 - **The day label** is the weekday, or the date when it's 7 days away and the weekday would be
   the same as today's.
 
@@ -282,7 +330,7 @@ Where these differ from the original brief, these win.
   another date.
 - **Reminders have less to prove than emails** (`categoryOfNote_`): no amount or deadline is
   needed. The title goes first; the notes decide when it says nothing, or when they make it a
-  debt. They stay `todo`, so they keep their own title and day, and don't show up 3 days early.
+  debt. They stay `todo`, so they keep their own title and day.
 - **Words that are only for reminders and events** go in `NOTE_RULES`, not in `CATEGORY_RULES`, because
   emails use those too. Then `RULES_VERSION` doesn't have to change.
 - **`cold` comes from the script,** next to `overdue`, which stays true. `isWanted` (the app) and
@@ -317,7 +365,8 @@ Where these differ from the original brief, these win.
   again.
 - **After a change,** tell the owner to paste the whole file, save, and redeploy the
   existing deployment as a new version. A new deployment would change the address.
-  `setup` doesn't have to run again.
+  `setup` doesn't have to run again. When it needs a new permission, `checkSetup` has to run before
+  deploying.
 
 ### Finished missions and the notification
 
@@ -358,8 +407,8 @@ emails that need the owner to do something count. `README.md` has a table of the
   | --- | --- |
   | Bill, debt, subscription, failed payment | 3 days before the date (`SHOW_DAYS_BEFORE`) |
   | Parcel | As soon as it's ready, until the last pickup day |
-  | Plan or appointment | On the day, and greyed out 7 days before (`UPCOMING_DAYS`) |
   | Everything else with a date | On the day |
+  | Anything with a date | Greyed out in the 7 days before that (`UPCOMING_DAYS`) |
   | From an email, without a date | Right away, gone after 7 days. Debts stay |
   | iPhone reminder without a date | Right away, and it stays |
 
@@ -408,6 +457,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**Upcoming, the skyline and Drive:** the owner tests it. Not tried for real: allowing Google Drive, sending big
+images from the iPhone, `organizer` and `calendar` in the Shortcut, and the real pension meeting that was
+missing (`explainSync` tells). Wrong words go in `OUTSIDE` or `OWN_WORK`, with a test.
 
 **The character:** the owner has deployed `Code.gs` and tested it (13 December 2026). Still open:
 
@@ -470,6 +523,10 @@ out, unless it gets `job: true`.
 The office was checked the same way: the weekend, working from home, arriving with the card open,
 clocking out, a trip, and an address that can't be found. After a reload, Playwright's WebKit doesn't
 send new positions any more, also not to an empty page, so change the location before reloading.
+
+Upcoming, the office list, the skylines and the images were checked in WebKit and Chromium, with the real
+`Code.gs` and a made-up Drive: all four parts of the day, the cut-out, two browsers, removing an image, no
+permission and then allowing it, images of the version before, an older script, offline and Reduce Motion.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

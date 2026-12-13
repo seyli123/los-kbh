@@ -216,14 +216,14 @@ let mine;
 let raws;
 function newScript(params) {
   raws.push(params);
-  for (const name of ['home', 'office', 'name', 'sleep']) if (params[name] !== undefined) mine[name] = params[name];
+  for (const name of ['home', 'office', 'name', 'job', 'sleep']) if (params[name] !== undefined) mine[name] = params[name];
   for (const text of params.done?.split(',') || []) {
     const [id, reward, seconds, kind] = text.split('.');
     game[id] = { reward: Number(reward) || 0, at: new Date(seconds * 1000).toISOString(), ...(kind && { kind }) };
   }
   for (const id of params.undone?.split(',') || []) delete game[id];
   const known = list.flatMap((m) => [m.id, ...m.aliases]);
-  return { ok: true, missions: list, home: '', office: '', name: '', ...mine, log: { since: DAY, date: DAY, days: {} }, images: {},
+  return { ok: true, missions: list, home: '', office: '', name: '', job: '', ...mine, log: { since: DAY, date: DAY, days: {} }, images: {},
     cash: Object.values(game).reduce((sum, d) => sum + d.reward, 0),
     done: Object.fromEntries(Object.entries(game).filter(([id, d]) => known.includes(id) || d.kind)) };
 }
@@ -287,11 +287,11 @@ test('waits for the new script with what the old one does not understand', async
 
 test('the office and the name go with the connection', async () => {
   mine = {}; raws = []; answer = newScript;
-  await connect({ url: URL_, key: KEY }, { name: 'Robin', office: 'Eksempelvej 2' });
-  assert.deepEqual(mine, { name: 'Robin', office: 'Eksempelvej 2' });
+  await connect({ url: URL_, key: KEY }, { name: 'Robin', office: 'Eksempelvej 2', job: 'Eksempel, eksempel.example' });
+  assert.deepEqual(mine, { name: 'Robin', office: 'Eksempelvej 2', job: 'Eksempel, eksempel.example' });
   newBrowser();
   await open();
   assert.equal(getMine('name'), 'Robin');
   forget();
-  assert.deepEqual(['home', 'office', 'name'].map(getMine), ['', '', '']);
+  assert.deepEqual(['home', 'office', 'name', 'job'].map(getMine), ['', '', '', '']);
 });

@@ -1,6 +1,6 @@
 // The character until I add my own images: one drawing, with a body that changes per stage.
-// Everything is drawn here, around the middle at x = 150. There is room
-// above the head for the app's header.
+// Everything is drawn around the middle at x = 150. There is room above the head for the app's
+// header, and nothing behind it, so the skyline (skies.js) shows through.
 
 // Half widths, from the middle: neck, shoulder, chest, waist, hip; then arm and leg thickness.
 const BODIES = {
@@ -53,13 +53,9 @@ export function silhouette(stage) {
     ? `<path d="M150 165v34M${150 - b.chest + 12} 197q${(b.chest - 12) / 2} 13 ${b.chest - 12} 2q${(b.chest - 12) / 2} 11 ${b.chest - 12} -2"/>` : '';
   return `<svg viewBox="-15 -42 330 495" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
     <defs>
-      <linearGradient id="${id}-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1030"/><stop offset=".5" stop-color="#4a1d52"/><stop offset=".78" stop-color="#a63a66"/><stop offset="1" stop-color="#ffae6b"/></linearGradient>
       <linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1f3d"/><stop offset="1" stop-color="#0d0a14"/></linearGradient>
       <linearGradient id="${id}-rim" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff5c9d"/><stop offset=".5" stop-color="#ffae6b"/><stop offset="1" stop-color="#b46bff"/></linearGradient>
     </defs>
-    <rect x="-15" y="-42" width="330" height="495" fill="url(#${id}-sky)"/>
-    <circle cx="150" cy="196" r="104" fill="#ff8f70" opacity=".5"/><circle cx="150" cy="196" r="104" fill="none" stroke="#ffd23d" stroke-width="1" opacity=".5"/>
-    <path fill="#150d22" opacity=".85" d="M-15 455V256h15v12h22v-22h26v30h14v-58h8l5-34 5 34h8v66h20v-20h30v34h30v-48h34v30h16v-68l14-18 14 18v60h18v-24h22v-16h30V455Z"/>
     <g fill="none" stroke="url(#${id}-rim)" stroke-width="5" stroke-linejoin="round">${body}</g>
     <g fill="url(#${id}-fill)">${body}</g>
     <g fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2" stroke-linecap="round">${seams}<path d="M${150 - b.hip} 312q${b.hip} 9 ${b.hip * 2} 0"/></g>

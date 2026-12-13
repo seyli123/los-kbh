@@ -84,7 +84,7 @@ export function sampleMissions() {
       id: 'electricity', title: 'Pay the electricity bill', category: 'bill', chapter: 'anytime',
       time: null, area: null, place: null, lat: null, lng: null,
       cost: '642 kr', tip: 'Pay it from your banking app.',
-      reward: 150, overdue: false, dueDate: day(4), source: 'email',
+      reward: 150, overdue: false, dueDate: day(2), source: 'email',
     },
     {
       id: 'photos', title: 'Sort the holiday photos', category: 'other', chapter: 'cold',
@@ -113,6 +113,29 @@ export function sampleMissions() {
       reward: 250, overdue: false, dueDate: day(5), source: 'email',
     },
   ];
+  upcoming.push({
+    id: 'pension', title: 'Meeting about the pension', category: 'appointment', chapter: 'morning',
+    time: '10:30', area: 'Indre By', place: 'Pension fund, Bredgade 30', lat: 55.6842, lng: 12.5895,
+    cost: null, tip: 'Write down your questions before you go.',
+    reward: 300, overdue: false, dueDate: day(1), source: 'calendar',
+  }, {
+    id: 'present', title: 'Buy a birthday present', category: 'other', chapter: 'anytime',
+    time: null, area: null, place: null, lat: null, lng: null,
+    cost: null, tip: 'Ask for the receipt.',
+    reward: 150, overdue: false, dueDate: day(2), source: 'reminder',
+  }, {
+    id: 'rent', title: 'Pay the rent', category: 'bill', chapter: 'anytime',
+    time: null, area: null, place: null, lat: null, lng: null,
+    cost: '7.500 kr', tip: 'Pay it from your banking app.',
+    reward: 150, overdue: false, dueDate: day(6), activeFrom: day(3), source: 'reminder',
+  });
+  // A gym slot every morning. The app only shows the next one.
+  for (const n of [1, 2, 3]) upcoming.push({
+    id: `slot-${n}`, title: 'Morning swim', category: 'gym', chapter: 'morning', series: 'swim',
+    time: '07:00', area: 'Islands Brygge', place: 'Harbour bath, Islands Brygge 14', lat: 55.66685, lng: 12.57835,
+    cost: 'Free', tip: 'Pack a towel and a padlock.',
+    reward: 300, overdue: false, dueDate: day(n), source: 'calendar',
+  });
   upcoming.push({
     id: 'flight', title: 'Flight to Rome', category: 'travel', chapter: 'afternoon',
     time: '14:30', area: 'Kastrup', place: 'Copenhagen Airport, Lufthavnsboulevarden 6, 2770 Kastrup', lat: 55.62956, lng: 12.64942,

@@ -1,19 +1,25 @@
 // The CHARACTER tab: the portrait, my name with the cash and the stars, and the five stats.
 import { advice, collect, dayOf, stats, streakLevel } from './character.js';
-import { CHARACTER, MAX_STARS, QUICK, SLEEP_OPTIONS, STAGES, STATS } from './config.js';
+import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
+import { imageOf, imagesReady } from './images.js';
 import { currentTrip, loadLog } from './missions.js';
-import { imageOf } from './portraits.js';
 import { silhouette } from './silhouettes.js';
+import { skyline } from './skies.js';
 import { read, write } from './storage.js';
 import { allDone, isDone } from './store.js';
+import { skyNow } from './sun.js';
 import { getMine, getSlept, isLive } from './sync.js';
 
 const STAGE_KEY = 'missions.stage.v1'; // the body I saw last, so a new one fades in
 const FADE = 1200;
+const SKY_KEY = 'missions.sky.v1'; // the skyline I saw last, the same way
+const SKY_FADE = 4000;
 const svg = (...args) => raw(icon(...args));
 const portrait = document.querySelector('#portrait');
+const figure = document.querySelector('#figure');
+const sky = document.querySelector('#sky');
 const info = document.querySelector('#character');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -35,35 +41,41 @@ export const quickAdded = (kind) => (kind === 'gym' ? [`gym-${today()}`] : mealI
 
 /* ---------- The portrait ---------- */
 
-let shown = null; // what's in the top layer
-
-function layerOf(stage) {
+// Puts the image, or the drawing until there is one, on top, and takes the one before away.
+function fadeTo(box, image, drawing, duration) {
+  const before = [...box.children];
   const layer = document.createElement('div');
-  layer.className = 'portrait-layer';
-  const image = imageOf(stage);
+  layer.className = 'layer';
+  let ready = Promise.resolve();
   if (image) {
     const picture = new Image();
     picture.alt = '';
     picture.src = image;
+    ready = picture.decode().catch(() => {});
     layer.append(picture);
   } else {
-    render(layer, raw(silhouette(stage)));
+    render(layer, raw(drawing));
   }
-  return layer;
+  box.append(layer);
+  const clear = () => before.forEach((old) => old.remove());
+  if (!before.length || reducedMotion.matches) { clear(); return; }
+  layer.style.opacity = 0; // not before a big image can be drawn
+  ready.then(() => {
+    layer.style.opacity = '';
+    const options = { duration, easing: 'ease-in-out' };
+    // A character is see-through, so the old one has to fade too. Behind a sky that would be black.
+    if (box === figure) before.forEach((old) => old.animate({ opacity: [1, 0] }, { ...options, fill: 'forwards' }));
+    layer.animate({ opacity: [0, 1] }, options).finished.then(clear, clear);
+  });
 }
 
+let shown = null; // the character on top
 function showStage(stage) {
-  const key = `${stage} ${imageOf(stage)?.length || 0} ${imageOf(stage)?.slice(-40) || ''}`;
+  const key = `${stage} ${imageOf(stage)}`;
   if (key === shown) return;
-  const isFirst = shown === null;
   shown = key;
-  const before = [...portrait.children];
-  const layer = layerOf(stage);
-  portrait.append(layer);
   portrait.setAttribute('aria-label', `Your character: ${STAGES.find((s) => s.id === stage).label}`);
-  const clear = () => before.forEach((old) => old.remove());
-  if (isFirst || reducedMotion.matches) clear();
-  else layer.animate({ opacity: [0, 1] }, { duration: FADE, easing: 'ease-in-out' }).finished.then(clear, clear);
+  fadeTo(figure, imageOf(stage), silhouette(stage), FADE);
 }
 
 function showPortrait(stage) {
@@ -79,10 +91,33 @@ function showPortrait(stage) {
   write(STAGE_KEY, stage);
 }
 
+let shownSky = null;
+function putSky(id) {
+  const key = `${id} ${imageOf(id)}`;
+  if (key === shownSky) return;
+  shownSky = key;
+  fadeTo(sky, imageOf(id), skyline(id), SKY_FADE);
+}
+// The part of the day in Copenhagen. Starts with the one I saw last, and goes from there.
+export function showSky() {
+  if (!imagesReady()) return;
+  const now = skyNow();
+  const last = read(SKY_KEY);
+  if (shownSky === null && last !== now && SKIES.some((s) => s.id === last) && !reducedMotion.matches) {
+    putSky(last);
+    setTimeout(() => putSky(skyNow()), 500);
+  } else {
+    putSky(now);
+  }
+  write(SKY_KEY, now);
+}
+
 // After switching between the demo and my own game
 export function resetPortrait() {
-  portrait.replaceChildren();
+  figure.replaceChildren();
+  sky.replaceChildren();
   shown = null;
+  shownSky = null;
 }
 
 /* ---------- The stats ---------- */
@@ -138,7 +173,8 @@ let shownInfo = '';
 
 export function renderCharacter({ cash, level }) {
   const s = getStats();
-  showPortrait(s.stage);
+  if (imagesReady()) showPortrait(s.stage); // or the drawing would show first
+  showSky();
   const glow = streakLevel(s.streak);
   portrait.dataset.glow = glow;
   const name = (isLive() && getMine('name')) || 'Player One';

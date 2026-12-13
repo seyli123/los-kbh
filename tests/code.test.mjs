@@ -13,7 +13,8 @@ const ME = 'Me <me@example.com>';
 const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
 // `job`: with the "Clock in" mission of every working day. Off, so the other tests don't see it.
-function server({ mails = [], now = NOW, job = false } = {}) {
+// `drive`: false is before I allowed the script to use Google Drive.
+function server({ mails = [], now = NOW, job = false, drive = true } = {}) {
   const props = new Map([['KEY', KEY]]);
   const userProps = new Map();
   const log = { searches: [], triggers: [], console: [] };
@@ -37,8 +38,22 @@ function server({ mails = [], now = NOW, job = false } = {}) {
   });
   const store = storeOf(props);
   const lock = { tryLock: () => true, releaseLock() {} };
+  // My Drive also has files that are none of the script's business.
+  const files = new Map([['private-folder', { name: 'Taxes' }], ['private-file', { name: 'Passport.pdf' }]]);
+  const handle = (id) => {
+    assert.ok(files.get(id)?.ours, `touched something in Drive that isn't ours: ${id}`);
+    const file = files.get(id);
+    return {
+      getId: () => id, getName: () => file.name, isTrashed: () => Boolean(file.trashed), setTrashed: (on) => { file.trashed = on; },
+      getBlob: () => ({ getBytes: () => file.blob.bytes }), createFile: (blob) => make({ name: blob.name, blob, parent: id }),
+    };
+  };
+  const make = (file) => { const id = `drive-id-${files.size}-abcdefghijklmnop`; files.set(id, { ...file, ours: true }); return handle(id); };
+  const allowed = (work) => (...args) => { if (!drive) throw new Error('You do not have permission to call DriveApp'); return work(...args); };
+  const DriveApp = { createFolder: allowed((name) => make({ name })), getFolderById: allowed(handle), getFileById: allowed(handle) };
   const output = (text) => ({ text, setMimeType(type) { this.type = type; return this; } });
   const context = vm.createContext({
+    DriveApp,
     Date: FakeDate,
     console: Object.fromEntries(['log', 'warn', 'error'].map((l) => [l, (...a) => log.console.push([l, ...a])])),
     PropertiesService: { getScriptProperties: () => store, getUserProperties: () => storeOf(userProps) },
@@ -46,6 +61,9 @@ function server({ mails = [], now = NOW, job = false } = {}) {
     ContentService: { createTextOutput: output, MimeType: { JSON: 'json', JAVASCRIPT: 'js' } },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
+      base64Decode: (text) => Buffer.from(text, 'base64'),
+      base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
+      newBlob: (bytes, type, name) => ({ bytes, type, name }),
       formatDate: (date, timeZone, pattern) => (pattern === 'HH:mm'
         ? date.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
         : date.toLocaleDateString('sv-SE', { timeZone })),
@@ -82,7 +100,9 @@ function server({ mails = [], now = NOW, job = false } = {}) {
   if (!job) vm.runInContext('WORK.days = []', context);
   const call = (name, event) => JSON.parse(context[name](event).text);
   return {
-    context, props, userProps, log,
+    context, props, userProps, log, files,
+    allowDrive: () => { drive = true; },
+    logged: () => log.console.map(([, text, ...args]) => args.reduce((all, arg) => all.replace('%s', () => arg), String(text))).join('\n'),
     get: (parameter = { key: KEY }) => call('doGet', { parameter }),
     post: (body, parameter = { key: KEY }) => call('doPost', { parameter, postData: { contents: JSON.stringify(body) } }),
     read: (mail) => {
@@ -849,7 +869,7 @@ test('missions appear on their day, deadlines 3 days before, and undated ones fa
   assert.deepEqual(on({ kind: 'debt' }, '2026-12-08', '2027-03-01'), ['shown', 'shown'], 'a debt does not');
 });
 
-test('plans and appointments of the next 7 days come along as upcoming', () => {
+test('everything of the next 7 days comes along as upcoming', () => {
   const at = (day) => server({ now: Date.parse(`${day}T08:00:00Z`), mails: [
     { id: 'a', day: '2026-12-10', from: 'Alex <alex@example.com>', subject: 'Julefrokost 1. juledag', body: 'Kommer du?' },
     { id: 'b', day: '2026-12-10', from: 'Byens Strøm <faktura@stroem.example>', subject: 'Regning', body: 'At betale: 642 kr. Forfaldsdato: 25. december 2026' },
@@ -869,9 +889,11 @@ test('plans and appointments of the next 7 days come along as upcoming', () => {
     return [missions, upcoming].map((list) => list.map((m) => m.title).sort().join());
   };
   assert.deepEqual(titles('2026-12-17'), ['', '']);
-  assert.deepEqual(titles('2026-12-18'), ['', 'Haircut,Julefrokost with Alex']);
-  assert.deepEqual(titles('2026-12-22'), ['Pay Byens Strøm', 'Haircut,Julefrokost with Alex'], 'a bill keeps its 3 days');
-  assert.deepEqual(titles('2026-12-24'), ['Pay Byens Strøm', 'Haircut,Julefrokost with Alex']);
+  const all = 'Buy milk,Haircut,Julefrokost with Alex,Pay Byens Strøm,Team sync';
+  assert.deepEqual(titles('2026-12-18'), ['', all]);
+  assert.deepEqual(titles('2026-12-21'), ['', all]);
+  assert.deepEqual(titles('2026-12-22'), ['Pay Byens Strøm', all.replace('Pay Byens Strøm,', '')], 'a bill can be paid 3 days before');
+  assert.deepEqual(titles('2026-12-24'), ['Pay Byens Strøm', all.replace('Pay Byens Strøm,', '')]);
   assert.deepEqual(titles('2026-12-25'), ['Buy milk,Haircut,Julefrokost with Alex,Pay Byens Strøm,Team sync', '']);
   const s = at('2026-12-21');
   s.post({ events: [{ title: 'Haircut', start: '2026-12-25T13:30', location: 'Jægersborggade 20, 2200 København N' }] });
@@ -958,7 +980,7 @@ test('finds Danish addresses in running text', () => {
 
 const AIRPORT = 'Copenhagen Airport, Lufthavnsboulevarden 6, 2770 Kastrup';
 const eventReader = () => {
-  const s = server();
+  const s = server({ job: true }); // 14:30 on a Monday is during working hours
   return (title, location, notes) => JSON.parse(JSON.stringify(s.context.itemFromEvent_({ title, location, notes, start: `${TODAY}T14:30`, end: `${TODAY}T16:00` })));
 };
 // "flight SK 1234 > Rome @ Copenhagen Airport"
@@ -1255,7 +1277,7 @@ test('a skipped meal never gives a star', () => {
   s.post({ reminders: [{ title: 'Lunch', due: '2026-12-13' }, { title: 'Cook dinner', due: TODAY }], events: [{ title: 'Lunch', start: '2026-12-16T12:00' }] });
   const { missions, upcoming, stars } = s.get();
   assert.deepEqual(missions.map((m) => m.title), ['Cook dinner']);
-  assert.deepEqual([stars, upcoming.length], [0, 0]);
+  assert.deepEqual([stars, upcoming.map((m) => m.title).join()], [0, 'Lunch']);
 });
 
 test('the office and the name are as private as the home address', () => {
@@ -1270,28 +1292,185 @@ test('the office and the name are as private as the home address', () => {
   has(s.get(), { home: mine.home, office: '', name: '' });
 });
 
-test('keeps five images apart from the missions, and gives one at a time', () => {
+/* ---------- Images in Google Drive ---------- */
+
+const PNG = 'iVBORw0KGgo';
+const image = (stage, c = 'A', start = '/9j/', length = 92000) => ({ stage, hash: c.toLowerCase().repeat(16), data: start + c.repeat(length - start.length) });
+const inBin = (s) => [...s.files.values()].filter((f) => f.trashed).map((f) => f.name);
+
+test('keeps the images in one Drive folder, as they were, and gives one at a time', () => {
   const s = server();
-  const image = (stage, c = 'A', length = 92000) => ({ stage, hash: c.toLowerCase().repeat(16), data: `/9j/${c.repeat(length - 4)}` });
-  const stages = ['skinny', 'lean', 'normal', 'fit', 'buff'];
-  for (const stage of stages) s.post({ image: image(stage) });
-  assert.deepEqual(Object.keys(s.get().images), stages);
+  const names = ['skinny', 'lean', 'normal', 'fit', 'buff', 'sunrise', 'day', 'sunset', 'night'];
+  for (const name of names) s.post({ image: image(name) });
+  assert.deepEqual(Object.keys(s.get().images), names);
+  assert.equal(s.get().drive, true);
   assert.deepEqual(s.get({ key: KEY, image: 'fit' }), { ok: true, image: image('fit') });
-  assert.ok([...s.props.values()].every((v) => !v.includes('/9j/')), 'not in the store that every request reads');
-  // A smaller one leaves nothing behind
-  assert.equal(s.post({ image: image('fit', 'B', 9000) }).images.fit, 'b'.repeat(16));
-  assert.deepEqual(s.get({ key: KEY, image: 'fit' }).image, image('fit', 'B', 9000));
-  assert.equal([...s.userProps.keys()].filter((k) => k.startsWith('image:fit')).length, 2);
+  const ours = [...s.files].filter(([, f]) => f.ours);
+  assert.deepEqual(ours.filter(([, f]) => !f.parent).map(([, f]) => f.name), ['Missions images'], 'one folder');
+  assert.ok(ours.every(([, f]) => !f.parent || f.parent === ours[0][0]));
+  assert.ok(ours.some(([, f]) => f.name === 'character-fit.jpg' && f.blob.type === 'image/jpeg') && ours.some(([, f]) => f.name === 'skyline-night.jpg'));
+  assert.ok([...s.props.values(), ...s.userProps.values()].every((v) => !v.includes('/9j/')), 'not in Script Properties');
+  // Big ones too, and see-through ones
+  const big = image('fit', 'B', PNG, 6000000 + 4);
+  assert.equal(s.post({ image: big }).images.fit, 'b'.repeat(16));
+  assert.ok(s.get({ key: KEY, image: 'fit' }).image.data === s.context.Utilities.base64Encode(Buffer.from(big.data, 'base64')), 'nothing is lost');
+  assert.deepEqual(inBin(s), ['character-fit.jpg'], 'the old one goes to the bin');
   s.post({ image: { stage: 'fit' } });
   assert.equal(s.get({ key: KEY, image: 'fit' }).image, null);
   assert.equal(s.get().images.fit, undefined);
-  assert.equal([...s.userProps.keys()].filter((k) => k.startsWith('image:fit')).length, 0);
-  // Only with the key, and only JPEGs for a stage that exists
+  assert.deepEqual(inBin(s), ['character-fit.jpg', 'character-fit.png']);
+  // Only with the key, and only images for a place that exists
   assert.deepEqual(s.get({ key: 'nope', image: 'buff' }), { ok: false, error: 'unauthorized' });
   assert.deepEqual(s.post({ image: image('lean', 'C') }, {}), { ok: false, error: 'unauthorized' });
-  for (const bad of [image('huge'), { ...image('lean'), data: '<svg onload=alert(1)>' }, image('lean', 'A', 92001), { ...image('lean'), hash: 'x' }]) {
+  for (const bad of [image('huge'), { ...image('lean'), data: '<svg onload=alert(1)>' }, image('lean', 'A', '/9j/', 21000001), { ...image('lean'), hash: 'x' }]) {
     assert.deepEqual(s.post({ image: bad }), { ok: false, error: 'failed' });
   }
+  assert.equal(s.get({ key: KEY, image: 'private-file' }).image, null);
+});
+
+test('after I delete the folder, the next image makes a new one', () => {
+  const s = server();
+  s.post({ image: image('day') });
+  const [, folder] = [...s.files].find(([, f]) => f.name === 'Missions images');
+  folder.trashed = true;
+  s.post({ image: image('night') });
+  assert.equal([...s.files.values()].filter((f) => f.name === 'Missions images').length, 2);
+});
+
+test('without the permission for Drive, everything but the images works', () => {
+  const s = server({ drive: false });
+  // The five images of the version before are in pieces in User Properties.
+  const { data, hash } = image('fit', 'A', '/9j/', 20000);
+  s.props.set('image:fit', `${hash} 3`);
+  for (let i = 0; i < 3; i++) s.userProps.set(`image:fit.${i}`, data.slice(i * 8000, (i + 1) * 8000));
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY }] });
+  s.context.refresh();
+  assert.equal(s.get().missions.length, 1);
+  assert.deepEqual(s.post({ image: image('day') }), { ok: false, error: 'failed' });
+  assert.equal(s.get({ key: KEY, image: 'fit' }).image.data, data, 'the old ones still work');
+  s.context.checkSetup();
+  assert.match(s.logged(), /Images in Google Drive: FAILED/);
+  // Then I allow it.
+  s.allowDrive();
+  s.context.checkSetup();
+  assert.match(s.logged(), /Images in Google Drive: OK, in the folder "Missions images", 1 of 9 images/);
+  assert.equal(s.get({ key: KEY, image: 'fit' }).image.data, data);
+  assert.equal(s.get().images.fit, hash, 'the phone has nothing to send again');
+  assert.equal(s.userProps.size, 0);
+});
+
+/* ---------- Upcoming, my job, and explainSync ---------- */
+
+test('bills, debts and subscriptions can be done 3 days early, wherever they come from', () => {
+  const s = server({ now: dayStart('2026-12-13') });
+  s.post({
+    reminders: [{ title: 'Pay the rent', due: '2026-12-16' }, { title: 'Faktura fra Musik', due: '2026-12-17' }, { title: 'Buy milk', due: '2026-12-16T10:00' }, { title: 'Old thing', due: '2026-12-21' }],
+    events: [{ title: 'Musik trial ends', start: '2026-12-16', allDay: 'Yes' }],
+  });
+  const { missions, upcoming, left } = s.get();
+  assert.deepEqual(missions.map((m) => m.title).sort(), ['Musik trial ends', 'Pay the rent']);
+  assert.deepEqual(upcoming.map((m) => [m.title, m.activeFrom]).sort(), [['Buy milk', '2026-12-16'], ['Faktura fra Musik', '2026-12-14']]);
+  assert.equal(left, 2);
+  assert.equal(s.post({}).text, '2 missions today');
+});
+
+test('what repeats has the same series, and the app shows the next one', () => {
+  const s = server();
+  const daily = (title, more) => [1, 2, 3].map((n) => ({ title, start: `2026-12-${14 + n}T07:00`, ...more }));
+  s.post({ events: [...daily('Gym'), ...daily('Lunch'), { title: 'gym', start: '2026-12-20T10:00' }, { title: 'Gym', start: '2026-12-19T10:00', location: 'Eksempelgade 2, 1000 København K' }, { title: 'Flight to Rome', start: '2026-12-18T10:00' }] });
+  const { upcoming } = s.get();
+  assert.equal(upcoming.length, 9, 'all of them, because the phone can be offline tomorrow');
+  const series = (title) => new Set(upcoming.filter((m) => m.title.toLowerCase() === title && !m.address).map((m) => m.series));
+  assert.deepEqual([series('gym').size, series('lunch').size], [1, 1]);
+  assert.notEqual([...series('gym')][0], [...series('lunch')][0]);
+  assert.ok(!series('gym').has(upcoming.find((m) => m.address && m.category === 'gym').series), 'another place');
+  assert.equal(upcoming.find((m) => m.travel).series, null);
+});
+
+test('only my own job is work', () => {
+  const s = server({ job: true });
+  const job = s.context.jobOf_({ mine: { job: 'Eksempel, eksempel.example', office: 'Prøvevej 2, 1000 København K' } });
+  const read = (title, more) => s.context.itemFromEvent_({ title, start: `${TODAY}T14:30`, end: `${TODAY}T15:00`, ...more }, job).category;
+  for (const [title, more, category] of [
+    ['Meeting with Nordlys Pension', {}, 'appointment'], ['Nordlys Pension', { location: 'https://teams.example.com/x' }, 'appointment'], ['Pensionsmøde', {}, 'appointment'],
+    ['Møde med banken', {}, 'appointment'], ['Banken', {}, 'appointment'], ['Advokat', {}, 'appointment'], ['Møde om forsikring', {}, 'appointment'], ['Job interview', {}, 'appointment'],
+    ['Meeting with Robin', { notes: 'Your advisor at Nordlys Pension' }, 'appointment'],
+    ['Pay the insurance', {}, 'bill'], ['Dentist', {}, 'health'], ['Lunch with the lawyer', {}, 'plans'],
+    ['Team sync', {}, 'work'], ['1:1 Robin', {}, 'work'], ['Meeting', {}, 'work'], ['Standup', { start: `${TODAY}T19:00` }, 'work'],
+    ['Meeting', { start: `${TODAY}T19:00` }, 'appointment'], ['Meeting', { start: '2026-12-19T11:00' }, 'appointment'],
+    ['Pension project', { notes: 'Eksempel A/S' }, 'work'], ['Something', { organizer: 'robin@eksempel.example' }, 'work'], ['Something', { calendar: 'Eksempel' }, 'work'],
+    ['Something', { location: 'Prøvevej 2' }, 'work'], ['Meeting', { location: 'Eksempelvej 1', start: `${TODAY}T19:00` }, 'appointment'], ['Christmas party', { notes: 'Eksempel A/S' }, 'plans'],
+  ]) assert.equal(read(title, more), category, `${title} ${JSON.stringify(more)}`);
+  const todo = (title) => s.context.itemFromReminder_({ title }).category;
+  assert.deepEqual(['Call the pension fund', 'Møde med banken', 'Prepare the presentation', 'Find the insurance papers'].map(todo), ['appointment', 'appointment', 'work', 'other']);
+});
+
+test('an invitation from my work email makes the event work, without keeping its subject', () => {
+  const mails = [{ id: 'i', day: '2026-12-13', from: 'Robin <robin@eksempel.example>', subject: 'Updated invitation: Pension project @ Tue 15 Dec 2026 10:00 (CET) (me@example.com)', body: '' }];
+  const s = server({ mails });
+  s.context.refresh();
+  s.post({ events: [{ title: 'Pension project', start: '2026-12-15T10:00' }] });
+  assert.equal(s.get().upcoming[0].category, 'appointment');
+  has(s.get({ key: KEY, job: 'Eksempel, eksempel.example' }), { job: 'Eksempel, eksempel.example' });
+  s.context.refresh();
+  assert.equal(s.get().upcoming[0].category, 'work');
+  assert.ok(![...s.props].some(([k, v]) => k.startsWith('mail') && v.includes('ension project')));
+  assert.deepEqual(s.get({}), { ok: false, error: 'unauthorized' });
+});
+
+const pensionMail = (more) => ({ id: 'p', day: TODAY, from: 'Nordlys Pension <kontakt@nordlys.example>', subject: 'Dit møde i morgen', body: 'Vi glæder os til at se dig 15. december 2026 kl. 10.00.', ...more });
+
+test('meetings with companies come from emails too', () => {
+  const s = server();
+  has(s.read(pensionMail()), { kind: 'appointment', category: 'appointment', title: 'Meeting with Nordlys Pension', date: '2026-12-15', time: '10:00' });
+  has(s.read(pensionMail({ subject: 'Your meeting with Nordlys Pension', body: 'Tuesday 15 December 2026 at 10:00. It is online.' })), { category: 'appointment' });
+  has(s.read(pensionMail({ subject: 'Velkommen', body: 'Din samtale er 15. december kl. 10.' })), { category: 'appointment' });
+  has(s.read(pensionMail({ bulk: true })), { category: 'appointment' });
+  assert.equal(s.read(pensionMail({ bulk: true, subject: 'Online møde for alle kunder', body: 'Se med 15. december kl. 10' })), null);
+  assert.equal(s.read(pensionMail({ subject: 'Nyt om din pension', body: 'Renten ændres 15. december. Ring kl. 10-15.' })), null);
+  has(s.read({ subject: 'Bekræftelse på reservation', body: 'Bord til 2, 15. december 2026 kl. 19.00', from: 'Spisehuset <hej@spisehuset.example>' }), { category: 'appointment', title: 'Show up at Spisehuset' });
+});
+
+test('a vague meeting in the calendar and the email about it are one appointment', () => {
+  const s = server({ job: true, mails: [pensionMail()] });
+  s.context.refresh();
+  s.post({ events: [{ title: 'Meeting', start: '2026-12-15T10:00' }] });
+  const { upcoming } = s.get();
+  assert.equal(upcoming.length, 1);
+  has(upcoming[0], { title: 'Meeting', category: 'appointment', aliases: ['mail-p'] });
+});
+
+test('explainSync says what became of everything, and changes nothing', () => {
+  const s = server({ job: true, mails: [
+    pensionMail(), pensionMail({ id: 'q', subject: 'Invitation: Pensionsmøde @ Tue 15 Dec', body: '' }), pensionMail({ id: 'r', subject: 'Invitation: Noget andet @ Tue 15 Dec', body: '' }),
+    { id: 'n', day: TODAY, from: 'Robin <robin@example.com>', subject: 'Photos', body: 'Hi' }, { id: 'old', day: '2026-12-13', from: 'Robin <robin@example.com>', subject: 'Yesterday', body: 'Hi' },
+  ] });
+  s.context.refresh();
+  s.post({
+    reminders: [{ title: 'Buy milk', due: TODAY }, { title: 'Call mum', due: '2026-12-16' }, { title: 'Taxes', due: '2027-02-01' }, { title: 'Done', completed: 'Yes' }, { title: 'Photos', due: '2026-12-01' }],
+    events: [
+      { title: 'Pensionsmøde', start: '2026-12-15T10:00' }, { title: 'In Rome', start: '2026-12-18', end: '2026-12-19T23:59', allDay: 'Yes' }, { title: 'Ferie', start: '2026-12-18', allDay: 'Yes' },
+      { title: 'Gym', start: '2026-12-16T07:00' }, { title: 'Gym', start: '2026-12-17T07:00' }, { title: 'Broken', start: 'soon' }, { title: 'Breakfast meeting', start: '2026-12-13T08:00' },
+    ],
+  });
+  const id = s.get().missions.find((m) => m.title === 'Buy milk').id;
+  s.get({ key: KEY, done: `${id}.150.${dayStart(TODAY) / 1000}`, home: 'Hemmeligvej 1, 1000 København K' });
+  s.log.console.length = 0;
+  const before = JSON.stringify([...s.props]);
+  s.context.explainSync();
+  assert.equal(JSON.stringify([...s.props]), before);
+  const text = s.logged();
+  assert.match(text, /Last Missions Sync: 2026-12-14 09:00\. It sent 5 reminders and 7 events/);
+  for (const [head, result] of [
+    ['REMINDER  "Buy milk"', 'FINISHED in the app'], ['REMINDER  "Call mum"', 'UPCOMING: greyed out, a mission on 2026-12-16, in the safehouse'], ['REMINDER  "Taxes"', 'HIDDEN: more than 7 days away\\. Greyed out from 2027-01-25'],
+    ['REMINDER  "Done"', 'SKIPPED: it is already completed'], ['REMINDER  "Photos"', 'SHOWN: a mission that is overdue'],
+    ['EVENT  "Pensionsmøde", 2026-12-15 10:00', 'appointment: with an outside company\\n    UPCOMING: greyed out, a mission on 2026-12-15'],
+    ['EVENT  "In Rome"', 'SHOWN as a trip'], ['EVENT  "Ferie"', 'SKIPPED: a day off'], ['EVENT  "Gym", 2026-12-16', 'UPCOMING'], ['EVENT  "Gym", 2026-12-17', 'HIDDEN: it repeats, so only the next one shows, on 2026-12-16'],
+    ['EVENT  "Broken"', 'SKIPPED: no start date'], ['EVENT  "Breakfast meeting"', 'SKIPPED: it is over'],
+    ['EMAIL  2026-12-14  "Dit møde i morgen"', 'MERGED into "Pensionsmøde" from the calendar, which is:\\n    UPCOMING'],
+    ['"Invitation: Pensionsmøde', 'that event was in the last Missions Sync'], ['"Invitation: Noget andet', 'NOT in the last Missions Sync'], ['"Photos"\\n    from', 'SKIPPED: nothing asks'],
+  ]) assert.match(text, new RegExp(`${head}(?:(?!\\n\\n)[^])*${result}`), head);
+  assert.doesNotMatch(text, /Yesterday|Hemmeligvej/);
 });
 
 test('tells the next working days, without holidays, trips and days off', () => {

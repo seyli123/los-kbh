@@ -45,6 +45,10 @@ Gmail only has one permission for scripts like this one, so Google's screen says
 read, send and delete email. The script only searches and reads. It also asks to see your
 email address, to tell your own replies from your friends'.
 
+Google Drive is the same: there is no permission for one folder, so the screen says it can see, change
+and delete all your files. The script only uses the folder it makes itself, **Missions images**, for the
+images of your character and the skyline. Without this permission, everything but the images works.
+
 `setup` creates the key and the 30-minute trigger. The key is stored in **Project
 Settings** (the gear) **→ Script Properties → KEY**. You can change it there to one of
 your own with at least 16 letters and numbers.
@@ -80,8 +84,8 @@ Fill in your **Home address** too, with the postcode. It puts your safehouse on 
 bills and everything else without a place wait for you. You can do this later under
 **Settings**, which also tells you if the address was found.
 
-The settings also have your **Office address**, your **Character name** and your **Character
-images**, see "Your character" below.
+The settings also have your **Office address**, **My job**, your **Character name** and the images, see
+"Your character" below.
 
 Your real game starts at $0. The demo keeps its own cash.
 
@@ -106,12 +110,16 @@ in your email.
 | The app says "No answer" | Check that access is set to **Anyone**, and that the address ends in `/exec`, not `/dev` |
 | "Wrong key" | Copy `KEY` again from Script Properties, without spaces |
 | An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: what it became, or why it was skipped, and which missions are left in the end. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
+| A reminder or calendar event is missing | Run `explainSync`. It logs everything from the last Missions Sync and every email from today: shown, upcoming, hidden, merged or skipped, and why. The log shows your titles and senders, so don't share it |
+| "Not all images are in your Google Drive yet" | Run `checkSetup` in the script editor and allow Google Drive. Then deploy a new version, and open the app again |
 | A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete |
 | The key leaked | Change `KEY` in Script Properties. The old one stops working at once |
 
 ### Update the script later
 
-Paste the new file over the old one and save. Then press **Deploy → Manage deployments →
+Paste the new file over the old one and save. Run `checkSetup` once: if the new version needs another
+permission, Google asks for it here. Press **Review permissions**, pick your account, **Advanced → Go to
+Missions (unsafe)**, tick everything, and continue. Then press **Deploy → Manage deployments →
 pencil → Version: New version → Deploy**. Don't make a new deployment, because that gets
 a new address.
 
@@ -130,8 +138,10 @@ a new address.
 - Your office address (`OFFICE`), your character's name (`NAME`) and your hours of sleep
   (`sleep:` and the date) are in Script Properties too. Your office is looked up on the map like
   your home.
-- Your character images are in the script's User Properties, which the editor doesn't show. They go
-  nowhere else, and never in this repo.
+- Your job (`JOB`) is in Script Properties too, and never in this repo. With it, the script also keeps
+  which subjects your work email sent you, as codes that can't be read back.
+- Your character and skyline images are in your Google Drive, in the folder **Missions images**, exactly
+  as you picked them. Nobody else can see that folder. An image you replace or remove goes to the bin.
 - Your phone's browser keeps the script's address, the key, your addresses, your character's name
   and images, the last list and the places it found. **Forget this connection** in the settings removes them.
 
@@ -152,10 +162,19 @@ Everything here is optional, under **Missions → Settings**.
   17:00. It's at home, until you open the app near the office between 7:00 and 18:00. Then it's at the
   office for the rest of the day. The app can't see where you are while it's closed.
 - **Character name**, shown under the portrait.
+- **My job**: your employer and the part after the @ in your work email, like `Company, company.com`.
+  Only meetings that have to do with it are work. The ones with a bank, a pension fund and so on are
+  appointments. Work without a place of its own is at your office on the map.
+- **Skyline images**, for sunrise, day, sunset and night. The app follows the real sun in Copenhagen.
+  Until you add them, it draws a skyline itself.
 - **Character images**, one for each body. Press a tile and pick a photo. Upright images of 2:3
-  fit best, with the head near the top but not against it. The app cuts and shrinks them, and saves
-  them right away. They are sent to your script when the settings close, so you only do this once.
+  fit best, with the head near the top but not against it. A PNG without a background is best: the
+  skyline shows behind it. The app cuts a plain, nearly black background (`#0d0a14`) away by itself.
+  Anything else stays as it is, and covers the skyline.
   A body without an image keeps its silhouette.
+
+Images are saved on your phone right away, at full quality (at most 15 MB each). They go to your Google
+Drive when the settings close, so keep the app open for a moment. You only do this once.
 
 There is no "Clock in" during a trip, on Danish public holidays, on 5 June, 24 and 31 December, or on
 a day with an all-day event called "Ferie", "Day off", "Fri" or "Syg". To change the hours, the
@@ -340,6 +359,9 @@ using the search field at the bottom.
    | `allDay` | Is All Day |
    | `notes` | Notes |
    | `location` | Location |
+
+   Two more are optional. They help to tell your own job from other meetings, if your version of
+   Shortcuts has them: `organizer` (Organizer) and `calendar` (Calendar). Nobody has tried these yet.
 
 **Send them**
 
