@@ -109,13 +109,19 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## What came after phase 4
 
-- **Travel** (`travelOf_` in `Code.gs`): flights, trains and buses, from a title, notes, a location or
-  a ticket in an email. `KNOWN_PLACES` has the stations and the airport.
-- **Leave-by time** (`leaveBy` in `js/missions.js`): a flight's time is when to leave home.
-- **Trips** (`tripFromEvent_`, `currentTrip`, `canWait`): a strip instead of a mission, and notes on
-  what can wait.
+- **The `travel` category** (`travelOf_` in `Code.gs`): flights, trains and buses, each with its own
+  icon (`RIDES` in `js/config.js`), from a title, notes, a location or a ticket in an email.
+- **`KNOWN_PLACES`,** at the top of `Code.gs`: the airport, København H, Nørreport, the bus terminal
+  and Malmö C, with their aliases. Copy a line to add one.
+- **Leave-by time** (`leaveBy` in `js/missions.js`, `FLIGHT` in `js/config.js`): a flight's time is
+  2 hours before departure, minus the way from home. The card also has the departure, the flight
+  number and the destination.
+- **Trips** (`tripFromEvent_`, `trips_`, `currentTrip`): an all-day "In Lisbon" is a grey strip on the
+  map and above the list, from 7 days before, and not a mission.
+- **"After your trip"** (`canWait`): while away, on what is in Copenhagen and has no appointment or
+  last day before the owner is back. On a reminder always, because its date is only a plan.
 - **Fewer stars:** calendar events go through the email rules too (`eventCategory_`), and
-  `NOTE_RULES` has extra words for reminders and events.
+  `NOTE_RULES` has about 100 extra words for reminders and events.
 
 ## Decisions
 
@@ -181,11 +187,8 @@ Where these differ from the original brief, these win.
   the metro; the owner's address for it is an office building 600 m away.
 - **"Kastrup" is the airport only for a journey** (`onlyTravel`). Dinner there is in the town.
 - **"Book a flight" isn't the flight** (`TRAVEL_CHORE`): the plane icon, but no place or leave-by time.
-- **One mission per conversation** also holds for tickets: only the way out. The way back comes from
-  the calendar, or from its own check-in email.
 - **The script remembers a trip that has begun** (`trips` in the `shortcut` property), because the
-  Shortcut only sends events that start today or later. So shortening a trip halfway, or deleting
-  it, doesn't come through.
+  Shortcut only sends events that start today or later.
 - **"After your trip"** is only a note. Those missions still count and still give stars.
 - **`local` in `CATEGORIES`** marks what can only be done in Copenhagen. Bills and calls can be done
   from anywhere, so they don't get the note.
@@ -227,8 +230,8 @@ Where these differ from the original brief, these win.
 - **Reminders have less to prove than emails** (`categoryOfNote_`): no amount or deadline is
   needed. The title goes first; the notes decide when it says nothing, or when they make it a
   debt. They stay `todo`, so they keep their own title and day, and don't show up 3 days early.
-- **Words that are only for reminders and events** (`NOTE_RULES`) aren't in `CATEGORY_RULES`, because emails use those too.
-  So `RULES_VERSION` didn't have to change.
+- **Words that are only for reminders and events** go in `NOTE_RULES`, not in `CATEGORY_RULES`, because
+  emails use those too. Then `RULES_VERSION` doesn't have to change.
 - **`cold` comes from the script,** next to `overdue`, which stays true. `isWanted` (the app) and
   `isWanted_` (the script) decide about the stars, and have to say the same.
 - **A cold debt** moves to Cold cases too, but keeps its colour, its pulse and its 2 stars.
@@ -354,7 +357,15 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 ## What's left
 
 **Travel and trips:** the owner pastes `Code.gs` and redeploys, and reports titles that still get a star
-or a wrong place.
+or a wrong place. Those words go in `NOTE_RULES` or `KNOWN_PLACES`, with a test.
+
+**Open, known limits of travel and trips:**
+
+- **Return flights:** a ticket email only gives the flight out, because there is one mission per
+  conversation. The flight back comes from the calendar, or from its own check-in email.
+- **A trip that changes after it has started:** shortening or deleting it doesn't come through, and the
+  strip stays until the old last day. Fixing it means that Missions Sync also sends events that
+  started earlier.
 
 **Phase 4:** the owner tests it on the iPhone. Not tried on a real one: pulling the card down, opening
 offline from the home screen, the update pill, and the steps in the location card.
@@ -386,6 +397,9 @@ Phase 4 was checked with Playwright in WebKit and Chromium at 393×852: every pi
 opening with the server gone, finishing offline, updating with and without a card open, half an
 update, pulling the card down, and Reduce Motion. Once a service worker is active, Playwright's
 WebKit doesn't pass requests to `page.route`, so leave out `?sw` when faking the script there.
+
+Travel and trips were checked in WebKit at 393×852 and 375×600, with made-up missions in the app's
+cache: the flight card, the icons, the strip and the notes. Not with a real calendar or ticket.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.
