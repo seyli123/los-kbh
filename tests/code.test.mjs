@@ -1293,3 +1293,15 @@ test('keeps five images apart from the missions, and gives one at a time', () =>
     assert.deepEqual(s.post({ image: bad }), { ok: false, error: 'failed' });
   }
 });
+
+test('tells the next working days, without holidays, trips and days off', () => {
+  const s = server({ job: true, now: dayStart('2026-12-18') }); // a Friday
+  s.post({ events: [
+    { title: 'In Rome', start: '2026-12-21', end: '2026-12-22T23:59', allDay: 'Yes' },
+    { title: 'Day off', start: '2026-12-23', allDay: 'Yes' },
+  ] });
+  assert.deepEqual(s.get().shifts, { from: '09:00', days: [
+    '2026-12-18', '2026-12-28', '2026-12-29', '2026-12-30', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-11',
+  ] });
+  assert.deepEqual(server().get().shifts.days, [], 'without a job');
+});

@@ -6,11 +6,11 @@ import { icon } from './icons.js';
 import { createMap } from './map.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inSafehouse,
-  isLocked, isWanted, leaveText, loadMissions, noticeOffice, officeLookup, wantedLevel, whenWhere, whereIs,
+  isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
 import { forgetImages, loadImages, syncImages } from './portraits.js';
-import { openSettings, syncedText } from './settings-screen.js';
+import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, write } from './storage.js';
 import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
@@ -28,7 +28,7 @@ const state = {
   tab: 'map',
   missions: [],
   trip: null,       // see currentTrip
-  selectedId: null, // a mission id, or SAFEHOUSE or LOCATION while that card is open
+  selectedId: null, // a mission id, or SAFEHOUSE, OFFICE, LOCATION or SLEEP while that card is open
   fromSafehouse: false, // the open mission was picked from that list
   me: null,
   locationOff: false,
@@ -55,6 +55,7 @@ const svg = (...args) => raw(icon(...args));
 const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
 const find = (id) => state.missions.find((m) => m.id === id);
 const SAFEHOUSE = 'safehouse';
+const OFFICE = 'office';
 const LOCATION = 'location-help';
 const SLEEP = 'sleep';
 const ASKED_KEY = 'missions.askedSleep.v1'; // the last day with the sleep card
@@ -309,6 +310,7 @@ function refreshTravel() {
 
 function openCard(id) {
   if (id === SAFEHOUSE) { openSafehouse(); return; }
+  if (id === OFFICE) { openOffice(); return; }
   if (id === LOCATION) { openLocationHelp(); return; }
   const m = find(id);
   if (!m) return;
@@ -365,6 +367,33 @@ function openSafehouse() {
   state.fromSafehouse = false;
   renderSafehouse();
   showCard(swapped);
+}
+
+// The office is always on the map. While "Clock in" is there, that mission's blip takes its place.
+function officeBlip() {
+  const spot = officeSpot();
+  const isLit = state.missions.some((m) => m.shift && hasLocation(m) && !isDone(m.id));
+  return spot && !isLit ? { ...spot, id: OFFICE, category: 'work', icon: CATEGORIES.work.icon, title: 'Office', landmark: true } : null;
+}
+
+function openOffice() {
+  if (!officeBlip()) { closeCard(); return; }
+  const swapped = state.selectedId !== null && state.selectedId !== OFFICE;
+  state.selectedId = OFFICE;
+  state.fromSafehouse = false;
+  renderOffice();
+  showCard(swapped);
+}
+
+function renderOffice() {
+  const next = nextShift(state.missions);
+  card.style.setProperty('--color', CATEGORIES.work.color);
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg(CATEGORIES.work.icon, 18, 2.4)}</span>
+      <p class="card-line"><b>Office</b>${next && ` · ${next}`}</p>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>`);
 }
 
 function openLocationHelp() {
@@ -446,7 +475,7 @@ function blipOf(m) {
 
 function showRoute() {
   const m = find(state.selectedId);
-  const blip = state.selectedId === SAFEHOUSE ? blipOf({ atHome: true }) : m && !isDone(m.id) ? blipOf(m) : null;
+  const blip = state.selectedId === SAFEHOUSE ? blipOf({ atHome: true }) : state.selectedId === OFFICE ? officeBlip() : m && !isDone(m.id) ? blipOf(m) : null;
   map?.select(blip, card.offsetHeight + TAB_BAR_AND_GAP);
 }
 
@@ -534,6 +563,8 @@ function syncBlips() {
     const left = inSafehouse(state.missions);
     blips.push({ ...home, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(left)} at home`, overdue: left.some(isWanted) });
   }
+  const office = officeBlip();
+  if (office) blips.push(office);
   map?.setMissions(blips);
 }
 
@@ -564,6 +595,7 @@ function showMissions() {
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
   if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();
+  else if (state.selectedId === OFFICE && officeBlip()) renderOffice();
   else if (state.selectedId !== null && ![LOCATION, SLEEP].includes(state.selectedId) && !find(state.selectedId)) closeCard();
   renderHud();
   renderStory();
@@ -576,13 +608,14 @@ function findPlaces() {
   const addresses = () => [homeLookup(), officeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address)].filter(Boolean);
   const isOnMap = (m) => Boolean(m) && hasLocation(m);
   lookUpMissing(addresses, (address) => {
+    refreshPlaces();
     const before = isOnMap(find(state.selectedId));
     showMissions();
     const selected = find(state.selectedId);
     // The open card gets its area and route as soon as its place is found.
     if (selected?.address === address && isOnMap(selected) && !before) openCard(selected.id);
     else refreshTravel();
-  }).then(refreshTravel);
+  }).then(() => { refreshTravel(); refreshPlaces(); });
 }
 
 async function syncNow() {

@@ -127,7 +127,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
 
     setMissions(missions) {
       // Keep the blips that look the same; a sync can move or recolour the others.
-      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.title, m.dayLabel]);
+      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.landmark, m.title, m.dayLabel]);
       const looks = new Map(missions.map((m) => [m.id, look(m)]));
       const before = new Set(blips.keys());
       for (const [id, blip] of blips) {
@@ -141,7 +141,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
         const { label, color } = CATEGORIES[m.category];
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
+        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.landmark && 'landmark', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
         element.style.setProperty('--color', color);
         if (!before.has(m.id)) { // one that only changed its look doesn't pop in again
           element.classList.add('new');

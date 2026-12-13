@@ -17,6 +17,7 @@ fake cash; overdue chores raise a wanted level.
 | 3. iOS Shortcut guide and morning notification guide, and the game saved in the script | Done, tested on the owner's iPhone |
 | Extra: the safehouse, and upcoming plans greyed out | Done, tested on the owner's iPhone |
 | Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
+| Extra: the office on the map | Built (13 December 2026). **The owner has to update `Code.gs`, and test it** |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
@@ -139,6 +140,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
 - **Settings:** office address, character name and images.
 - **The banner** says which stat went up (`raisedStat`).
+- **The office** is always on the map (`officeBlip`), muted. While "Clock in" is there, that mission's
+  blip takes its place. Tapping the muted one shows "Office · next shift Mon 9:00" (`nextShift`).
 
 ## Decisions
 
@@ -228,6 +231,10 @@ Where these differ from the original brief, these win.
 - **Hustle only drops for days the script has seen** (`known`), because it could have been a trip.
 - **"Clock in" is at the office once the phone was near it that day** (`noticeOffice`). A web app can't
   see the location while it's closed. Not completing it only lowers Hustle by 1.
+- **The script sends the next 10 working days** (`shifts_`), because it knows the holidays, the trips and
+  the days off. An older script doesn't; then the app uses weekdays without trips (`plainShifts`).
+- **The next shift is today's** only before 9:00. After that, or when it's done, it's the next one.
+- **The demo has no office.** "Team sync" is already at one.
 - **Days off:** trips, Danish public holidays, `EXTRA_DAYS_OFF`, and all-day events with only a word like
   "Ferie" or "Syg" as the title (`DAY_OFF`). Like trips, they are remembered once they have begun.
 - **`Missions Sleep` is its own shortcut.** iOS blocks Health while the phone is locked, and in Missions
@@ -405,7 +412,8 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 **The character:** the owner has deployed `Code.gs` and tested it (13 December 2026). Still open:
 
 - Whether `Missions Sleep` gets the hours from Apple Health. `sleep:<day>` in Script Properties ends in
-  `health` then, and in `tap` when the owner picked them in the app.
+  `health` then, and in `tap` when the owner picked them in the app. On 13 December it was a tap; the
+  owner checks again on the 14th.
 - "Clock in" on a real working day, from 14 December 2026.
 - The owner's own images, which come later.
 
@@ -458,6 +466,10 @@ behind a faked script.google.com: the sleep card, settings, images in two browse
 the office, 17:00 with the card open, the crossfade, Reduce Motion, offline, forgetting the connection,
 and going from the older script to the new one. `server()` in `tests/code.test.mjs` leaves "Clock in"
 out, unless it gets `job: true`.
+
+The office was checked the same way: the weekend, working from home, arriving with the card open,
+clocking out, a trip, and an address that can't be found. After a reload, Playwright's WebKit doesn't
+send new positions any more, also not to an empty page, so change the location before reloading.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

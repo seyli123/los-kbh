@@ -184,7 +184,7 @@ function doGet(e) {
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
-      log: log_(data, today), images: data.images,
+      log: log_(data, today), images: data.images, shifts: shifts_(data, today),
     }, data.mine, count_(missions, data.done));
   });
 }
@@ -596,12 +596,25 @@ function easter_(year) {
 // Every working day. It pays after the last hour; the app checks that. The app also decides
 // whether it's at the office or at home, because only the phone knows where I am.
 function clockIn_(data, today) {
-  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  if (!WORK.days.includes(weekday) || isHoliday_(today) || dayOff_(data.shortcut, today)) return [];
+  if (!isWorkday_(today) || dayOff_(data.shortcut, today)) return [];
   return [Object.assign(missionFromItem_({
     id: `work-${today}`, kind: 'shift', source: 'work', category: 'work', title: 'Clock in',
     date: today, time: WORK.from, bonus: WORK.bonus, tip: `Your salary is ready after ${WORK.to}.`,
   }, today), { shift: { from: WORK.from, to: WORK.to } })];
+}
+
+const isWorkday_ = (day) => WORK.days.includes(new Date(`${day}T12:00:00Z`).getUTCDay()) && !isHoliday_(day);
+
+// The next 10 working days, for the office on the map: { from: "09:00", days: ["2026-12-14", ...] }.
+// More than one, so the app also knows the next one after days without internet.
+function shifts_(data, today) {
+  const off = trips_(data.shortcut, today, true).concat(daysOff_(data.shortcut, today));
+  const days = [];
+  for (let i = 0; i < 60 && days.length < 10; i++) {
+    const day = addDays_(today, i);
+    if (isWorkday_(day) && !off.some((range) => range.from <= day && range.to >= day)) days.push(day);
+  }
+  return { from: WORK.from, days };
 }
 
 // Apple Health wins from what I tapped in the app.

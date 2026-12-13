@@ -32,6 +32,9 @@ let busy = false;
 // Still waiting for an answer, rather than not found.
 export const isLooking = (address) => busy && !isKnown(read(PLACES_KEY)?.[keyOf(address)]);
 
+// Looked up, and nobody knows it.
+export const isMissing = (address) => read(PLACES_KEY)?.[keyOf(address)]?.retryAt > Date.now();
+
 // Looks up the addresses we don't know yet, one at a time, and calls onAnswer after each.
 // getAddresses is asked again every time, because a sync can change the missions meanwhile.
 export async function lookUpMissing(getAddresses, onAnswer) {

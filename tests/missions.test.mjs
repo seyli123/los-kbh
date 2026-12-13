@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isLocked, isWanted, leaveText, loadMissions, noticeOffice, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -249,3 +249,33 @@ test('"Clock in" is at home, or at the office once I have been there', () => {
 function has(actual, expected) {
   for (const [k, v] of Object.entries(expected)) assert.deepEqual(actual[k], v, k);
 }
+
+test('the office says when the next shift is', () => {
+  const next = (now, { shifts, trips = [], missions = [] } = {}) => {
+    mock.timers.enable({ apis: ['Date'], now: new Date(`${now}:00`) });
+    try {
+      synced(missions, [], HOME, trips);
+      if (shifts) saved.set('missions.cache.v1', JSON.stringify({ at: 0, missions, upcoming: [], trips, shifts: { from: '09:00', days: shifts } }));
+      const list = loadMissions();
+      const before = nextShift(list);
+      if (!missions.length) return before;
+      complete(list[0]);
+      return [before, nextShift(list)];
+    } finally { mock.timers.reset(); }
+  };
+  const shifts = ['2026-12-18', '2026-12-21', '2026-12-28'];
+  assert.equal(next('2026-12-20T12:00', { shifts }), 'next shift Mon 9:00');
+  assert.equal(next('2026-12-18T08:59', { shifts }), 'next shift today 9:00');
+  assert.equal(next('2026-12-18T09:00', { shifts }), 'next shift Mon 9:00', 'working from home today');
+  assert.equal(next('2026-12-21T18:00', { shifts }), 'next shift Mon 28 Dec, 9:00', 'a week away');
+  assert.equal(next('2026-12-29T12:00', { shifts }), null, 'too long offline to know');
+  // During a trip, not before it
+  const trips = [{ place: 'Rome', from: '2026-12-21', to: '2026-12-22' }];
+  assert.equal(next('2026-12-21T12:00', { shifts, trips }), 'after your trip');
+  // An older script: weekdays, without the trip
+  assert.equal(next('2026-12-18T12:00'), 'next shift Mon 9:00');
+  assert.equal(next('2026-12-18T12:00', { trips }), 'next shift Wed 9:00');
+  // Clocked out already
+  const shift = mission('work-2026-12-18', { category: 'work', time: '09:00', dueDate: '2026-12-18', shift: { from: '09:00', to: '17:00' } });
+  assert.deepEqual(next('2026-12-18T08:00', { shifts, missions: [shift] }), ['next shift today 9:00', 'next shift Mon 9:00']);
+});

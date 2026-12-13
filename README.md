@@ -160,8 +160,8 @@ Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
 can't set another one.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, home,
-  office, name, left, stars, text }`. Add `&callback=name` for JSONP.
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, shifts,
+  home, office, name, left, stars, text }`. Add `&callback=name` for JSONP.
   - `upcoming` has the plans and appointments of the next 7 days, with the same fields as
     `missions`. The app treats them as normal missions once their date is today.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
@@ -171,6 +171,8 @@ can't set another one.
   - `log` is `{ since, date, days }`, with what counts for the character:
     `{ "2026-12-14": { gym, meal, work, shift, plans, sleep, off } }`. The first five are how many,
     `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
+  - `shifts` is `{ from: "09:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
+    holidays, trips and days off.
   - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
   - `images` has a hash for each character image. `&image=fit` returns only
     `{ ok, image: { stage, hash, data } }`, with a JPEG in base64.

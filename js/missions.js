@@ -1,5 +1,5 @@
 // Where missions come from, and everything we work out about them.
-import { dayOf } from './character.js';
+import { addDays, dayOf } from './character.js';
 import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { areaOf, findPlace, partsOf, tidyAddress } from './places.js';
@@ -61,6 +61,26 @@ function workplace(m) {
 
 // It only pays when the working day is over.
 export const isLocked = (m, now = new Date()) => Boolean(m?.shift) && !isDone(m.id) && clock(now) < m.shift.to;
+
+// For the office on the map: "next shift Mon 9:00", "after your trip", or null.
+export function nextShift(missions, now = new Date()) {
+  if (currentTrip()?.isNow) return 'after your trip';
+  const today = dayOf(now);
+  const { from, days } = getCached()?.shifts || plainShifts(today);
+  // Today's has begun, or I have already clocked out.
+  const isOver = clock(now) >= from || missions.some((m) => m.shift && isDone(m.id));
+  const day = days.find((d) => d > today || (d === today && !isOver));
+  if (!day) return null;
+  const isFar = day >= addDays(today, 7); // then the weekday alone could be the wrong week
+  const when = day === today ? 'today' : isFar ? `${shortDate(day)},` : shortDate(day).split(' ')[0];
+  return `next shift ${when} ${from.replace(/^0/, '')}`;
+}
+// An older script doesn't send the working days. It knows the holidays, and this doesn't.
+function plainShifts(today) {
+  const { trips = [] } = getCached() || {};
+  const isFree = (day) => [0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()) || trips.some((t) => t.from <= day && t.to >= day);
+  return { from: '09:00', days: Array.from({ length: 21 }, (_, i) => addDays(today, i)).filter((day) => !isFree(day)) };
+}
 
 // What the script knows about my character's days, see character.js.
 export const loadLog = () => (isLive() ? getCached()?.log : sampleLog());

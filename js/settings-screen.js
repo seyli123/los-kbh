@@ -3,7 +3,7 @@ import { STAGES } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
-import { isLooking } from './places.js';
+import { isLooking, isMissing } from './places.js';
 import { imageOf, removeImage, setImage } from './portraits.js';
 import { ago } from './status.js';
 import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, parseConnection, setMine, useDemo } from './sync.js';
@@ -21,14 +21,29 @@ const screen = document.querySelector('#settings');
 
 export const syncedText = () => (getCached()?.at ? `Last synced ${ago(getCached().at)}` : 'Not synced yet');
 
-// Whether the safehouse is on the map, because without it I'd wonder where it went.
+// Whether my home and my office are on the map, because without them I'd wonder where they went.
 function placeStatus(address, spot, without) {
-  if (!address) return without;
-  if (spot) return `On the map${spot.area ? ` in ${spot.area}` : ''}.`;
-  return isLooking(address) ? 'Finding it on the map…' : 'Not on the map yet. Check the street, the number and the postcode.';
+  if (!address) return { text: without };
+  if (spot) return { text: `On the map${spot.area ? ` in ${spot.area}` : ''}.` };
+  if (isMissing(address)) return { text: 'This address can’t be found, so it isn’t on the map. Check the street, the number and the postcode.', missing: true };
+  return { text: isLooking(address) ? 'Finding it on the map…' : 'Not looked up yet. The app tries again at the next sync.' };
 }
-const homeStatus = () => placeStatus(homeLookup(), homeSpot(), 'Puts your safehouse on the map. Include the postcode.');
-const officeStatus = () => placeStatus(officeLookup(), officeSpot(), 'Open the app there, and “Clock in” is at the office that day.');
+const STATUS = {
+  home: () => placeStatus(homeLookup(), homeSpot(), 'Puts your safehouse on the map. Include the postcode.'),
+  office: () => placeStatus(officeLookup(), officeSpot(), 'Puts your office on the map. Open the app there, and “Clock in” is at the office that day.'),
+};
+const hint = (name) => {
+  const { text, missing } = STATUS[name]();
+  return html`<span class="settings-hint ${missing && 'missing'}" data-place="${name}">${text}</span>`;
+};
+// An address can be found, or not, while the settings are open.
+export function refreshPlaces() {
+  for (const element of screen.querySelectorAll('[data-place]')) {
+    const { text, missing } = STATUS[element.dataset.place]();
+    element.textContent = text;
+    element.classList.toggle('missing', Boolean(missing));
+  }
+}
 
 const imageTiles = () => STAGES.map(({ id, label }) => {
   const image = imageOf(id);
@@ -62,12 +77,12 @@ export function openSettings({ firstRun = false } = {}) {
       <label>Home address
         <input name="home" type="text" autocomplete="street-address" autocapitalize="words" spellcheck="false" maxlength="150"
                placeholder="Street 12, 2200 København N" value="${mine.home}">
-        <span class="settings-hint">${homeStatus()}</span>
+        ${hint('home')}
       </label>
       <label>Office address
         <input name="office" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="150"
                placeholder="Street 12, 1620 København V" value="${mine.office}">
-        <span class="settings-hint">${officeStatus()}</span>
+        ${hint('office')}
       </label>
       <label>Character name
         <input name="nickname" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="24"

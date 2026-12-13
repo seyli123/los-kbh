@@ -194,6 +194,12 @@ ul { list-style: none; padding: 0; }
 /* Still to come, with the day below it, or a cold case: small, grey and see-through */
 .blip.faded .blip-dot { width: 24px; height: 24px; filter: saturate(.2); opacity: .75; }
 .blip.faded.selected .blip-dot { opacity: 1; }
+/* My office, when there is nothing to do there */
+.blip.landmark { z-index: 0; }
+.blip.landmark .blip-dot { background: color-mix(in srgb, var(--color) 28%, #564c63); }
+.blip.landmark.selected { z-index: 3; }
+.card-line { flex: 1; min-width: 0; color: var(--muted); font-size: 15px; }
+.card-line b { color: var(--text); font-weight: 700; }
 .blip-day {
   position: absolute;
   top: 36px;
@@ -568,6 +574,7 @@ ul { list-style: none; padding: 0; }
 .image-tile button { min-height: 44px; color: var(--pink); font-size: 12px; font-weight: 600; }
 p.settings-hint { font-size: 13px; }
 .settings-hint { color: var(--muted); font-weight: 500; }
+.settings-hint.missing { color: var(--red); }
 .settings-problem { color: var(--red); font-size: 14px; }
 .settings-problem:empty { display: none; }
 .button {

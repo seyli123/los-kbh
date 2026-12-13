@@ -60,9 +60,9 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, trips, log } from the last sync, or null.
+// { at, missions, upcoming, trips, log, shifts } from the last sync, or null.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, trips, log }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null });
+const keep = ({ missions, upcoming, trips, log, shifts }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null });
 
 // `name` is a key of MINE.
 export const getMine = (name) => read(MINE[name])?.address || '';

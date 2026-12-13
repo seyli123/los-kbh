@@ -147,7 +147,8 @@ a new address.
 
 Everything here is optional, under **Missions → Settings**.
 
-- **Office address**, with the postcode. Every working day has a "Clock in" mission that pays after
+- **Office address**, with the postcode. It puts your office on the map, in a muted colour. Tap it to see
+  when your next shift is. If the address can't be found, the settings say so in red. Every working day has a "Clock in" mission that pays after
   17:00. It's at home, until you open the app near the office between 7:00 and 18:00. Then it's at the
   office for the rest of the day. The app can't see where you are while it's closed.
 - **Character name**, shown under the portrait.
