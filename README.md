@@ -22,6 +22,13 @@ Test the Apps Script, syncing and the address lookup, with stand-ins for the ser
 node --test tests/*.test.mjs
 ```
 
+After changing `index.html`, `css/` or `js/`, also run this and commit `sw.js`. Without it,
+phones keep the old version:
+
+```
+node tools/stamp.mjs
+```
+
 ## Files
 
 | File | What it does |
@@ -35,12 +42,16 @@ node --test tests/*.test.mjs
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
 | `js/store.js` | Cash and finished missions in this browser, separate for the demo and real life |
+| `js/status.js` | What the pill under the header and the notice above the list say |
+| `js/update.js`, `sw.js` | Opening without internet, and switching to a new version |
+| `js/swipe.js` | Pulling the card down to close it |
 | `js/storage.js` | `localStorage` as JSON |
 | `js/html.js` | Templates that escape every value (mission text will come from emails) |
 | `js/icons.js` | Icons |
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
-| `tests/` | Tests for the Apps Script, syncing, the address lookup and the wanted level |
+| `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
+| `tests/` | Tests for the Apps Script, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -114,7 +125,7 @@ can't set another one.
     the missions in this answer.
   - `missions` still has the finished ones, because the app shows them for the rest of the
     day. `left`, `stars` and `text` don't count them.
-  - `text` is the 8:00 notification: `4 missions today · 2 wanted stars`.
+  - `text` is the 7:00 notification: `4 missions today · 2 wanted stars`.
 - **POST** takes `{ "reminders": [...], "events": [...] }` and returns
   `{ ok, missions, completeReminders, left, stars, text }`, where `missions` is how many there
   are today, finished or not. Each list replaces the one sent before; a list that's left out

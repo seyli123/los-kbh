@@ -2,9 +2,10 @@
 import { TRAVEL } from './config.js';
 
 // Calls onPosition({lat, lng, heading}) on every fix; heading is null when standing still.
+// Returns a function that stops it.
 export function watchPosition(onPosition, onError) {
-  if (!navigator.geolocation) { onError(); return; }
-  navigator.geolocation.watchPosition(
+  if (!navigator.geolocation) { onError(); return () => {}; }
+  const id = navigator.geolocation.watchPosition(
     ({ coords }) => onPosition({
       lat: coords.latitude,
       lng: coords.longitude,
@@ -13,6 +14,7 @@ export function watchPosition(onPosition, onError) {
     (error) => onError(error),
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
   );
+  return () => navigator.geolocation.clearWatch(id);
 }
 
 export function distanceKm(a, b) {

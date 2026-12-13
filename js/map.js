@@ -8,19 +8,40 @@ const LIBRARY = {
   src: 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js',
   integrity: 'sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL',
 };
+const LIBRARY_STYLE = {
+  href: 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css',
+  integrity: 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK',
+};
+const LOAD_TIMEOUT = 20000;
 // The strip of map between the header and the open card, in px.
 const HEADER_HEIGHT = 115;
 const CARD_GAP = 36;
 const MIN_ROUTE_HEIGHT = 50;
 const FAR_AWAY_KM = 30;
+const POP_GAP = 45;      // ms between two blips popping in
+const LEAVE_TIME = 260;  // ms, matches blip-out in style.css
 
-function loadLibrary() {
-  return new Promise((resolve, reject) => {
-    const script = Object.assign(document.createElement('script'), {
-      ...LIBRARY, crossOrigin: 'anonymous', onload: () => resolve(window.maplibregl), onerror: reject,
-    });
-    document.head.append(script);
+// Both at once, so the app itself never waits for them. Can be called again after it failed.
+async function loadLibrary() {
+  const add = (tag, attributes, place) => new Promise((resolve, reject) => {
+    const element = Object.assign(document.createElement(tag), { ...attributes, crossOrigin: 'anonymous' });
+    const fail = () => {
+      clearTimeout(timer);
+      element.remove();
+      reject(new Error(`Could not load ${attributes.src || attributes.href}`));
+    };
+    const timer = setTimeout(fail, LOAD_TIMEOUT);
+    element.onerror = fail;
+    element.onload = () => { clearTimeout(timer); resolve(); };
+    place(element);
   });
+  // Before our own stylesheet, which changes a few things in it.
+  const ours = document.querySelector('link[href$="css/style.css"]');
+  await Promise.all([
+    window.maplibregl || add('script', LIBRARY, (element) => document.head.append(element)),
+    add('link', { rel: 'stylesheet', ...LIBRARY_STYLE }, (element) => ours.before(element)),
+  ]);
+  return window.maplibregl;
 }
 
 export async function createMap(container, { start, onBlip, onBackground }) {
@@ -67,7 +88,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
     }] : [];
     map.getSource('waypoint')?.setData({ type: 'FeatureCollection', features });
   }
-  map.on('load', drawWaypoint);
+  map.on('style.load', drawWaypoint); // 'load' waits for the streets, which never come offline
 
   // Show me and the blip together in the free strip above the card. On a very
   // short screen, or when I'm far away, just centre the blip in that strip.
@@ -84,14 +105,37 @@ export async function createMap(container, { start, onBlip, onBackground }) {
     }
   }
 
+  // Streets that couldn't load don't come back by themselves.
+  let streetsMissing = false;
+  map.on('error', ({ error, sourceId }) => {
+    if (sourceId) streetsMissing = true; else console.error(error);
+  });
+
+  // It shrinks away, but it's no longer in `blips`, so the same mission can come back.
+  function leave({ marker, element }) {
+    element.classList.add('leaving');
+    element.inert = true;
+    setTimeout(() => marker.remove(), LEAVE_TIME);
+  }
+
   return {
+    retryStreets() {
+      if (!streetsMissing) return;
+      streetsMissing = false;
+      map.getSource('osm')?.setUrl(mapStyle.sources.osm.url);
+    },
+
     setMissions(missions) {
       // Keep the blips that look the same; a sync can move or recolour the others.
       const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.overdue, m.faded, m.title, m.dayLabel]);
       const looks = new Map(missions.map((m) => [m.id, look(m)]));
+      const before = new Set(blips.keys());
       for (const [id, blip] of blips) {
-        if (looks.get(id) !== blip.look) { blip.marker.remove(); blips.delete(id); }
+        if (looks.get(id) === blip.look) continue;
+        if (looks.has(id)) blip.marker.remove(); else leave(blip);
+        blips.delete(id);
       }
+      let popped = 0;
       for (const m of missions) {
         if (blips.has(m.id)) continue;
         const { label, icon: iconName, color } = CATEGORIES[m.category];
@@ -99,6 +143,11 @@ export async function createMap(container, { start, onBlip, onBackground }) {
         element.type = 'button';
         element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
         element.style.setProperty('--color', color);
+        if (!before.has(m.id)) { // one that only changed its look doesn't pop in again
+          element.classList.add('new');
+          element.style.setProperty('--wait', `${Math.min(popped, 12) * POP_GAP}ms`);
+          popped += 1;
+        }
         element.setAttribute('aria-label', `${label}: ${[m.title, m.dayLabel].filter(Boolean).join(', ')}`);
         element.innerHTML = `<span class="blip-dot">${icon(iconName, m.faded ? 13 : 16, 2.4)}</span>`;
         if (m.dayLabel) {

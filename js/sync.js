@@ -121,7 +121,7 @@ async function request({ url, key }, changes = [], home) {
     result = await viaFetch(address);
   } catch (error) {
     if (navigator.onLine === false) throw new SyncError('offline');
-    if (error.name === 'TimeoutError') throw new SyncError('unreachable');
+    if (['TimeoutError', 'AbortError'].includes(error.name)) throw new SyncError('unreachable');
     // Blocked by CORS looks the same as no answer, so try once more as a script.
     result = await viaScript(address);
   }

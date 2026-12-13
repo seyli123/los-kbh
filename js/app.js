@@ -8,28 +8,42 @@ import {
   wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { isLooking, lookUpMissing } from './places.js';
-import { PROBLEMS, openSettings } from './settings-screen.js';
+import { openSettings, syncedText } from './settings-screen.js';
+import { TROUBLE, notice, pill } from './status.js';
 import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
+import { swipeDown } from './swipe.js';
 import { getCached, getSettings, isLive, noteChange, sync } from './sync.js';
+import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
 const card = $('#card');
 const banner = $('#banner');
+const settings = $('#settings');
 
 const state = {
   tab: 'map',
   missions: [],
-  selectedId: null, // a mission id, or SAFEHOUSE while its list is open
+  selectedId: null, // a mission id, or SAFEHOUSE or LOCATION while that card is open
   fromSafehouse: false, // the open mission was picked from that list
   me: null,
   locationOff: false,
+  locationHelpSeen: false, // then the pill has made its point
+  mapFailed: false,
+  offline: navigator.onLine === false,
   syncing: false,
-  syncProblem: null, // a key of PROBLEMS
+  slow: false,       // syncing for more than a few seconds
+  syncProblem: null, // a key of TROUBLE
+  updateReady: false,
   day: new Date().toDateString(),
 };
 let map = null;
 const TAB_BAR_AND_GAP = 94; // matches --tabs + the card's 10px margin in style.css
+const SLOW_AFTER = 8000;
+const BANNER_TIME = 2200;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// For what CSS can't do: parts that stay on the screen, or that were just drawn again.
+const animate = (element, frames, options) => { if (element && !reducedMotion.matches) element.animate(frames, options); };
 
 const dollars = (n) => `$${n.toLocaleString('en-US')}`;
 const svg = (...args) => raw(icon(...args));
@@ -37,12 +51,14 @@ const svg = (...args) => raw(icon(...args));
 const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
 const find = (id) => state.missions.find((m) => m.id === id);
 const SAFEHOUSE = 'safehouse';
+const LOCATION = 'location-help';
 
 /* ---------- Header and tabs ---------- */
 
 const openCurrentGame = () => openGame(isLive() ? 'live' : 'demo');
 openCurrentGame();
 let shownCash = getCash();
+let cashTarget = shownCash;
 let cashFrame = 0;
 
 function renderHud() {
@@ -55,10 +71,7 @@ function renderHud() {
     : html`${date}<br><span class="left">${left} ${left === 1 ? 'mission' : 'missions'} left</span>`);
 
   const level = wantedLevel(state.missions);
-  const stars = $('#stars');
-  stars.setAttribute('aria-label', `Wanted level ${level} of ${MAX_STARS}`);
-  render(stars, Array.from({ length: MAX_STARS }, (_, i) =>
-    html`<span class="${i < level ? 'on' : ''}">${svg('star', 16, 2)}</span>`));
+  showStars(level);
 
   for (const button of document.querySelectorAll('[data-tab-btn]')) {
     const tab = button.dataset.tabBtn;
@@ -68,16 +81,38 @@ function renderHud() {
       : html`${svg('list', 20)}<span>Missions</span>${left > 0 && html`<b class="badge">${left}</b>`}`);
   }
   countCash();
+  renderPill();
+}
+
+// The stars stay the same elements, so each one can fill in or fade out after the one before.
+let shownLevel = 0;
+function showStars(level) {
+  const stars = $('#stars');
+  if (!stars.children.length) {
+    render(stars, Array.from({ length: MAX_STARS }, () => html`<span>${svg('star', 16, 2)}${svg('star', 16, 2)}</span>`));
+    stars.getBoundingClientRect(); // so that the first ones fill in too
+  }
+  stars.setAttribute('aria-label', `Wanted level ${level} of ${MAX_STARS}`);
+  if (level === shownLevel) return;
+  [...stars.children].forEach((star, i) => {
+    const order = level > shownLevel ? i - shownLevel : shownLevel - 1 - i;
+    star.style.setProperty('--wait', `${Math.max(0, order) * 110}ms`);
+    star.classList.toggle('on', i < level);
+  });
+  shownLevel = level;
 }
 
 // Roll the number towards the real total instead of snapping to it.
 function countCash() {
+  const to = getCash();
+  if (to === cashTarget && $('#cash').textContent) return; // there, or on its way
   cancelAnimationFrame(cashFrame);
   const from = shownCash;
-  const to = getCash();
   const start = performance.now();
+  cashTarget = to;
+  if (from !== to) animate($('#cash'), { scale: [1, 1.16, 1] }, { duration: 800, easing: 'ease-out' });
   const step = (now) => {
-    const t = Math.min(1, Math.max(0, (now - start) / 600));
+    const t = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 800));
     shownCash = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
     $('#cash').textContent = dollars(shownCash);
     if (t < 1 && from !== to) cashFrame = requestAnimationFrame(step);
@@ -97,25 +132,99 @@ function setTab(tab) {
   const selected = find(state.selectedId);
   if (tab === 'missions' || (selected && !blipOf(selected))) closeCard();
   renderHud();
+  renderStory();
+}
+
+/* ---------- The pill under the header ---------- */
+
+function situation() {
+  return {
+    ...state,
+    problem: state.syncProblem,
+    listTime: lastSync(),
+    locationOff: state.locationOff && !state.locationHelpSeen,
+    allDone: hasList() && !countLeft(state.missions),
+  };
+}
+const hasList = () => !isLive() || Boolean(getCached());
+
+let shownPill = '';
+function renderPill() {
+  const says = getSettings() && pill(situation());
+  const element = $('#pill');
+  element.classList.toggle('show', Boolean(says));
+  const key = JSON.stringify(says);
+  if (!says || key === shownPill) { if (!says) shownPill = ''; return; } // it keeps its text while it fades out
+  shownPill = key;
+  const text = html`<span>${says.text}</span>${says.label && html`<b>${says.label}</b>`}`;
+  render(element, says.action ? html`<button type="button" data-act="${says.action}">${text}</button>` : html`<p>${text}</p>`);
+}
+
+function act(action) {
+  if (action === 'retry') syncNow();
+  else if (action === 'settings') changeSettings();
+  else if (action === 'map') loadMap();
+  else if (action === 'location') openLocationHelp();
+  else if (action === 'locate') {
+    closeCard();
+    Object.assign(state, { locationOff: false, locationHelpSeen: false }); // the pill comes back if it's still off
+    startLocation();
+  }
+  else if (action === 'update') update({ tapped: true });
 }
 
 /* ---------- Missions tab ---------- */
 
+let shownStory = '';
 function renderStory() {
   const chapters = byChapter(state.missions).map((chapter) => html`
     <section class="chapter ${chapter.id}">
       <h2>${chapter.label}</h2>
       <ul>${chapter.missions.map(row)}</ul>
     </section>`);
-  const problem = !state.syncing && state.syncProblem;
-  render($('#story'), html`
-    ${problem && html`<p class="notice">${PROBLEMS[problem]}${lastSync() && ` Showing the list from ${lastSync()}.`}</p>`}
-    ${chapters.length ? chapters : html`<p class="empty">${state.syncing && !getCached() ? 'Asking around…' : 'No missions. Lay low.'}</p>`}
+  const problem = isLive() && notice(situation());
+  const content = html`
+    ${problem && html`<div class="notice">
+      <p>${problem.text}</p>
+      ${problem.label && html`<button type="button" ${raw(problem.action ? `data-act="${problem.action}"` : 'disabled')}>${problem.label}</button>`}
+    </div>`}
+    ${emptyState()}
+    ${chapters}
     <div class="story-end">
-      <span>${!isLive() ? 'Demo missions' : state.syncing ? 'Syncing…' : lastSync() ? `Synced ${lastSync()}` : 'Not synced yet'}</span>
+      <span data-synced>${syncStatus()}</span>
       <button type="button" data-settings>${svg('gear', 18)}Settings</button>
-    </div>`);
+    </div>`;
+  // A sync mostly brings the same list. Leave it alone then, or a tap could get lost.
+  if (content.value === shownStory) return;
+  shownStory = content.value;
+  render($('#story'), content);
 }
+
+function emptyState() {
+  if (!hasList()) return html`<div class="empty"><p>${state.syncing ? 'Asking around…' : 'Nothing from the script yet'}</p></div>`;
+  if (countLeft(state.missions)) return false;
+  const passed = state.missions.some((m) => !m.upcoming);
+  return html`<div class="empty">
+    <span>${svg('glass', 26, 2)}</span>
+    <strong>No missions. Lay low.</strong>
+    <p>${passed ? 'Everything is done for today.' : 'Nothing to do today.'}</p>
+  </div>`;
+}
+
+function syncStatus() {
+  if (!isLive()) return 'Demo missions';
+  if (state.syncing) return state.slow ? 'Still trying…' : 'Syncing…';
+  return syncedText();
+}
+
+// "3 min ago" goes on counting
+function refreshSynced() {
+  if (document.hidden || !isLive()) return;
+  if (!state.syncing) renderStory();
+  const inSettings = settings.querySelector('[data-synced]');
+  if (inSettings) inSettings.textContent = syncedText();
+}
+setInterval(refreshSynced, 15000);
 
 // "14:02" today, "Sun 14:02" before that
 function lastSync() {
@@ -163,10 +272,12 @@ function refreshTravel() {
 
 function openCard(id) {
   if (id === SAFEHOUSE) { openSafehouse(); return; }
+  if (id === LOCATION) { openLocationHelp(); return; }
   const m = find(id);
   if (!m) return;
   // Opened from the safehouse's list, or drawn again: there is a way back.
   state.fromSafehouse = state.selectedId === SAFEHOUSE || (state.selectedId === id && state.fromSafehouse);
+  const swapped = state.selectedId !== null && state.selectedId !== id;
   state.selectedId = id;
   const done = isDone(id);
   const category = CATEGORIES[m.category];
@@ -193,10 +304,14 @@ function openCard(id) {
       ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
     </button>`}
     ${m.cold && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
-  showCard();
+  showCard(swapped);
 }
 
-function showCard() {
+// `swapped`: the card was already open with something else in it.
+function showCard(swapped) {
+  if (swapped) {
+    for (const part of card.children) animate(part, { opacity: [0, 1], translate: ['0 10px', '0 0'] }, { duration: 260, easing: 'ease-out' });
+  }
   card.inert = false;
   app.classList.add('card-open');
   showRoute();
@@ -205,10 +320,33 @@ function showCard() {
 // The missions that need no trip, at home.
 function openSafehouse() {
   if (!homeSpot()) { closeCard(); return; }
+  const swapped = state.selectedId !== null && state.selectedId !== SAFEHOUSE;
   state.selectedId = SAFEHOUSE;
   state.fromSafehouse = false;
   renderSafehouse();
+  showCard(swapped);
+}
+
+function openLocationHelp() {
+  state.selectedId = LOCATION;
+  state.fromSafehouse = false;
+  state.locationHelpSeen = true;
+  card.style.setProperty('--color', 'var(--pink)');
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg('map', 18, 2.4)}</span>
+      <span class="card-category">Location</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    <h2 class="card-title">Find yourself on the map</h2>
+    <ol class="card-steps">
+      <li>Open the iPhone’s Settings → Privacy &amp; Security → Location Services, and turn it on.</li>
+      <li>Further down that list, set Missions to “While Using the App”. Not there? Then it’s Safari Websites.</li>
+      <li>Close Missions, open it again, and choose Allow.</li>
+    </ol>
+    <button type="button" class="card-action" data-act="locate">Try again</button>`);
   showCard();
+  renderPill();
 }
 
 function renderSafehouse() {
@@ -265,6 +403,9 @@ function toggle(id) {
   if (wasDone) changed.forEach(undo);
   else { complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, inList);
+  for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
+    animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
+  }
   if (wasDone) hideBanner(); else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`);
 }
 
@@ -313,7 +454,7 @@ function showBanner(headline, title, cash) {
       ${cash && html`<span class="banner-cash">${cash}</span>`}
     </div>`);
   banner.classList.add('show');
-  bannerTimer = setTimeout(hideBanner, 2000);
+  bannerTimer = setTimeout(hideBanner, BANNER_TIME);
 }
 function hideBanner() {
   clearTimeout(bannerTimer);
@@ -328,7 +469,7 @@ function showMissions() {
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
   if (state.selectedId === SAFEHOUSE && homeSpot()) renderSafehouse();
-  else if (state.selectedId !== null && !find(state.selectedId)) closeCard();
+  else if (state.selectedId !== null && state.selectedId !== LOCATION && !find(state.selectedId)) closeCard();
   renderHud();
   renderStory();
   syncBlips();
@@ -353,14 +494,18 @@ async function syncNow() {
   if (!isLive() || state.syncing) return;
   state.syncing = true;
   renderStory();
+  renderPill();
+  const slowTimer = setTimeout(() => { state.slow = true; renderStory(); renderPill(); }, SLOW_AFTER);
   try {
     await sync();
     state.syncProblem = null;
   } catch (error) {
     if (!error.code) console.error(error);
-    state.syncProblem = Object.hasOwn(PROBLEMS, error.code) ? error.code : 'server';
+    state.syncProblem = Object.hasOwn(TROUBLE, error.code) ? error.code : 'server';
   }
+  clearTimeout(slowTimer);
   state.syncing = false;
+  state.slow = false;
   showMissions();
 }
 
@@ -380,51 +525,89 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden || !getSettings()) return;
   if (state.day !== new Date().toDateString()) showMissions();
   syncNow();
+  checkForUpdate();
 });
-window.addEventListener('online', syncNow);
+window.addEventListener('online', () => {
+  state.offline = false;
+  renderHud();
+  renderStory();
+  syncNow();
+  if (state.mapFailed) loadMap(); else map?.retryStreets();
+});
+window.addEventListener('offline', () => {
+  state.offline = true;
+  renderHud();
+  renderStory();
+});
+
+/* ---------- New versions ---------- */
+
+let lastTouch = 0;
+for (const type of ['pointerdown', 'pointermove']) {
+  document.addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+}
+const isBusy = () => state.selectedId !== null || !settings.hidden
+  || banner.classList.contains('show') || Date.now() - lastTouch < 1500;
+
+// Switches by itself as soon as I'm not in the middle of something. Until then, there's a pill.
+function offerUpdate() {
+  if (state.updateReady) return;
+  if (!isBusy()) { update(); return; }
+  state.updateReady = true;
+  renderPill();
+  const waiting = setInterval(() => {
+    if (isBusy()) return;
+    clearInterval(waiting);
+    update();
+  }, 500);
+}
+
+function update(options) {
+  switchVersion({ tab: state.tab, scroll: $('#missions-view').scrollTop }, options);
+}
 
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-close], [data-settings], #scrim');
   if (!target) return;
-  const { tabBtn, open, toggle: toggleId, drop: dropId } = target.dataset;
+  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
   else if (dropId) dropCase(dropId);
+  else if (action) act(action);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
+swipeDown(card, closeCard);
 
+let stopLocation = () => {};
 function startLocation() {
-  watchPosition((position) => {
+  stopLocation();
+  stopLocation = watchPosition((position) => {
     state.me = position;
-    state.locationOff = false;
+    if (state.locationOff) { state.locationOff = false; renderPill(); }
     saveLastPosition(position);
     map?.setMe(position);
     refreshTravel();
   }, (error) => {
     // A timeout just means the fix is slow; only a refusal (or no GPS) is "off".
-    if (!error || error.code === error.PERMISSION_DENIED) state.locationOff = true;
+    if (!error || error.code === error.PERMISSION_DENIED) { state.locationOff = true; renderPill(); }
     refreshTravel();
   });
 }
 
-async function start() {
-  const firstRun = !getSettings();
-  if (firstRun) {
-    renderHud();
-    await openSettings({ firstRun: true });
-    openCurrentGame();
-  }
-  showMissions();
-  startLocation();
-  if (!firstRun) syncNow(); // connecting has just done that
-
-  // The map is the heavy part; the rest of the app works without it.
+// The map is the heavy part; the rest of the app works without it.
+let mapIsLoading = false;
+async function loadMap() {
+  if (map || mapIsLoading) return;
+  mapIsLoading = true;
+  state.mapFailed = false;
+  renderPill();
   try {
+    $('#map').replaceChildren(); // what a failed try left behind
     map = await createMap($('#map'), {
       start: getLastPosition(),
       onBlip: openCard,
@@ -432,11 +615,31 @@ async function start() {
     });
   } catch (error) {
     console.error('The map could not load', error);
-    return;
+    state.mapFailed = true;
   }
+  mapIsLoading = false;
+  renderPill();
+  if (!map) return;
   syncBlips();
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();
+}
+
+async function start() {
+  watchForUpdates(offerUpdate);
+  const firstRun = !getSettings();
+  if (firstRun) {
+    renderHud();
+    await openSettings({ firstRun: true });
+    openCurrentGame();
+  }
+  const place = takePlace(); // after switching to a new version
+  if (place?.tab === 'missions') setTab('missions');
+  showMissions();
+  if (place) $('#missions-view').scrollTop = place.scroll;
+  startLocation();
+  if (!firstRun) syncNow(); // connecting has just done that
+  loadMap();
 }
 
 start();

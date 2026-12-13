@@ -3,7 +3,8 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { homeLookup, homeSpot } from './missions.js';
 import { isLooking } from './places.js';
-import { SyncError, connect, forget, getHome, getSettings, isLive, parseConnection, setHome, useDemo } from './sync.js';
+import { ago } from './status.js';
+import { SyncError, connect, forget, getCached, getHome, getSettings, isLive, parseConnection, setHome, useDemo } from './sync.js';
 
 export const PROBLEMS = {
   address: 'That isn’t an Apps Script address. It starts with https://script.google.com/ and ends with /exec.',
@@ -15,6 +16,8 @@ export const PROBLEMS = {
 };
 
 const screen = document.querySelector('#settings');
+
+export const syncedText = () => (getCached()?.at ? `Last synced ${ago(getCached().at)}` : 'Not synced yet');
 
 // Whether the safehouse is on the map, because without it I'd wonder where it went.
 function homeStatus() {
@@ -35,6 +38,7 @@ export function openSettings({ firstRun = false } = {}) {
         ${!firstRun && html`<button type="button" class="card-close" data-do="close" aria-label="Close">${raw(icon('close', 18, 2.4))}</button>`}
       </div>
       <p class="settings-intro">Connect your own calendar, email and reminders, or play with made-up missions.</p>
+      ${live && html`<p class="settings-synced" data-synced>${syncedText()}</p>`}
       <label>Web app address
         <input name="address" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
                placeholder="https://script.google.com/…/exec" value="${saved?.url || ''}">

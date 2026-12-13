@@ -13,13 +13,24 @@ fake cash; overdue chores raise a wanted level.
 | Phase | State |
 | --- | --- |
 | 1. App with sample data, on GitHub Pages | Done |
-| 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done. On the owner's iPhone the app connects, and the test haircut gets a blip |
-| 3. iOS Shortcut guide and 8:00 notification guide, and the game saved in the script | Built. `Missions Sync` works on the iPhone (13 December 2026) |
-| Extra: the safehouse, and upcoming plans greyed out | Built, the owner has to test it |
-| Extra: reminders completed on the phone too, reminder categories, and cold cases | Built. **The owner has to update `Code.gs` and Missions Sync, and test it** |
-| 4. Polish: animations, empty state, no location, offline | Not started, but the basics exist (see "What's left") |
+| 2. Apps Script, its `SETUP.md` section, the app's settings screen and fetch, address lookup, and the email rules | Done, tested on the owner's iPhone |
+| 3. iOS Shortcut guide and morning notification guide, and the game saved in the script | Done, tested on the owner's iPhone |
+| Extra: the safehouse, and upcoming plans greyed out | Done, tested on the owner's iPhone |
+| Extra: reminders completed on the phone too, reminder categories, and cold cases | Done, tested on the owner's iPhone (13 December 2026) |
+| 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
+
+## The owner's setup
+
+- **The app** is opened from the home screen as a web app, full screen. Not in Safari, and not
+  with a shortcut. So it has no address bar or reload button.
+- **`Missions Sync`** posts the reminders and the calendar, and completes reminders.
+- **`Missions Sync Automation`** runs it silently every 15 minutes from 7:00 to 23:00, and when
+  the owner closes Reminders, Calendar or the Claude app.
+- **`Missions Morning`** runs it at **7:00** and shows the notification.
+- All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
+  keeps the manual steps as a fallback.
 
 ## Rules
 
@@ -34,6 +45,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - Libraries come from a CDN with exact versions, plus an integrity hash where possible.
 - Mission text will come from emails, so treat it as untrusted. Build markup with
   `html` from `js/html.js`, which escapes every value. Use `raw()` only for our own icons.
+- **Run `node tools/stamp.mjs` after every change** to `index.html`, `css/` or `js/`, and commit
+  `sw.js` with it. Otherwise phones keep the old version. A test fails if it's forgotten.
 - Use relative URLs. The site is served from `/los-kbh/`, not the domain root.
 - `source` is stored but never shown in the UI.
 
@@ -66,8 +79,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## What phase 3 built
 
-- **`SETUP.md` section 3:** three shortcuts. `Missions Sync` posts, `Missions` runs it and
-  opens the app, `Missions Morning` runs it at 8:00 and shows the answer.
+- **`SETUP.md` section 3:** the three shortcuts, see "The owner's setup".
 - **The game is in the script too** (`js/sync.js`, `saveDone_`): finished missions and cash.
   Safari and the home screen app show the same one, and the script can count what is left.
   `doGet` and `doPost` both return `left`, `stars` and `text`.
@@ -82,6 +94,17 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   those in Apple Reminders.
 - **Reminder categories:** reminders go through the email rules (`reminderCategory_`).
 - **Cold cases:** reminders more than 14 days overdue, in the last chapter, with **Drop it**.
+
+## What phase 4 built
+
+- **Animations:** mostly CSS in `css/style.css`, with `--wait` as the delay of each blip and star.
+  `animate()` in `js/app.js` does the parts that were just drawn again. Off with Reduce Motion.
+- **The pill under the header and the notice above the list** (`js/status.js` has the words and
+  the order): new version, offline, no answer, map can't load, location off, "No missions. Lay low."
+- **Opens offline, and fast** (`sw.js`): the app's files, the fonts and the map library are kept on
+  the phone. `js/update.js` switches to a new version.
+- **The card** can be pulled down to close it (`js/swipe.js`).
+- **"Last synced 3 min ago"** at the end of the list and in the settings.
 
 ## Decisions
 
@@ -114,6 +137,24 @@ Where these differ from the original brief, these win.
   missions, so real life starts at $0 and the demo's cash isn't lost.
 - **Finished missions** stay crossed out for the rest of the day, then disappear.
 - **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
+
+### Offline and new versions
+
+- **`sw.js` only touches the app's own files, the fonts and the map library.** Never the script,
+  the address lookup or the streets: those requests can hold the key or an address.
+- **`FILES` has a hash of each file,** so a half-finished GitHub Pages update can't mix old and new.
+  It then fails as a whole, and the phone tries again later.
+- **A new version reloads the app by itself when nothing is going on:** no card, settings or banner
+  open, and no touch for 1.5 seconds (`isBusy`). Otherwise there's a pill to tap, and it still
+  happens by itself once the card closes. The tab and the scroll position are kept.
+- **No `modulepreload` in `index.html`.** WebKit fills those from memory after a reload, without
+  asking the service worker, so a new version started with old files.
+- **`sw.js` sends the app's files with `no-cache`,** so WebKit doesn't reuse its own copy for the 10
+  minutes that GitHub Pages allows.
+- **No service worker on localhost,** unless the address has `?sw`.
+- **The fonts and the map library's styles don't block the first screen.** Before, a server that
+  hung kept it empty.
+- **"Last synced" is about the app and the script,** not about when Missions Sync last posted.
 
 ### Safehouse and upcoming
 
@@ -204,7 +245,11 @@ Where these differ from the original brief, these win.
 - **The demo's game stays in the browser.**
 - **One Script Property per finished mission** (`done:<id>`), so requests at the same time
   can't overwrite each other, without a lock. Kept for 400 days, like in the app.
-- **The 8:00 shortcut posts first** and shows the `text` from the answer. With only a GET, the
+- **The morning notification is at 7:00,** not 8:00 as in the brief. Comments in `Code.gs` may still
+  say 8:00; that isn't worth a new version.
+- **No `Missions` launcher shortcut.** The brief has one that syncs and then opens the app. The
+  automation replaced it, so the app opens at once.
+- **`Missions Morning` posts first** and shows the `text` from the answer. With only a GET, the
   script would still have yesterday's calendar.
 - **`STARS` and `MAX_STARS`** are in both `Code.gs` and `js/config.js`. A test compares them.
 - **Completed reminders** are also skipped by the script, because the filter in Find Reminders
@@ -272,23 +317,14 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**Phases 2 and 3, waiting for the owner:**
+**Phase 4:** the owner tests it on the iPhone. Not tried on a real one: pulling the card down, opening
+offline from the home screen, the update pill, and the steps in the location card.
 
-- Paste the newest `Code.gs` and redeploy as a new version.
+**Later, when the owner wants it:**
+
 - Report what `explainEmails` gets wrong. The report of 12 December 2026 led to the rules for
   quoted emails, holidays and sender names.
-- Fill in the home address, and check the safehouse and the grey blips on the map.
-- Add steps 11 to 18 to `Missions Sync` (`SETUP.md`, section 3), by hand or with "Describe a
-  change". This couldn't be tried on an iPhone here, so ask whether **Edit Reminder** and the
-  comparison of the creation dates work.
-- `Missions Sync` has to send 8 days of calendar events, not only today's, or calendar
-  appointments don't show up as upcoming. Ask whether it does.
-- Make the 8:00 shortcut, and find out whether it can read and complete reminders while the phone
-  is locked. If it can't, `SETUP.md` has a fallback with a GET.
 - Decide about the AI classifier, after about a week.
-
-**Phase 4, polish:** smoother animations, and a better look for what already works simply:
-"No missions. Lay low.", "Location is off", and the notice when offline.
 
 ## Testing
 
@@ -307,7 +343,13 @@ like that too. Address
 lookups were checked the same way with the real Photon and Nominatim, and with each one
 blocked.
 
-Pages can take up to 10 minutes to show a push, because browsers cache the files.
+Phase 4 was checked with Playwright in WebKit and Chromium at 393×852: every pill and notice,
+opening with the server gone, finishing offline, updating with and without a card open, half an
+update, pulling the card down, and Reduce Motion. Once a service worker is active, Playwright's
+WebKit doesn't pass requests to `page.route`, so leave out `?sw` when faking the script there.
+
+Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
+next time the app is opened or comes back to the front.
 
 ## Original brief
 

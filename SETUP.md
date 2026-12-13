@@ -9,8 +9,9 @@
    `https://<your-username>.github.io/<repo-name>/`
 5. Open that address in Safari on the iPhone and allow location when asked.
 
-After a new push, the site can take up to 10 minutes to show the change, because
-GitHub Pages lets browsers cache files for that long.
+After a new push, the site can take up to 10 minutes to show the change. The app downloads it in
+the background when you open it or come back to it. Then it reloads by itself, or shows **New
+version · Tap to update** while you have a card open.
 
 ### If location doesn't work
 
@@ -81,7 +82,10 @@ bills and everything else without a place wait for you. You can do this later un
 
 Your real game starts at $0. The demo keeps its own cash.
 
-Safari and a home screen icon each need to be connected once. After that they show the same
+Use the app from your home screen, where it opens full screen: open its address in Safari, press
+**Share → Add to Home Screen**, and leave **Open as Web App** on if you see it.
+
+Safari and the home screen app each need to be connected once. After that they show the same
 game, because your cash and finished missions are saved in the script.
 
 ### See some missions right away
@@ -119,24 +123,109 @@ a new address.
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
   sent, and for your home not the floor or the door.
 - The script also keeps your game: which missions you finished, by id, when, and for how
-  much. That makes it the same in every browser, and the 8:00 notification leaves them out.
+  much. That makes it the same in every browser, and the 7:00 notification leaves them out.
 - Your phone's browser keeps the script's address, the key, your home address, the last list
   and the places it found. **Forget this connection** in the settings removes them.
 
-## 3. Reminders, calendar and the 8:00 notification
+## 3. Reminders, calendar and the 7:00 notification
 
-You make three shortcuts in the **Shortcuts** app on your iPhone. It takes about 15 minutes.
+You make three shortcuts in the **Shortcuts** app on your iPhone.
 
-| Shortcut | What it does |
-| --- | --- |
-| **Missions Sync** | Sends your reminders and the coming week of your calendar to the script, and completes the reminders you finished in the app |
-| **Missions** | Runs Missions Sync, then opens the app. This becomes your app icon |
-| **Missions Morning** | Runs Missions Sync at 8:00 and shows "4 missions today · 2 wanted stars" |
+| Shortcut | What it does | Runs |
+| --- | --- | --- |
+| **Missions Sync** | Sends your reminders and the coming week of your calendar to the script, and completes the reminders you finished in the app | When another shortcut runs it, or by hand |
+| **Missions Sync Automation** | Runs Missions Sync, without showing anything | Every 15 minutes from 7:00 to 23:00, and when you close Reminders, Calendar or the Claude app |
+| **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
+
+You open the app itself from its home screen icon (see "Connect the app" above). It gets the
+newest missions from the script every time you open it. So a new reminder is in the app after
+the next sync, and a reminder you finish in the app is completed on the phone after the next one.
 
 First paste the newest `Code.gs` and deploy it as a new version (see "Update the script
-later" above). Names in the Shortcuts app can differ a little between iOS versions.
+later" above).
 
-### Shortcut 1: Missions Sync
+### The quick way: "Describe a shortcut" (iOS 27)
+
+On an iPhone with Apple Intelligence, press **+** in the Shortcuts app, describe what you want,
+and check what it made. The texts below are examples; use your own words if they don't work. It
+does better with small steps, and it can leave one out without telling you, mostly steps with
+dates. To add or fix something, open the shortcut and use **Describe a change**.
+
+Can't use this, or is something wrong? Every step is also written out under "The manual way".
+
+#### Missions Sync
+
+Create it:
+
+> Create a shortcut called Missions Sync. Find all reminders that are not completed. For each one,
+> make a dictionary with the keys title, due, created, notes, location and completed, from its
+> title, due date, creation date, notes, location and whether it is completed. Write both dates in
+> ISO 8601 format with the time included.
+
+Then describe these changes, one at a time:
+
+> Below that, find all calendar events that start between the start of today and 8 days after it.
+> For each one, make a dictionary with the keys title, start, end, allDay, notes and location. Write
+> the start and end dates in ISO 8601 format with the time included.
+
+> Below that, use Get Contents of URL with the method POST and a JSON request body with two text
+> fields: reminders, with the results of the first repeat, and events, with the results of the
+> second repeat. As the very last action, add Stop and Output with Contents of URL.
+
+Now tap the URL and paste your web app address with `?key=` and your key after it. Do that by
+hand, so that your key isn't part of a description. Then add the last part, which completes your
+reminders:
+
+> Keep all existing actions exactly as they are. Just above the last action, Stop and Output, add
+> Get Dictionary Value to get the value for the key completeReminders from Contents of URL. Below
+> it, add a Repeat with Each that goes through that value. Inside the repeat, get the value for the
+> key title from Repeat Item and save it in a variable called Done Title. Then get the value for the
+> key created from Repeat Item and save it in a variable called Done Created.
+
+> Inside the repeat you just added, after Done Created is saved, add Find Reminders with two filters
+> that must both match: Title is Done Title, and Is Completed is No. Below it, still inside that
+> repeat, add a second Repeat with Each that goes through the reminders it found.
+
+> Inside the second repeat, add a Text action that contains only the Creation Date of Repeat Item 2,
+> in ISO 8601 format with the time included. Below it, add an If action: if that text is exactly
+> Done Created, use Edit Reminder to set Is Completed to Yes for Repeat Item 2. Otherwise do
+> nothing. Keep Stop and Output with Contents of URL as the very last action, outside all repeats.
+
+Before you press play, compare the result with steps 1 to 18 of the manual way, and check these
+above all:
+
+- All dates are **ISO 8601** with **Include ISO 8601 Time** on.
+- `reminders` and `events` each have the results of the right repeat.
+- **Find Reminders** near the end has both filters, with `Done Title` in the first.
+- The **If** is there, and **Edit Reminder** is inside it. Without it, the wrong reminder could be
+  completed.
+
+Then test it as described in "Test Missions Sync" below.
+
+#### Missions Sync Automation
+
+> Create a shortcut called Missions Sync Automation that runs the shortcut Missions Sync and shows
+> nothing. Run it automatically every 15 minutes between 7:00 and 23:00, and every time I close
+> Reminders, Calendar or Claude.
+
+Leave out the Claude app if you don't use it to make reminders or events. Check that the
+automations are turned on, that they run without asking first, and that Missions Sync Automation
+has no **Show Notification** or **Show Result**.
+
+#### Missions Morning
+
+> Create a shortcut called Missions Morning that runs the shortcut Missions Sync, gets the value for
+> the key text from its result, and shows that as a notification with the title Missions. Run it
+> automatically every day at 7:00.
+
+Press play once in each of the three, and allow everything it asks for.
+
+### The manual way
+
+Use this if you can't describe a shortcut, or to check one. Names in the Shortcuts app can differ a
+little between iOS versions.
+
+#### Missions Sync, step by step
 
 Open **Shortcuts**, press **+**, and name it `Missions Sync`. Add these actions in order,
 using the search field at the bottom.
@@ -203,7 +292,6 @@ using the search field at the bottom.
 The answer has a list called `completeReminders`, with the title and creation date of every
 reminder you finished or dropped in the app. These steps look each one up and complete it. If
 you already have a working Missions Sync, put them above its last action, **Stop and Output**.
-Or let the Shortcuts app do it, see "With Describe a change" below.
 
 11. Add **Get Dictionary Value**: get **Value** for `completeReminders` in **Contents of URL**.
 12. Add **Repeat with Each**, for that **Dictionary Value**.
@@ -225,74 +313,20 @@ Or let the Shortcuts app do it, see "With Describe a change" below.
 Don't skip the **If**. It makes sure that only the right one is completed when two reminders
 have the same title.
 
-Press play. Allow access to your reminders and calendar, and choose **Always Allow** when it
-asks about sending to script.google.com or script.googleusercontent.com. The result should
-look like this:
+#### Missions Sync Automation, step by step
 
-```
-{"ok":true,"missions":4,"completeReminders":[],"left":4,"stars":1,"text":"4 missions today · 1 wanted star"}
-```
+1. Make a new shortcut called `Missions Sync Automation`, with one action: **Run Shortcut**, set to
+   **Missions Sync**.
+2. On iOS 27, find **Automation** in the list of actions and add these to the same shortcut. They
+   go to the top:
+   - The time of day, every 15 minutes from 7:00 to 23:00
+   - The app trigger, for when **Reminders**, **Calendar** and **Claude** are closed
+3. On iOS 26 or older, automations are separate. Go to the **Automation** tab, press **+**, and
+   choose **App**. Pick the three apps, choose **Is Closed** and **Run Immediately**, and turn
+   **Notify When Run** off. Press **Next** and choose **Missions Sync Automation**. **Time of Day**
+   can't repeat every 15 minutes there, so add it for a few fixed times instead.
 
-To test the last part, make a reminder called `Missions test`, due today. Run the shortcut, finish
-the mission in the app, wait until the list says it has synced, and run the shortcut again. The
-reminder should now be completed. The first time, every reminder you finished in the app before
-is completed too.
-
-This shortcut has your key in it, so don't share it with anyone.
-
-#### With "Describe a change" (iOS 27)
-
-Instead of steps 11 to 17, you can let Apple Intelligence add them. First duplicate the shortcut,
-so you have a copy that works. Then open Missions Sync for editing and paste these into
-**Describe a change**, one at a time. It does better with small steps, and it can leave one out
-without telling you, mostly steps with dates.
-
-First:
-
-> Keep all existing actions exactly as they are. Just above the last action, Stop and Output, add
-> Get Dictionary Value to get the value for the key completeReminders from Contents of URL. Below
-> it, add a Repeat with Each that goes through that value. Inside the repeat, get the value for the
-> key title from Repeat Item and save it in a variable called Done Title. Then get the value for the
-> key created from Repeat Item and save it in a variable called Done Created.
-
-Second:
-
-> Inside the repeat you just added, after Done Created is saved, add Find Reminders with two filters
-> that must both match: Title is Done Title, and Is Completed is No. Below it, still inside that
-> repeat, add a second Repeat with Each that goes through the reminders it found.
-
-Third:
-
-> Inside the second repeat, add a Text action that contains only the Creation Date of Repeat Item 2,
-> in ISO 8601 format with the time included. Below it, add an If action: if that text is exactly
-> Done Created, use Edit Reminder to set Is Completed to Yes for Repeat Item 2. Otherwise do
-> nothing. Keep Stop and Output with Contents of URL as the very last action, outside all repeats.
-
-Before you press play, compare the result with steps 11 to 18, and check these above all:
-
-- **Find Reminders** has both filters, with `Done Title` in the first.
-- The **If** is there, and **Edit Reminder** is inside it. Without it, the wrong reminder could be
-  completed.
-- The Text's date format is **ISO 8601** with **Include ISO 8601 Time** on.
-- The steps you had before haven't changed.
-
-### Shortcut 2: Missions, your app icon
-
-1. Make a new shortcut called `Missions`.
-2. Add **Run Shortcut** and choose **Missions Sync**.
-3. Add **Open URLs** with your app's address: `https://<your-username>.github.io/<repo-name>/`.
-   That is the GitHub Pages address, without your key.
-4. Press the arrow next to the name and choose **Add to Home Screen**. For the icon, you can
-   open `icons/icon-180.png` in this repo and save it to your photos first.
-
-It takes a few seconds to open, because it sends everything first.
-
-The shortcut opens the app in **Safari**. The first time, Safari may ask you to connect (see
-section 2). Your cash and finished missions then come from the script, so a home screen icon
-you made before shows the same game. That icon opens faster, but doesn't send your reminders
-and calendar.
-
-### Shortcut 3: the 8:00 notification
+#### Missions Morning, step by step
 
 Make a new shortcut called `Missions Morning`:
 
@@ -306,21 +340,38 @@ Then let it run every morning.
 **On iOS 26 or older**
 
 1. Go to the **Automation** tab, press **+**, and choose **Time of Day**.
-2. Set it to **08:00** and **Daily**. Choose **Run Immediately** and turn **Notify When Run**
+2. Set it to **07:00** and **Daily**. Choose **Run Immediately** and turn **Notify When Run**
    off, then press **Next**.
 3. Choose **Missions Morning** under your shortcuts.
 
 **On iOS 27**
 
 1. Open **Missions Morning**, press **Edit → Automation**, choose **Time of Day**, and set it
-   to 08:00, daily.
+   to 07:00, daily.
 2. Press the info button, then **Privacy**, and turn on **Allow Running When Locked**.
 
 To test it, set the time to two minutes from now, lock the phone, and wait. Then set it back
-to 08:00.
+to 07:00.
 
 The number leaves out missions you finished in the app, also yesterday's. Tapping the
 notification opens Shortcuts, not the app; Apple doesn't let us change that.
+
+### Test Missions Sync
+
+Open Missions Sync and press play. Allow access to your reminders and calendar, and choose **Always Allow** when it
+asks about sending to script.google.com or script.googleusercontent.com. The result should
+look like this:
+
+```
+{"ok":true,"missions":4,"completeReminders":[],"left":4,"stars":1,"text":"4 missions today · 1 wanted star"}
+```
+
+To test the last part, make a reminder called `Missions test`, due today. Run the shortcut, finish
+the mission in the app, wait until the list says it has synced, and run the shortcut again, or
+wait for the next automatic one. The reminder should now be completed. The first time, every reminder you finished in the app before
+is completed too.
+
+This shortcut has your key in it, so don't share it with anyone.
 
 ### If something doesn't work
 
@@ -334,6 +385,5 @@ notification opens Shortcuts, not the app; Apple doesn't let us change that.
 | A reminder you finished in the app isn't completed | Look at the answer for `completeReminders`. If it isn't there, deploy the script as a **New version**. If the reminder is in it, check the filters in step 14, and that the dates in steps 4 and 16 have the same format |
 | A reminder you reopened is completed again | The script still has it as finished. Press undo in the app first, or give the reminder another date |
 | Finished reminders come back | Add the `completed` line. The filter in **Find Reminders** doesn't always work, so the script checks it too |
-| No notification at 8:00 | Try it with the phone unlocked. If that works, iOS doesn't let the shortcut read your reminders or calendar while locked. In **Missions Morning**, replace **Run Shortcut** with **Get Contents of URL** and the address from step 8, and leave the method on GET. It then counts what the script already knows: new emails, but not today's calendar if you haven't opened the app yet |
-| The app doesn't open without internet | The sync fails first. Open the app's address in Safari instead |
-| Safari has lots of Missions tabs | In the iPhone's **Settings → Apps → Safari → Close Tabs**, choose **After One Day** |
+| No notification at 7:00 | Try it with the phone unlocked. If that works, iOS doesn't let the shortcut read your reminders or calendar while locked. In **Missions Morning**, replace **Run Shortcut** with **Get Contents of URL** and the address from step 8, and leave the method on GET. It then counts what the script already knows: new emails, but not today's calendar until Missions Sync Automation has run |
+| New reminders show up late in the app | Check in **Missions Sync Automation** that the automations are turned on. To send them right away, run **Missions Sync** by hand |
