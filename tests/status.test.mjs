@@ -61,3 +61,12 @@ test('how long ago', () => {
   assert.deepEqual([-5, 0, 0.9, 1, 59, 60, 125, 60 * 24].map(before),
     ['just now', 'just now', 'just now', '1 min ago', '59 min ago', '1 hour ago', '2 hours ago', 'Sat 14:02']);
 });
+
+test('warns while the app still uses the old key', () => {
+  const now = { ...fine, oldKey: '2026-12-21' };
+  assert.deepEqual(pill(now), { text: 'Your old key stops Mon 21 Dec', action: 'settings', label: 'Settings' });
+  assert.match(notice(now).text, /old key, which stops working on Mon 21 Dec\. Put the new one/);
+  assert.equal(notice(now).action, 'settings');
+  assert.equal(pill({ ...now, problem: 'busy' }).text, 'Too many requests', 'a problem goes first');
+  assert.equal(notice({ ...now, offline: true }).action, undefined);
+});

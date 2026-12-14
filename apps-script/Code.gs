@@ -10,9 +10,11 @@
  *                       emails: shown, upcoming, hidden, merged or skipped, and why.
  *   addTestMissions     Adds made-up missions, as if the iOS Shortcut had sent them.
  *   removeTestMissions  Removes them again.
+ *   newKey              Makes a new secret key. The old one keeps working for 7 days.
+ *   removeOldKey        Stops the old key right away, for when it leaked.
  *
  * Everything else ends in "_", which hides it from that menu.
- * The secret key lives in Script Properties. Never write it in this file.
+ * The secret key lives in Script Properties. Never write it in this file, and never log it.
  */
 
 /* ========== Settings ========== */
@@ -48,6 +50,11 @@ const STAGES = ['skinny', 'lean', 'normal', 'fit', 'buff'];
 const SKIES = ['sunrise', 'day', 'sunset', 'night']; // the skyline behind it
 const IMAGE_MAX = 21000000; // characters in base64, which is 15 MB
 const IMAGE_FOLDER = 'Missions images'; // in my Google Drive
+// What a request may be. The key is always checked first.
+const OLD_KEY_DAYS = 7;           // how long the old key works after newKey
+const MAX_PER_MINUTE = 60;        // requests with the right key, so a loop can't use up the day's quota
+const BODY_MAX = 2000000;         // characters in a POST, if it isn't an image
+const SHORTCUT_MAX = 400000;      // characters of reminders and events; Script Properties hold 500 KB in all
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -164,16 +171,17 @@ const BRAIN = {
 
 /* ========== Web app ========== */
 
-// The app reads missions here: GET ?key=...  Add &callback=... for JSONP.
+// The app reads missions here: GET ?key=...
 // It also tells which missions I finished or undid since the last time, with
 // &done=id.reward.seconds.kind,...&undone=id,... "drop" as the reward means I dropped it: it
-// pays nothing and is hidden. The kind is one of KINDS, or left out. That is part of the GET because
-// JSONP can't do a POST. The answer has the whole game, so every browser shows the same one.
+// pays nothing and is hidden. The kind is one of KINDS, or left out. The answer has the whole game,
+// so every browser shows the same one.
 // &home=, &office=, &name= and &job= save my addresses, my character's name and where I work, which
 // come back in every answer. Never log them. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
 // &image=fit only returns that one image of my character.
 function doGet(e) {
-  return respond_(e, (params) => {
+  return respond_(e, (params, usedBy) => {
+    usedBy('the app');
     if (params.image) return { image: loadImage_(params.image) };
     const today = today_();
     saveDone_(params);
@@ -207,15 +215,17 @@ function doGet(e) {
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
 function doPost(e) {
-  return respond_(e, () => {
+  return respond_(e, (params, usedBy) => {
     const today = today_();
-    const body = JSON.parse((e.postData && e.postData.contents) || '{}');
-    if (body.image) return { images: saveImage_(body.image) };
+    const body = readBody_(e);
+    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : 'Missions Sync');
+    if ('image' in body) return { images: saveImage_(body.image) };
     if ('reminders' in body || 'events' in body) saveShortcut_(body);
     if ('sleep' in body) {
-      const hours = sleepFromSamples_(body.sleep, today);
+      const samples = listIn_(body, 'sleep');
+      const hours = sleepFromSamples_(samples, today);
       if (hours) saveSleep_(today, hours, 'health');
-      return { sleep: hours, samples: toList_(body.sleep).length };
+      return { sleep: hours, samples: samples.length };
     }
     noteDay_(today);
     const data = loadAll_();
@@ -244,47 +254,150 @@ function count_(missions, done) {
 // Cold cases don't raise the wanted level, unless it's a debt. Same as in js/missions.js.
 const isWanted_ = (m) => m.overdue && (!m.cold || m.category === 'debt');
 
-// Checks the key first. Apps Script can't set a status code, so errors are JSON too.
+// Checks the key first. Apps Script can't set a status code, so errors are JSON too:
+//   unauthorized  no key, or a wrong one. Nothing else is told
+//   busy          too many requests in this minute
+//   refused       the POST isn't what we expect, with the `reason`. Nothing was changed
+//   failed        something went wrong here. The log of the script has more
+// With the old key, the answer also has `oldKey`: the last day it works.
 function respond_(e, work) {
-  const params = (e && e.parameter) || {};
   let result;
-  if (!isKey_(params.key)) {
-    result = { ok: false, error: 'unauthorized' };
-  } else {
-    try {
-      result = Object.assign({ ok: true }, work(params));
-    } catch (error) {
+  try {
+    const params = (e && e.parameter) || {};
+    const key = whichKey_(params.key);
+    if (!key) {
+      countWrongKey_();
+      result = { ok: false, error: 'unauthorized' };
+    } else if (isTooBusy_()) {
+      result = { ok: false, error: 'busy' };
+    } else {
+      const usedBy = (who) => { if (key.until) noteOldKey_(who); };
+      result = Object.assign({ ok: true }, work(params, usedBy), key.until ? { oldKey: day_(new Date(key.until)) } : {});
+    }
+  } catch (error) {
+    if (error && error.isRefused) {
+      console.warn('Refused a POST: %s', error.message);
+      result = { ok: false, error: 'refused', reason: error.message };
+    } else {
       console.error(error && error.stack || error);
       result = { ok: false, error: 'failed' };
     }
   }
-  const json = JSON.stringify(result);
-  if (params.callback && /^[A-Za-z_]\w{0,60}$/.test(params.callback)) {
-    return ContentService.createTextOutput(`${params.callback}(${json});`)
-      .setMimeType(ContentService.MimeType.JAVASCRIPT);
-  }
-  return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
 }
 
-// Without a key in Script Properties, everything is rejected.
-function isKey_(given) {
-  const key = PropertiesService.getScriptProperties().getProperty('KEY');
-  return Boolean(key) && key.length >= 16 && given === key;
+// Never put what was sent in the reason: it goes to the log too.
+function refuse_(reason) {
+  throw Object.assign(new Error(reason), { isRefused: true });
 }
+
+// The body of a POST, as an object. The app's images start with "image", and only those may be big.
+function readBody_(e) {
+  const text = String((e.postData && e.postData.contents) || '{}');
+  if (text.length > (/^\s*\{\s*"image"\s*:/.test(text.slice(0, 100)) ? IMAGE_MAX + 1000 : BODY_MAX)) refuse_('The body is too big');
+  let body;
+  try { body = JSON.parse(text); } catch (error) { refuse_('The body is not JSON'); } // its own message has a piece of the text
+  if (!body || typeof body !== 'object' || Array.isArray(body)) refuse_('The body is not an object');
+  return body;
+}
+
+// One list of the body. Empty is fine, but something without a single usable item is a mistake in
+// the Shortcut, and may not replace what is saved.
+function listIn_(body, name) {
+  const value = body[name];
+  const items = toList_(value);
+  const isEmpty = (v) => v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && v.every((x) => x === null || x === '' || (Array.isArray(x) && !x.length)));
+  if (!items.length && !isEmpty(value)) refuse_(`"${name}" is not a list`);
+  return items;
+}
+
+/* ---------- The key ---------- */
+
+// Null when it's wrong, or { until }: when the old key stops, and null for the current one.
+// Without a key in Script Properties, everything is rejected.
+function whichKey_(given) {
+  const props = PropertiesService.getScriptProperties();
+  const is = (key) => typeof given === 'string' && Boolean(key) && key.length >= 16 && given === key;
+  const key = props.getProperty('KEY');
+  if (is(key)) return { until: null };
+  if (!key) return null; // also not the old one
+  const until = props.getProperty('OLD_KEY_UNTIL');
+  return until && Date.parse(until) > Date.now() && is(props.getProperty('OLD_KEY')) ? { until } : null;
+}
+const randomKey_ = () => (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
+const WHERE_KEY = 'Project Settings (the gear) > Script Properties > KEY';
+
+// Run by hand. The app and the shortcuts each need the new key within 7 days.
+function newKey() {
+  const props = PropertiesService.getScriptProperties();
+  const until = props.getProperty('OLD_KEY_UNTIL');
+  // Twice by accident would stop the key that everything still uses.
+  if (until && Date.parse(until) > Date.now()) {
+    console.log('Nothing changed: the last old key still works until %s. Run removeOldKey first if you really want another new key.', when_(until));
+    return;
+  }
+  const before = props.getProperty('KEY');
+  const ends = new Date(Date.now() + OLD_KEY_DAYS * 86400000).toISOString();
+  props.deleteProperty('OLD_KEY_USED');
+  if (before) props.setProperties({ OLD_KEY: before, OLD_KEY_UNTIL: ends });
+  props.setProperty('KEY', randomKey_());
+  console.log('There is a new key. Copy it from %s.\n%s', WHERE_KEY, before
+    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync and Missions Sleep. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
+    : 'There was no old one.');
+}
+
+// Run by hand, or by the trigger once its time is over.
+function removeOldKey() {
+  const props = PropertiesService.getScriptProperties();
+  const had = Boolean(props.getProperty('OLD_KEY'));
+  ['OLD_KEY', 'OLD_KEY_UNTIL', 'OLD_KEY_USED'].forEach((name) => props.deleteProperty(name));
+  console.log(had ? 'The old key is gone. Only the one in Script Properties works.' : 'There was no old key.');
+}
+function forgetOldKey_() {
+  const until = PropertiesService.getScriptProperties().getProperty('OLD_KEY_UNTIL');
+  if (until && Date.parse(until) <= Date.now()) removeOldKey();
+}
+
+// What still uses the old key, for checkSetup: { "the app": "2026-12-14T09:00:00.000Z" }
+function noteOldKey_(who) {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('OLD_KEY_USED', JSON.stringify(Object.assign(usedOldKey_(), { [who]: new Date().toISOString() })));
+}
+function usedOldKey_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('OLD_KEY_USED')) || {}; } catch (error) { return {}; }
+}
+const when_ = (iso) => `${day_(new Date(iso))} ${Utilities.formatDate(new Date(iso), TZ, 'HH:mm')}`;
+
+/* ---------- Not too many requests ---------- */
+
+// Counted in the cache, which forgets by itself. Two requests at the same moment can count as one,
+// and that's fine. When the cache doesn't work, everything else still should.
+function countUp_(name, seconds) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const count = (Number(cache.get(name)) || 0) + 1;
+    cache.put(name, String(count), seconds);
+    return count;
+  } catch (error) { return 0; }
+}
+const isTooBusy_ = () => countUp_(`requests:${Math.floor(Date.now() / 60000)}`, 120) > MAX_PER_MINUTE;
+
+// Only counted, for checkSetup. Google doesn't tell who is asking, so blocking after too many wrong
+// keys would let a stranger lock me out.
+const WRONG_KEYS = 'wrong-keys';
+const countWrongKey_ = () => countUp_(WRONG_KEYS, 21600); // 6 hours after the last one
 
 /* ========== Run by hand, or by the trigger ========== */
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('KEY')) {
-    props.setProperty('KEY', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40));
-  }
+  if (!props.getProperty('KEY')) props.setProperty('KEY', randomKey_());
   ScriptApp.getProjectTriggers()
     .filter((t) => t.getHandlerFunction() === 'refresh')
     .forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('refresh').timeBased().everyMinutes(30).create();
   refresh();
-  console.log('Setup is done. Your secret key is:\n\n%s\n\nIt is also under Project Settings > Script Properties > KEY.', props.getProperty('KEY'));
+  console.log('Setup is done. Copy your secret key from %s.', WHERE_KEY);
 }
 
 // The trigger runs this every 30 minutes.
@@ -292,6 +405,7 @@ function refresh() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // the previous run is still busy
   try {
+    forgetOldKey_();
     scanMail_();
     forgetPlaces_();
     noteDay_(today_());
@@ -306,7 +420,14 @@ function checkSetup() {
   const check = (name, work) => {
     try { console.log('%s: %s', name, work()); } catch (error) { console.error('%s: FAILED. %s', name, error.message); }
   };
-  check('Secret key', () => (isKey_(PropertiesService.getScriptProperties().getProperty('KEY')) ? 'OK' : 'MISSING or shorter than 16 characters. Run setup.'));
+  check('Secret key', () => (whichKey_(PropertiesService.getScriptProperties().getProperty('KEY')) ? 'OK' : 'MISSING or shorter than 16 characters. Run setup.'));
+  check('Old key', () => {
+    const until = PropertiesService.getScriptProperties().getProperty('OLD_KEY_UNTIL');
+    if (!until || Date.parse(until) <= Date.now()) return 'none';
+    const used = Object.entries(usedOldKey_()).map(([who, at]) => `\n  - ${who} used it last on ${when_(at)}`).join('');
+    return `works until ${when_(until)}.${used || ' Nothing has used it since the new one.'}`;
+  });
+  check('Requests with a wrong key', () => `${Number(CacheService.getScriptCache().get(WRONG_KEYS)) || 0} lately. A few are normal, for example after you change the key.`);
   check('30-minute trigger', () => (ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'refresh') ? 'OK' : 'MISSING. Run setup.'));
   check('Email errands found', () => {
     refresh(); // read the newest emails first
@@ -483,10 +604,12 @@ function removeTestMissions() {
 // number of pieces, "mail.0", "mail.1"... the pieces themselves.
 const PIECE = 4000; // characters; at most 2 bytes each after escaping
 
+const stored_ = (value) => JSON.stringify(value)
+  .replace(/[\u0100-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 function save_(name, value) {
   const props = PropertiesService.getScriptProperties();
-  const json = JSON.stringify(value)
-    .replace(/[\u0100-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const json = stored_(value);
   const pieces = {};
   let count = 0;
   for (let i = 0; i < json.length; i += PIECE) pieces[`${name}.${count++}`] = json.slice(i, i + PIECE);
@@ -573,36 +696,48 @@ function forgetPlaces_() {
 // Keeps only the fields we use, cut to a sensible length.
 function saveShortcut_(body) {
   const saved = load_('shortcut', { reminders: [], events: [] });
-  const tidy = (value, fields) => toList_(value)
-    .filter((item) => item && typeof item === 'object' && clean_(item.title))
-    .slice(0, MAX_ITEMS)
-    .map((item) => {
+  const tidy = (name, fields) => {
+    const items = listIn_(body, name);
+    const named = items.filter((item) => typeof item.title !== 'object' && clean_(item.title));
+    if (items.length && !named.length) refuse_(`Nothing in "${name}" has a title`);
+    return named.slice(0, MAX_ITEMS).map((item) => {
       const kept = {};
-      fields.forEach((f) => { if (item[f] !== undefined && item[f] !== null && item[f] !== '') kept[f] = String(item[f]).slice(0, ['organizer', 'calendar'].includes(f) ? 100 : 300); });
+      fields.forEach((f) => { if (!['undefined', 'object'].includes(typeof item[f]) && item[f] !== '') kept[f] = String(item[f]).slice(0, ['organizer', 'calendar'].includes(f) ? 100 : 300); });
       return kept;
     });
-  if ('reminders' in body) saved.reminders = tidy(body.reminders, ['title', 'due', 'created', 'notes', 'location', 'completed']);
+  };
+  if ('reminders' in body) saved.reminders = tidy('reminders', ['title', 'due', 'created', 'notes', 'location', 'completed']);
   if ('events' in body) {
-    saved.events = tidy(body.events, ['title', 'start', 'end', 'allDay', 'notes', 'location', 'organizer', 'calendar']);
+    saved.events = tidy('events', ['title', 'start', 'end', 'allDay', 'notes', 'location', 'organizer', 'calendar']);
     saved.trips = trips_(saved, today_(), true);
     saved.daysOff = daysOff_(saved, today_());
   }
   saved.at = new Date().toISOString();
+  if (stored_(saved).length > SHORTCUT_MAX) refuse_('Too much text in the reminders and events');
   save_('shortcut', saved);
 }
 
 // The Shortcuts app is sloppy about lists: they can arrive nested, as one single
 // item, or as JSON text with one item per line.
 function toList_(value) {
-  if (Array.isArray(value)) return value.reduce((all, v) => all.concat(toList_(v)), []);
-  if (typeof value === 'string') {
-    const text = value.trim();
-    if (!text) return [];
-    try { return toList_(JSON.parse(text)); } catch (error) { /* maybe one per line */ }
-    const lines = text.split('\n');
-    return lines.length > 1 ? toList_(lines) : [];
-  }
-  return value && typeof value === 'object' ? [value] : [];
+  const items = [];
+  const add = (v, depth) => {
+    if (depth > 5) return; // nobody nests them that deep
+    if (Array.isArray(v)) { v.forEach((x) => add(x, depth + 1)); return; }
+    if (typeof v === 'string') {
+      const text = v.trim();
+      if (!text) return;
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (error) { /* maybe one per line */ }
+      if (parsed !== undefined) { add(parsed, depth + 1); return; }
+      const lines = text.split('\n');
+      if (lines.length > 1) add(lines, depth + 1);
+      return;
+    }
+    if (v && typeof v === 'object') items.push(v);
+  };
+  add(value, 0);
+  return items;
 }
 
 /* ========== My character ========== */
@@ -743,31 +878,50 @@ function sleepFromSamples_(samples, today) {
 // The images of my character and the skyline, in a folder of my Google Drive, exactly as I picked them.
 // Script Properties only has "hash file-id" for each one.
 // Google has no permission for one folder, so the script is allowed to use all of my Drive. It must
-// never do that: only this folder, which it made itself, and the files whose ids it saved.
+// never do that: only this folder, which it made itself, and the files in it. So a file is looked up
+// in the folder and not by its id, which could be the id of anything.
 const IMAGE = 'image:';
-const IMAGE_TYPES = [['image/jpeg', 'jpg', '/9j/'], ['image/png', 'png', 'iVBORw0KGgo'], ['image/webp', 'webp', 'UklGR']]; // how each one begins in base64
+// How each one begins in base64. For WebP that is "RIFF", the size, and "WEBP": a WAV is a RIFF too.
+const IMAGE_TYPES = [['image/jpeg', 'jpg', /^\/9j\//], ['image/png', 'png', /^iVBORw0KGgo/], ['image/webp', 'webp', /^UklGR.{6}XRUJQ/]];
+// The folder, or null when there is none yet, or when I deleted it.
+function savedFolder_() {
+  const id = PropertiesService.getScriptProperties().getProperty('IMAGE_FOLDER');
+  if (!id) return null;
+  // Without permission, this fails too, and then making a new one does.
+  try { const folder = DriveApp.getFolderById(id); if (!folder.isTrashed()) return folder; } catch (error) { console.warn('The images folder is gone: %s', error.message); }
+  return null;
+}
 function imageFolder_() {
-  const props = PropertiesService.getScriptProperties();
-  const id = props.getProperty('IMAGE_FOLDER');
-  if (id) {
-    // I may have deleted it. Without permission, this fails too, and then making a new one does.
-    try { const folder = DriveApp.getFolderById(id); if (!folder.isTrashed()) return folder; } catch (error) { console.warn('The images folder is gone: %s', error.message); }
-  }
+  const saved = savedFolder_();
+  if (saved) return saved;
   const folder = DriveApp.createFolder(IMAGE_FOLDER);
-  props.setProperty('IMAGE_FOLDER', folder.getId());
+  PropertiesService.getScriptProperties().setProperty('IMAGE_FOLDER', folder.getId());
   return folder;
 }
+// Null when it isn't in our folder, or in the bin.
+function ourFile_(id) {
+  const folder = savedFolder_();
+  const files = folder && folder.getFiles();
+  while (files && files.hasNext()) {
+    const file = files.next();
+    if (file.getId() === id) return file.isTrashed() ? null : file;
+  }
+  return null;
+}
 
-function saveImage_({ stage, hash, data }) {
-  if (!STAGES.concat(SKIES).includes(stage)) throw new Error('Unknown image');
+function saveImage_(image) {
+  const { stage, hash, data } = image || {};
+  if (!STAGES.concat(SKIES).includes(stage)) refuse_('Unknown image');
+  const [type, ending] = (data && typeof data === 'string' && IMAGE_TYPES.find(([, , start]) => start.test(data.slice(0, 20)))) || [];
+  // Not one regular expression for all of it: 20 million characters are too many to match at once.
+  const isImage = type && data.length <= IMAGE_MAX && !/[^A-Za-z0-9+/=]/.test(data) && /^[0-9a-f]{16}$/.test(String(hash));
+  if (data && !isImage) refuse_('Not an image we can keep');
   const props = PropertiesService.getScriptProperties();
   const lock = LockService.getUserLock();
   if (!lock.tryLock(30000)) throw new Error('Another image is being saved');
   try {
     const before = props.getProperty(IMAGE + stage);
     if (data) {
-      const [type, ending] = IMAGE_TYPES.find(([, , start]) => data.startsWith(start)) || [];
-      if (!type || data.length > IMAGE_MAX || !/^[\w+/]+=*$/.test(data.slice(0, 1000)) || !/^[0-9a-f]{16}$/.test(hash || '')) throw new Error('Not an image we can keep');
       const file = imageFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(data), type, `${STAGES.includes(stage) ? 'character' : 'skyline'}-${stage}.${ending}`));
       props.setProperty(IMAGE + stage, `${hash} ${file.getId()}`);
     } else {
@@ -788,7 +942,7 @@ function forgetImage_(stage, saved) {
     for (let i = 0; i < Number(where); i++) mine.deleteProperty(`${IMAGE}${stage}.${i}`);
     return;
   }
-  try { DriveApp.getFileById(where).setTrashed(true); } catch (error) { console.warn('Could not remove the old image: %s', error.message); }
+  try { const file = ourFile_(where); if (file) file.setTrashed(true); } catch (error) { console.warn('Could not remove the old image: %s', error.message); }
 }
 
 // { stage, hash, data }, or null
@@ -797,8 +951,8 @@ function loadImage_(stage) {
   if (!saved) return null;
   const [hash, where] = saved.split(' ');
   if (isInPieces_(where)) return { stage, hash, data: imageFromPieces_(stage, where) };
-  const file = DriveApp.getFileById(where);
-  return file.isTrashed() ? null : { stage, hash, data: Utilities.base64Encode(file.getBlob().getBytes()) };
+  const file = ourFile_(where);
+  return file && { stage, hash, data: Utilities.base64Encode(file.getBlob().getBytes()) };
 }
 
 // An earlier version kept them in User Properties, in pieces of 8000 characters: "hash 12".
@@ -1447,14 +1601,18 @@ function recentThreads_(since) {
   };
 }
 
+// Anyone can send me an email, also one that is made to keep the rules busy until Google stops the
+// scan. So nothing gets in at full length. Of a long sender, the address at the end has to stay.
+const FROM_MAX = 500;
 function mailFrom_(m, me, isPromo) {
-  const from = m.getFrom() || '';
+  const sender = m.getFrom() || '';
+  const from = sender.length > FROM_MAX ? `${sender.slice(0, 80)} ${sender.slice(-340)}` : sender;
   const address = addressOf_(from);
   return {
     id: m.getId(),
     from,
-    subject: m.getSubject() || '',
-    body: m.getPlainBody() || '',
+    subject: (m.getSubject() || '').slice(0, 1000),
+    body: (m.getPlainBody() || '').slice(0, 50000),
     day: day_(m.getDate()),
     at: m.getDate().getTime(),
     mine: me.includes(address),

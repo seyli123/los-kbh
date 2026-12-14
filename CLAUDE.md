@@ -20,6 +20,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: the office on the map | Built (13 December 2026), the owner has to test it |
 | Extra: upcoming for everything, the `appointment` category, `explainSync`, the skyline, and images in Google Drive | Built (13 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, allow Google Drive, deploy a new version, fill in "My job", and test it** |
 | 4. Polish: animations, empty state, no location, offline, last synced, speed | Built (13 December 2026), the owner has to test it |
+| Extra: the security review, and `newKey` | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and change the key** |
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
 
@@ -30,10 +31,10 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The app** is opened from the home screen as a web app, full screen. Not in Safari, and not
   with a shortcut. So it has no address bar or reload button.
 - **`Missions Sync`** posts the reminders and the calendar, and completes reminders.
-- **`Missions Sync Automation`** runs it silently every 15 minutes from 7:00 to 23:00, and when
-  the owner closes Reminders, Calendar or the Claude app.
-- **`Missions Morning`** runs it at **7:00** and shows the notification.
-- **`Missions Sleep`** posts last night's sleep at 9:00 and 9:45, and when the owner closes one of those
+- **`Missions Sync Automation`** runs it silently through the day, and when the owner closes one of a few
+  apps. `SETUP.md` has the times.
+- **`Missions Morning`** runs it in the morning and shows the notification.
+- **`Missions Sleep`** posts last night's sleep, at fixed times and when the owner closes one of those
   apps. It runs silently.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
@@ -42,8 +43,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
   missions, or personal data (email addresses, home or office address, the owner's employer, names from
-  emails, the character and skyline images).
-  Examples and sample data must be made up.
+  emails, the character and skyline images). Also not what the owner's appointments, trips or days are like.
+  Examples and sample data must be made up. `tests/security.test.mjs` looks for keys and email addresses,
+  but it can't recognise the rest.
 - **Ask before committing and pushing,** unless the owner's message already says to. A push to
   `main` updates the live site.
 - **Commit with the GitHub noreply address.** Check `git config user.email` before the
@@ -52,6 +54,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - Libraries come from a CDN with exact versions, plus an integrity hash where possible.
 - Mission text will come from emails, so treat it as untrusted. Build markup with
   `html` from `js/html.js`, which escapes every value. Use `raw()` only for our own icons.
+- **Keep to "Security"** under Decisions when changing the script, the page or the shortcuts.
 - **Run `node tools/stamp.mjs` after every change** to `index.html`, `css/` or `js/`, and commit
   `sw.js` with it. Otherwise phones keep the old version. A test fails if it's forgotten.
 - Use relative URLs. The site is served from `/los-kbh/`, not the domain root.
@@ -74,11 +77,11 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
     both behind the key in Script Properties.
   - A Gmail scan every 30 minutes, with Danish and English keyword rules.
   - To run by hand: `setup`, `checkSetup`, `explainEmails` (why each email was taken or
-    skipped), `explainSync` (the same for the last sync), `addTestMissions` and `removeTestMissions`.
+    skipped), `explainSync` (the same for the last sync), `addTestMissions`, `removeTestMissions`,
+    `newKey` and `removeOldKey`.
 - **Settings screen** on first run, reopened from the end of the Missions list, with the
   demo as the other choice.
-- **Syncing** (`js/sync.js`): the last list shows first, then `fetch`, with JSONP as the
-  fallback. It syncs again every time the app comes back. `loadMissions()` in
+- **Syncing** (`js/sync.js`): the last list shows first, then `fetch`. It syncs again every time the app comes back. `loadMissions()` in
   `js/missions.js` is still the only place missions come from.
 - **Address lookup on the phone** (`js/places.js`), one address at a time.
 - **New categories:** `subscription`, `bike`, `plans` and `debt`, with their own icons.
@@ -156,9 +159,47 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Images in Google Drive** (`js/images.js`, `imageFolder_`), exactly as picked, and on the phone.
 - **The cut-out** (`js/cutout.js`): a plain background around `#0d0a14` is made see-through.
 
+## What came from the security review (14 December 2026)
+
+- **`newKey` and `removeOldKey`** in `Code.gs`: the old key works for 7 more days (`whichKey_`). The app says
+  so with a pill and a notice (`oldKey`), and `checkSetup` says what still uses it.
+- **The key is never logged,** also not by `setup`.
+- **Limits** on requests, POST bodies and emails, see "Security" below.
+- **A Content-Security-Policy** in `index.html`, and no JSONP any more.
+- **`tests/security.test.mjs`** for the app and the repo. The script's tests are in `tests/code.test.mjs`.
+
 ## Decisions
 
 Where these differ from the original brief, these win.
+
+### Security
+
+- **What can go wrong most:** the key in `localStorage` opens everything, and text from anybody's email gets on
+  the screen. So: escape everything (`html`), and the policy as the second lock.
+- **The policy allows scripts only from our own files and the exact map library.** A new host, library or
+  version has to go in `index.html`, or the browser blocks it. Never add `'unsafe-inline'` or a whole CDN to
+  `script-src`: with jsDelivr or `script.google.com` in it, anybody's script would be allowed. No `onclick=`
+  or `onload=` in HTML either. `'unsafe-inline'` for styles is for our `style="--color:…"`.
+- **No JSONP** (the brief has it as a fallback). It runs the answer as a script and needs `script.google.com` in the
+  policy. The owner agreed to remove it. Apps Script allows CORS for a plain GET and a plain-text POST.
+- **The key goes in the settings' field with JS,** not in the HTML, and the address you paste wins from that field,
+  because it still has the old key in it.
+- **`respond_` checks the key before anything else,** inside the `try`, so Google's own error page never shows.
+  Without a valid key, the answer is `unauthorized`, or `failed` when Google's storage is down.
+- **Never put what was sent in an error or a log.** Use `refuse_` with a fixed reason. The message of
+  `JSON.parse` has a piece of the text in it.
+- **Wrong keys are counted and never blocked.** Google doesn't tell who is asking, so blocking would let a
+  stranger lock the owner out. The limit of 60 a minute (`MAX_PER_MINUTE`) is only for the right key.
+- **`refused` keeps what was saved.** An empty list is fine (a day without reminders). A list without a single
+  title is a mistake in the Shortcut. `toList_` still takes the odd lists that Shortcuts sends.
+- **Emails get in cut to a maximum** (`mailFrom_`). Some rules get slow on very long text: a sender's name of
+  20,000 characters took 5 seconds, so one email could have stopped every scan. A test checks the time.
+- **Files in Drive are looked up in our own folder,** not by id (`ourFile_`). A file that is moved out of
+  it isn't found any more.
+- **Accepted:** `GmailApp` and `DriveApp` have no smaller permission. GitHub Pages can't send headers, so another site
+  could show the app in a frame. Whoever has the GitHub account can change the app and `Code.gs`.
+- **All sites on `seyli123.github.io` share one `localStorage`,** also with the key in it. Ask the owner before
+  turning on Pages for another repo.
 
 ### App and map
 
@@ -289,11 +330,10 @@ Where these differ from the original brief, these win.
 - **Days off:** trips, Danish public holidays, `EXTRA_DAYS_OFF`, and all-day events with only a word like
   "Ferie" or "Syg" as the title (`DAY_OFF`). Like trips, they are remembered once they have begun.
 - **`Missions Sleep` is its own shortcut.** iOS blocks Health while the phone is locked, and in Missions
-  Sync that would also stop the reminders and the notification. The owner also runs it at 9:00 and 9:45; that
+  Sync that would also stop the reminders and the notification. The owner also runs it at fixed times; that
   can fail while the phone is locked, and then closing an app sends it.
 - **The script adds up the sleep,** from 18:00 to 18:00 like the Health app. Samples of the iPhone and
   the Watch overlap, and "In Bed" isn't sleep. It accepts English and Danish names.
-- **Sending an image needs `fetch`.** JSONP can't do a POST. Getting one works with both.
 - **The tab bar has the text under the icon,** because three tabs don't fit next to each other.
 
 ### Safehouse and upcoming
@@ -357,8 +397,7 @@ Where these differ from the original brief, these win.
 - **Permissions:** `GmailApp` can do more than read, but it keeps setup to pasting one
   file. The script must never send, change or delete email. It also asks for the owner's
   email address, to tell their own replies from their friends'.
-- **JSONP runs what the server returns**, so the app only accepts
-  `https://script.google.com/.../exec` addresses.
+- **The app only accepts `https://script.google.com/.../exec` addresses,** because that server gets the key.
 - **Ids:** emails use the Gmail id. Shortcuts gives no ids, so reminders and events use a
   hash of title and date. Merged duplicates carry the other ids in `aliases`.
 - **`RULES_VERSION`:** raise it after changing the email rules, so the last 14 days are read
@@ -370,8 +409,7 @@ Where these differ from the original brief, these win.
 
 ### Finished missions and the notification
 
-- **Changes travel with the normal GET** (`&done=`, `&undone=`), not a POST, because JSONP
-  can only do a GET. They wait in `localStorage` (`missions.unsent.v2`) until the script
+- **Changes travel with the normal GET** (`&done=`, `&undone=`), not a POST. They wait in `localStorage` (`missions.unsent.v2`) until the script
   answers with `cash`, so nothing is lost offline or while the script is an old version.
 - **The script's game wins** once a browser has sent all its changes. Until then, the app
   shows its own copy, so it opens at once and works offline.
@@ -458,15 +496,19 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Security:** the owner pastes `Code.gs`, deploys it as a new version, runs `newKey` and puts the new key in the app
+and both shortcuts (`SETUP.md`, "Change the key"). Not tried for real: the app without JSONP on the iPhone. The
+version before fell back to it without telling, so nobody knows if it ever did. If the app says "No answer" there,
+look at that first.
+
 **Upcoming, the skyline and Drive:** the owner tests it. Not tried for real: allowing Google Drive, sending big
-images from the iPhone, `organizer` and `calendar` in the Shortcut, and the real pension meeting that was
+images from the iPhone, `organizer` and `calendar` in the Shortcut, and a real appointment that was
 missing (`explainSync` tells). Wrong words go in `OUTSIDE` or `OWN_WORK`, with a test.
 
 **The character:** the owner has deployed `Code.gs` and tested it (13 December 2026). Still open:
 
 - Whether `Missions Sleep` gets the hours from Apple Health. `sleep:<day>` in Script Properties ends in
-  `health` then, and in `tap` when the owner picked them in the app. On 13 December it was a tap; the
-  owner checks again on the 14th.
+  `health` then, and in `tap` when the owner picked them in the app.
 - "Clock in" on a real working day, from 14 December 2026.
 - The owner's own images, which come later.
 
@@ -500,7 +542,7 @@ Run the tests with `node --test tests/*.test.mjs`. Phase 2's app side was checke
 Playwright in WebKit and Chromium at 393×659, with the real `Code.gs` running behind a
 faked script.google.com: wrong key, CORS blocked, no answer, a sign-in page, reload,
 switching to the demo and back, and forgetting the key. Phase 3 was checked the same way:
-finishing and undoing missions, with `fetch` and JSONP, offline and after a reload, and two
+finishing and undoing missions, with `fetch` and (then still) JSONP, offline and after a reload, and two
 separate browsers sharing one game. Cold cases, dropping one and `completeReminders` were checked
 like that too. Address
 lookups were checked the same way with the real Photon and Nominatim, and with each one
@@ -527,6 +569,13 @@ send new positions any more, also not to an empty page, so change the location b
 Upcoming, the office list, the skylines and the images were checked in WebKit and Chromium, with the real
 `Code.gs` and a made-up Drive: all four parts of the day, the cut-out, two browsers, removing an image, no
 permission and then allowing it, images of the version before, an older script, offline and Reduce Motion.
+
+The security review was checked with the real `Code.gs` behind a faked script.google.com: the policy with the
+demo, my own script and the service worker, scripts and requests that have to be blocked, HTML in every text,
+an image, a new key, and everything that can go wrong with an answer. In Chromium with the real map. Playwright's
+WebKit crashed on drawing the map in that Codespace, also with the version before, so there only the map library's
+loading and a worker were checked. It also only starts with `headless: false` and `xvfb-run` there. Playwright adds a
+CORS header to a faked answer, unless it already has one.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

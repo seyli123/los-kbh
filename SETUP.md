@@ -39,7 +39,8 @@ hands the app its missions. It's free and takes about 10 minutes, easiest on a c
    yourself: press **Advanced → Go to Missions (unsafe)**. If there are checkboxes, tick
    them all, then continue.
 4. Wait for **Setup is done** in the log below the code. This can take a few minutes.
-   Copy the secret key it shows.
+5. Copy your secret key from **Project Settings** (the gear) **→ Script Properties → KEY**. The log
+   never shows it, because Google keeps logs for a while.
 
 Gmail only has one permission for scripts like this one, so Google's screen says it can
 read, send and delete email. The script only searches and reads. It also asks to see your
@@ -49,9 +50,8 @@ Google Drive is the same: there is no permission for one folder, so the screen s
 and delete all your files. The script only uses the folder it makes itself, **Missions images**, for the
 images of your character and the skyline. Without this permission, everything but the images works.
 
-`setup` creates the key and the 30-minute trigger. The key is stored in **Project
-Settings** (the gear) **→ Script Properties → KEY**. You can change it there to one of
-your own with at least 16 letters and numbers.
+`setup` creates the key and the 30-minute trigger. To change the key later, see "Change the key"
+below.
 
 ### Put it online
 
@@ -78,7 +78,7 @@ never put it in this repo.
    **Missions → Settings**, at the bottom of the list.
 3. Paste the whole address in the first field and leave the key empty. The app takes the
    key out of it. Press **Connect**.
-4. Delete the note.
+4. Delete the note, also from **Recently Deleted**.
 
 Fill in your **Home address** too, with the postcode. It puts your safehouse on the map, where
 bills and everything else without a place wait for you. You can do this later under
@@ -113,7 +113,35 @@ in your email.
 | A reminder or calendar event is missing | Run `explainSync`. It logs everything from the last Missions Sync and every email from today: shown, upcoming, hidden, merged or skipped, and why. The log shows your titles and senders, so don't share it |
 | "Not all images are in your Google Drive yet" | Run `checkSetup` in the script editor and allow Google Drive. Then deploy a new version, and open the app again |
 | A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete |
-| The key leaked | Change `KEY` in Script Properties. The old one stops working at once |
+| "Too many requests" | The script takes 60 a minute. Wait a minute. If it stays, look for a shortcut that keeps running |
+| The key leaked | Run `newKey`, and then `removeOldKey`. The old key stops at once, so put the new one everywhere. See "Change the key" |
+
+### Change the key
+
+Do this once in a while, or when somebody may have seen the key.
+
+1. In the script editor, choose `newKey` in the menu next to **Debug** and press **Run**. The old key
+   keeps working for **7 days**, so nothing stops.
+2. Copy the new one from **Project Settings → Script Properties → KEY**, and get it onto your phone.
+3. Put it in all of these:
+   - **The app**, in each browser you use: **Missions → Settings → Secret key**, then **Save**. You can
+     also paste the whole address with `?key=` in the first field.
+   - **Missions Sync** and **Missions Sleep**: tap the URL and replace what comes after `?key=`. Do this
+     by hand, not with **Describe a change**.
+   - **Missions Morning**, only if you put the address in there yourself.
+4. Run Missions Sync and Missions Sleep once, and open the app.
+5. Run `checkSetup`. Under **Old key** it says what used the old one, and when. If something used it after
+   step 3, it still needs the new one.
+6. Run `removeOldKey`, or wait: the old one stops by itself.
+
+Until then, an app with the old key says "Your old key stops Mon 21 Dec".
+
+**If the key leaked,** run `newKey` and right after that `removeOldKey`. The app and the shortcuts then
+stop until they have the new key.
+
+`checkSetup` also counts requests with a wrong key. A few are normal. Many means that somebody knows the
+address of your script and is guessing. They can't guess a key of 40 characters, and you can't be locked
+out by it. To stop them, make a new deployment and archive the old one; that gives a new address.
 
 ### Update the script later
 
@@ -122,6 +150,9 @@ permission, Google asks for it here. Press **Review permissions**, pick your acc
 Missions (unsafe)**, tick everything, and continue. Then press **Deploy → Manage deployments →
 pencil → Version: New version → Deploy**. Don't make a new deployment, because that gets
 a new address.
+
+Is there more than one deployment in that list? Archive the ones you don't use. Each keeps running the
+old version of the script at its own address.
 
 ### What goes where
 
@@ -228,8 +259,8 @@ Then describe these changes, one at a time:
 > fields: reminders, with the results of the first repeat, and events, with the results of the
 > second repeat. As the very last action, add Stop and Output with Contents of URL.
 
-Now tap the URL and paste your web app address with `?key=` and your key after it. Do that by
-hand, so that your key isn't part of a description. Then add the last part, which completes your
+Leave the URL empty for now. Your key goes in at the very end: a description can be handled on Apple's
+servers, maybe together with the shortcut as it is then. Add the last part, which completes your
 reminders:
 
 > Keep all existing actions exactly as they are. Just above the last action, Stop and Output, add
@@ -246,6 +277,9 @@ reminders:
 > in ISO 8601 format with the time included. Below it, add an If action: if that text is exactly
 > Done Created, use Edit Reminder to set Is Completed to Yes for Repeat Item 2. Otherwise do
 > nothing. Keep Stop and Output with Contents of URL as the very last action, outside all repeats.
+
+Now tap the URL in **Get Contents of URL**, and paste your web app address with `?key=` and your key
+after it, by hand. To describe another change later, take the key out first and put it back after.
 
 Before you press play, compare the result with steps 1 to 18 of the manual way, and check these
 above all:
@@ -292,12 +326,12 @@ Then describe this change:
 > method POST and a JSON request body with one text field: sleep, with the results of the repeat. As
 > the very last action, add Stop and Output with Contents of URL.
 
-Tap the URL and paste the same address as in Missions Sync, with `?key=` and your key. Then describe
-the last change:
+Leave the URL empty, and describe the last change:
 
 > Keep all existing actions exactly as they are. Run this shortcut automatically, without asking and
 > without a notification, every time I close Reminders, Calendar or Claude.
 
+Now tap the URL and paste the same address as in Missions Sync, with `?key=` and your key, by hand.
 Compare it with the manual steps below, then see "Test Missions Sleep".
 
 It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
@@ -502,7 +536,9 @@ This shortcut has your key in it, so don't share it with anyone.
 | Problem | Fix |
 | --- | --- |
 | `"error":"unauthorized"` | The key in the address is wrong. Copy `KEY` again from Script Properties, without spaces |
-| `"error":"failed"` | Check that **Request Body** is **JSON** and that both fields are of type **Text** |
+| `"error":"refused"` | The `reason` next to it says what is wrong. Check that **Request Body** is **JSON**, that the fields are of type **Text**, and the key names. What the script had before is kept |
+| `"error":"failed"` | Something went wrong in the script. Run `checkSetup` |
+| `"error":"busy"` | More than 60 requests in a minute. Look for a shortcut that keeps running |
 | The result has no `text` in it | The script is still the old version. Deploy it as a **New version** |
 | It says 0 missions, but you have some | Look at the two **Repeat Results** in step 10, and at the key names: they must be lowercase, except the D in `allDay` |
 | Times are missing or wrong | Set the dates to **ISO 8601** with the time turned on |

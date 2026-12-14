@@ -15,6 +15,7 @@ export const PROBLEMS = {
   unreachable: 'No answer. Check the address, and that the web app’s access is set to “Anyone”.',
   offline: 'You’re offline.',
   server: 'The script answered, but something went wrong there. Run checkSetup in Apps Script.',
+  busy: 'Too many requests at once. Wait a minute and try again.',
 };
 
 const screen = document.querySelector('#settings');
@@ -75,7 +76,7 @@ export function openSettings({ firstRun = false } = {}) {
                placeholder="https://script.google.com/…/exec" value="${saved?.url || ''}">
       </label>
       <label>Secret key
-        <input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" value="${saved?.key || ''}">
+        <input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
       <label>Home address
         <input name="home" type="text" autocomplete="street-address" autocapitalize="words" spellcheck="false" maxlength="150"
@@ -115,6 +116,7 @@ export function openSettings({ firstRun = false } = {}) {
     </form>`);
 
   const form = screen.querySelector('form');
+  form.key.value = saved?.key || ''; // not in the HTML above
   const problem = screen.querySelector('.settings-problem');
   screen.hidden = false;
   screen.scrollTop = 0;

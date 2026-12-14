@@ -39,9 +39,10 @@ export function forget() {
 export function parseConnection(address, key) {
   let url;
   try { url = new URL(address.trim()); } catch { throw new SyncError('address'); }
-  const finalKey = key.trim() || url.searchParams.get('key') || '';
+  // The key field can still have my old key in it, so the one I just pasted goes first.
+  const finalKey = url.searchParams.get('key')?.trim() || key.trim();
   const base = url.origin + url.pathname;
-  // Only Google's address: JSONP runs whatever the server sends back.
+  // Only Google's address, because this gets my key and my addresses.
   if (!ADDRESS.test(base)) throw new SyncError('address');
   if (!finalKey) throw new SyncError('no-key');
   return { url: base, key: finalKey };
@@ -50,9 +51,10 @@ export function parseConnection(address, key) {
 // Saves the connection only if it works. `mine` has what I changed of my addresses and my name.
 export async function connect(connection, mine = {}) {
   const result = await request(connection);
+  const isSameGame = isLive() && getSettings().url === connection.url; // only a new key
   write(SETTINGS_KEY, { mode: 'live', ...connection });
   keep(result);
-  remove(UNSENT_KEY); // tell this script everything, see getUnsent
+  if (!isSameGame) remove(UNSENT_KEY); // tell this script everything, see getUnsent
   for (const name of Object.keys(MINE)) {
     if (mine[name] !== undefined) setMine(name, mine[name]);
     else if (getMine(name) && !result[name]) setMine(name, getMine(name)); // a new script doesn't know it yet
@@ -61,9 +63,13 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, trips, log, shifts } from the last sync, or null.
+// { at, missions, upcoming, trips, log, shifts, oldKey } from the last sync, or null. oldKey is the
+// last day that my key works, when I have made a new one.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, trips, log, shifts }) => write(CACHE_KEY, { at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null });
+const keep = ({ missions, upcoming, trips, log, shifts, oldKey }) => write(CACHE_KEY, {
+  at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null,
+  oldKey: /^\d{4}-\d\d-\d\d$/.test(oldKey) ? oldKey : null,
+});
 
 // `name` is a key of MINE.
 export const getMine = (name) => read(MINE[name])?.address || '';
@@ -157,21 +163,20 @@ async function request(connection, changes = [], extra = {}) {
   return result;
 }
 
+// No answer, a page instead of JSON (a wrong address, or access isn't "Anyone"), or blocked by CORS:
+// from here, they all look the same.
 async function ask({ url, key }, params) {
-  const address = `${url}?${new URLSearchParams({ key, ...params })}`;
   let result;
   try {
-    result = await viaFetch(address);
-  } catch (error) {
-    if (navigator.onLine === false) throw new SyncError('offline');
-    if (['TimeoutError', 'AbortError'].includes(error.name)) throw new SyncError('unreachable');
-    // Blocked by CORS looks the same as no answer, so try once more as a script.
-    result = await viaScript(address);
+    result = await viaFetch(`${url}?${new URLSearchParams({ key, ...params })}`);
+  } catch {
+    throw new SyncError(navigator.onLine === false ? 'offline' : 'unreachable');
   }
   return checked(result);
 }
 function checked(result) {
   if (result?.error === 'unauthorized') throw new SyncError('key');
+  if (result?.error === 'busy') throw new SyncError('busy');
   if (!result?.ok) throw new SyncError('server');
   return result;
 }
@@ -179,7 +184,7 @@ function checked(result) {
 // One image of my character: { stage, hash, data }, or null.
 export const fetchImage = async (stage) => (await ask(getSettings(), { image: stage })).image;
 
-// Too big for a GET, so this one needs a working fetch. As plain text, which needs no preflight.
+// Too big for a GET. As plain text, which needs no preflight.
 export async function sendImage(image) {
   const { url, key } = getSettings();
   const response = await fetch(`${url}?${new URLSearchParams({ key })}`, {
@@ -194,26 +199,4 @@ async function viaFetch(address) {
     credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(FETCH_TIMEOUT),
   });
   return response.json();
-}
-
-// JSONP: Apps Script wraps the JSON in a call to a function we name.
-function viaScript(address) {
-  return new Promise((resolve, reject) => {
-    const name = `missions_${crypto.randomUUID().replaceAll('-', '')}`;
-    const script = document.createElement('script');
-    const finish = (settle, value) => {
-      clearTimeout(timer);
-      script.remove();
-      window[name] = () => {}; // a late answer should do nothing
-      settle(value);
-    };
-    const fail = () => finish(reject, new SyncError('unreachable'));
-    const timer = setTimeout(fail, FETCH_TIMEOUT);
-    window[name] = (result) => finish(resolve, result);
-    script.referrerPolicy = 'no-referrer';
-    script.onerror = fail;
-    script.onload = () => setTimeout(fail); // it loaded, but never called us
-    script.src = `${address}&callback=${name}`;
-    document.head.append(script);
-  });
 }

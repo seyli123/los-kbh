@@ -58,7 +58,7 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the character, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
+| `tests/` | Tests for the Apps Script, the security, the character, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -171,10 +171,20 @@ a mission disappears 7 days after the last email about it, except a debt.
 
 Every request needs `?key=...`. Without the right one, the answer is
 `{"ok":false,"error":"unauthorized"}`. Errors come with status 200, because Apps Script
-can't set another one.
+can't set another one, and always as JSON:
+
+| `error` | When |
+| --- | --- |
+| `unauthorized` | No key, or a wrong one |
+| `busy` | More than 60 requests in a minute |
+| `refused` | A POST that is too big (2 MB, or 15 MB for an image), isn't JSON, or has something else than a list. `reason` says which. Nothing was changed |
+| `failed` | Something went wrong in the script |
+
+After `newKey`, the old key works for 7 more days. Answers to it also have `oldKey: "2026-12-21"`, the
+last day.
 
 - **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, shifts,
-  home, office, name, job, drive, left, stars, text }`. Add `&callback=name` for JSONP.
+  home, office, name, job, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
@@ -215,7 +225,10 @@ can't set another one.
   - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 
-## Privacy
+## Privacy and security
+
+`index.html` has a Content-Security-Policy with every address the app may use. A new library or service
+has to be added there too. `CLAUDE.md` has the rules, under "Security".
 
 This repo holds only code and made-up sample data. Never commit real missions, the
 Apps Script URL, the secret key, my employer's name or the images.

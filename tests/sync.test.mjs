@@ -8,9 +8,9 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   setItem: (k, v) => saved.set(k, v),
   removeItem: (k) => saved.delete(k),
 } });
-Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } }); // a failed fetch doesn't try JSONP
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
 
-const { connect, forget, getCached, getHome, getMine, getSlept, noteChange, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
+const { connect, forget, getCached, getHome, getMine, getSettings, getSlept, noteChange, parseConnection, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
 const { allDone, complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
@@ -206,6 +206,55 @@ test('sends many changes in parts', async () => {
   await sync();
   assert.deepEqual(requests.map((r) => r.done.split(',').length), [40, 40, 10]);
   assert.equal(getCash(), 9000);
+});
+
+/* ---------- The key ---------- */
+
+test('only takes an Apps Script address, because that gets the key', () => {
+  for (const address of ['http://script.google.com/macros/s/made-up/exec', 'https://script.google.com.evil.example/macros/s/made-up/exec', 'https://evil.example/macros/s/made-up/exec',
+    'https://script.google.com@evil.example/macros/s/made-up/exec', 'https://script.google.com/macros/s/made-up/dev', 'javascript:alert(1)', '']) {
+    assert.throws(() => parseConnection(address, KEY), { code: 'address' }, address);
+  }
+  assert.deepEqual(parseConnection(` ${URL_} `, ` ${KEY} `), { url: URL_, key: KEY });
+  assert.throws(() => parseConnection(URL_, ' '), { code: 'no-key' });
+  // The key field still has the old key when I paste the whole new address.
+  assert.deepEqual(parseConnection(`${URL_}?key=new`, KEY), { url: URL_, key: 'new' });
+});
+
+test('a new key for the same script keeps the game and what was not sent yet', async () => {
+  finish(list[0]);
+  await sync();
+  answer = (params) => ({ ...script(params), oldKey: '2026-12-21' });
+  await sync();
+  assert.equal(getCached().oldKey, '2026-12-21');
+  answer = () => { throw new TypeError('no network'); };
+  unfinish('mail-a');
+  finish(list[2]);
+  await assert.rejects(sync());
+  answer = script;
+  requests = [];
+  await open();
+  assert.deepEqual(requests, [{}, { done: 'mail-c', undone: 'mail-a' }], 'not everything again');
+  assert.equal(getCash(), 100);
+  assert.equal(getCached().oldKey, null);
+  assert.equal(getSettings().key, KEY);
+});
+
+test('what can go wrong has its own message, and never runs the answer as a script', async () => {
+  const online = { configurable: true, value: { onLine: true } };
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', online);
+  try {
+    for (const [answers, code] of [
+      [() => { throw new TypeError('blocked by CORS'); }, 'unreachable'], [() => { throw new SyntaxError('<!doctype html>'); }, 'unreachable'],
+      [() => ({ ok: false, error: 'unauthorized' }), 'key'], [() => ({ ok: false, error: 'busy' }), 'busy'], [() => ({ ok: false, error: 'failed' }), 'server'], [() => null, 'server'],
+    ]) {
+      answer = answers;
+      requests = [];
+      await assert.rejects(sync(), { code });
+      assert.equal(requests.length, 1, 'asked once');
+    }
+  } finally { Object.defineProperty(globalThis, 'navigator', before); }
 });
 
 /* ---------- My character ---------- */

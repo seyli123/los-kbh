@@ -157,6 +157,7 @@ function situation() {
     ...state,
     problem: state.syncProblem,
     listTime: lastSync(),
+    oldKey: isLive() && getCached()?.oldKey,
     locationOff: state.locationOff && !state.locationHelpSeen,
     allDone: hasList() && !countLeft(state.missions),
   };
@@ -767,7 +768,15 @@ async function loadMap() {
   if (state.selectedId !== null) showRoute();
 }
 
+// See index.html. Not before they're here, or the screen would wait for them after all.
+function showFonts() {
+  const fonts = $('#fonts');
+  const show = () => { fonts.media = 'all'; };
+  if (fonts.sheet) show(); else fonts.addEventListener('load', show, { once: true });
+}
+
 async function start() {
+  showFonts();
   watchForUpdates(offerUpdate);
   loadImages().then(() => { renderHud(); return cutOutImages(); }).then((changed) => { if (changed) renderHud(); });
   const firstRun = !getSettings();

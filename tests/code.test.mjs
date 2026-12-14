@@ -13,8 +13,8 @@ const ME = 'Me <me@example.com>';
 const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
 // `job`: with the "Clock in" mission of every working day. Off, so the other tests don't see it.
-// `drive`: false is before I allowed the script to use Google Drive.
-function server({ mails = [], now = NOW, job = false, drive = true } = {}) {
+// `drive`: false is before I allowed the script to use Google Drive. `cache`: false is when Google's is down.
+function server({ mails = [], now = NOW, job = false, drive = true, cache = true } = {}) {
   const props = new Map([['KEY', KEY]]);
   const userProps = new Map();
   const log = { searches: [], triggers: [], console: [] };
@@ -46,17 +46,24 @@ function server({ mails = [], now = NOW, job = false, drive = true } = {}) {
     return {
       getId: () => id, getName: () => file.name, isTrashed: () => Boolean(file.trashed), setTrashed: (on) => { file.trashed = on; },
       getBlob: () => ({ getBytes: () => file.blob.bytes }), createFile: (blob) => make({ name: blob.name, blob, parent: id }),
+      getFiles: () => { const ids = [...files].filter(([, f]) => f.parent === id).map(([key]) => key); return { hasNext: () => ids.length > 0, next: () => handle(ids.shift()) }; },
     };
   };
   const make = (file) => { const id = `drive-id-${files.size}-abcdefghijklmnop`; files.set(id, { ...file, ours: true }); return handle(id); };
   const allowed = (work) => (...args) => { if (!drive) throw new Error('You do not have permission to call DriveApp'); return work(...args); };
   const DriveApp = { createFolder: allowed((name) => make({ name })), getFolderById: allowed(handle), getFileById: allowed(handle) };
+  const cached = new Map(); // forgets when its time is over, like the real one
+  const scriptCache = {
+    get: (k) => (cached.get(k)?.until > now ? cached.get(k).value : null),
+    put: (k, value, seconds) => { assert.equal(typeof value, 'string'); assert.ok(seconds <= 21600); cached.set(k, { value, until: now + seconds * 1000 }); },
+  };
   const output = (text) => ({ text, setMimeType(type) { this.type = type; return this; } });
   const context = vm.createContext({
     DriveApp,
     Date: FakeDate,
     console: Object.fromEntries(['log', 'warn', 'error'].map((l) => [l, (...a) => log.console.push([l, ...a])])),
     PropertiesService: { getScriptProperties: () => store, getUserProperties: () => storeOf(userProps) },
+    CacheService: { getScriptCache: () => { if (!cache) throw new Error('Service unavailable: Cache'); return scriptCache; } },
     LockService: { getScriptLock: () => lock, getUserLock: () => lock },
     ContentService: { createTextOutput: output, MimeType: { JSON: 'json', JAVASCRIPT: 'js' } },
     Utilities: {
@@ -102,6 +109,7 @@ function server({ mails = [], now = NOW, job = false, drive = true } = {}) {
   return {
     context, props, userProps, log, files,
     allowDrive: () => { drive = true; },
+    later: (ms) => { now += ms; },
     logged: () => log.console.map(([, text, ...args]) => args.reduce((all, arg) => all.replace('%s', () => arg), String(text))).join('\n'),
     get: (parameter = { key: KEY }) => call('doGet', { parameter }),
     post: (body, parameter = { key: KEY }) => call('doPost', { parameter, postData: { contents: JSON.stringify(body) } }),
@@ -139,13 +147,162 @@ test('rejects a wrong or missing key and gives nothing away', () => {
   assert.deepEqual(s.get({ key: 'null' }), no);
 });
 
-test('answers JSONP, but only to a plain callback name', () => {
+test('only ever answers with JSON, never with a script', () => {
   const s = server();
-  const good = s.context.doGet({ parameter: { key: KEY, callback: 'missions_1' } });
-  assert.equal(good.type, 'js');
-  assert.match(good.text, /^missions_1\(\{"ok":true.*\}\);$/);
-  const bad = s.context.doGet({ parameter: { key: KEY, callback: 'alert(1)//' } });
-  assert.equal(bad.type, 'json');
+  for (const parameter of [{ key: KEY, callback: 'missions_1' }, { callback: 'missions_1' }, { key: KEY, callback: 'alert(1)//' }]) {
+    const { type, text } = s.context.doGet({ parameter });
+    assert.equal(type, 'json');
+    assert.equal(typeof JSON.parse(text).ok, 'boolean');
+  }
+});
+
+test('only the exact key works, also not the key in another form', () => {
+  const s = server();
+  for (const key of [undefined, null, '', [KEY], { toString: () => KEY }, `${KEY} `, KEY.toUpperCase(), KEY.slice(0, -1), '__proto__', 'KEY']) {
+    assert.deepEqual(s.get({ key, image: 'fit' }), { ok: false, error: 'unauthorized' });
+  }
+  s.props.set('KEY', 'short');
+  assert.deepEqual(s.get({ key: 'short' }), { ok: false, error: 'unauthorized' });
+});
+
+test('when Google fails before the key is checked, nobody learns anything', () => {
+  const s = server();
+  s.context.PropertiesService.getScriptProperties = () => { throw new Error('Service invoked too many times'); };
+  assert.equal(s.context.doGet({ parameter: {} }).text, '{"ok":false,"error":"failed"}');
+  assert.equal(s.context.doPost({ parameter: { key: KEY } }).text, '{"ok":false,"error":"failed"}');
+});
+
+test('a new key, with the old one for 7 more days', () => {
+  const s = server();
+  const day = 86400000;
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY }] });
+  assert.ok(!('oldKey' in s.get()));
+  s.context.newKey();
+  const key = s.props.get('KEY');
+  assert.match(key, /^[0-9a-f]{40}$/);
+  assert.equal(s.get({ key }).missions.length, 1);
+  assert.ok(!('oldKey' in s.get({ key })), 'only the old one gets the warning');
+  s.context.checkSetup();
+  assert.match(s.logged(), /Old key: works until 2026-12-21 09:00\. Nothing has used it/);
+  assert.equal(s.get().oldKey, '2026-12-21');
+  assert.equal(s.post({}).oldKey, '2026-12-21');
+  s.post({ sleep: [] });
+  s.context.checkSetup();
+  for (const who of ['the app', 'Missions Sync', 'Missions Sleep']) assert.ok(s.logged().includes(`- ${who} used it last on 2026-12-14 09:00`), who);
+  // By accident once more: the key that everything still uses has to survive.
+  s.context.newKey();
+  assert.equal(s.props.get('KEY'), key);
+  assert.equal(s.get().ok, true);
+  s.later(7 * day - 1);
+  assert.equal(s.get().ok, true);
+  s.later(1);
+  assert.deepEqual(s.get(), { ok: false, error: 'unauthorized' });
+  assert.equal(s.get({ key }).ok, true);
+  s.context.refresh();
+  assert.ok(![...s.props.keys()].some((k) => k.startsWith('OLD_KEY')), 'cleaned up by the trigger');
+  // Then the next one is possible, and a leaked key can be stopped right away.
+  s.context.newKey();
+  assert.equal(s.get({ key }).ok, true);
+  s.context.removeOldKey();
+  assert.deepEqual(s.get({ key }), { ok: false, error: 'unauthorized' });
+  const last = s.props.get('KEY');
+  assert.equal(s.get({ key: last }).ok, true);
+  // Without any key, the old one doesn't work either.
+  s.context.newKey();
+  s.props.delete('KEY');
+  assert.deepEqual(s.get({ key: last }), { ok: false, error: 'unauthorized' });
+});
+
+test('the key is never in a log or an answer', () => {
+  const s = server({ mails: [{ id: 'a', from: 'Strøm <faktura@stroem.example>', subject: 'Faktura', body: 'Betal 100 kr senest 20. december', day: TODAY }] });
+  const answers = [];
+  const keys = [KEY];
+  const everything = () => {
+    for (const name of ['setup', 'checkSetup', 'explainEmails', 'explainSync', 'refresh', 'addTestMissions', 'removeTestMissions']) s.context[name]();
+    for (const key of [...keys, 'wrong']) answers.push(s.get({ key }), s.get({ key, image: 'fit' }), s.post({ reminders: [] }, { key }), s.post({ image: 5 }, { key }), s.post({ sleep: 5 }, { key }));
+  };
+  everything();
+  s.context.newKey();
+  keys.push(s.props.get('KEY'));
+  everything();
+  s.context.newKey();
+  s.context.removeOldKey();
+  everything();
+  s.props.delete('KEY');
+  s.context.setup();
+  keys.push(s.props.get('KEY'));
+  everything();
+  assert.equal(new Set(keys).size, 3);
+  for (const key of keys) assert.ok(!JSON.stringify([s.log.console, answers]).includes(key));
+});
+
+test('too many requests in a minute have to wait, and wrong keys never lock me out', () => {
+  const s = server();
+  for (let i = 0; i < 500; i++) s.get({ key: `guess-${i}` });
+  assert.equal(s.get().ok, true);
+  s.context.checkSetup();
+  assert.match(s.logged(), /Requests with a wrong key: 500 lately/);
+  for (let i = 0; i < 59; i++) assert.equal(s.get().ok, true);
+  assert.deepEqual(s.get(), { ok: false, error: 'busy' });
+  assert.deepEqual(s.post({ reminders: [{ title: 'x' }] }), { ok: false, error: 'busy' });
+  assert.deepEqual(s.get({}), { ok: false, error: 'unauthorized' }, 'and a stranger does not hear about it');
+  s.later(60000);
+  assert.equal(s.get().missions.length, 0);
+  const down = server({ cache: false });
+  for (let i = 0; i < 70; i++) assert.equal(down.get().ok, true, 'without the cache, the rest still works');
+});
+
+/* ---------- What a POST may be ---------- */
+
+test('refuses what is not a list, and keeps what it had', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY }], events: [{ title: 'Dentist', start: TODAY }] });
+  const before = s.props.get('shortcut.0');
+  const send = (contents) => JSON.parse(s.context.doPost({ parameter: { key: KEY }, postData: { contents } }).text);
+  const secret = 'Hemmeligvej 1';
+  for (const contents of [
+    `{"reminders": ${secret}`, 'null', '5', '"text"', '[]', '[[{"title":"x"}]]',
+    '{"reminders":5}', '{"reminders":true}', '{"reminders":"just text"}', '{"events":[5,"x"]}', `{"reminders":[{"Title":"${secret}"}]}`, '{"reminders":[{"title":{"a":1}}]}',
+    JSON.stringify({ reminders: [{ title: 'x', notes: 'x'.repeat(2000000) }] }),
+    JSON.stringify({ events: Array.from({ length: 200 }, () => ({ title: '漢'.repeat(300), notes: '漢'.repeat(300) })) }),
+    '{"sleep":5}', '{"image":5}', '{"image":null}', '{"image":{"stage":"__proto__"}}', '{"image":{"stage":"fit","data":5}}',
+  ]) {
+    const answer = send(contents);
+    has(answer, { ok: false, error: 'refused' });
+    assert.ok(answer.reason && answer.reason.length < 60);
+  }
+  assert.equal(s.props.get('shortcut.0'), before);
+  assert.equal(s.get().missions.length, 2);
+  assert.ok(!JSON.stringify(s.log.console).includes(secret), 'what was sent is not in the log');
+  // A real day without reminders does empty the list.
+  for (const empty of ['', [], [''], null, [[]]]) {
+    s.post({ reminders: [{ title: 'Buy milk' }] });
+    assert.equal(s.post({ reminders: empty }).ok, true);
+    assert.equal(s.get().missions.length, 1, JSON.stringify(empty));
+  }
+});
+
+test('a huge or deeply nested list does not keep the script busy', () => {
+  const s = server();
+  const start = performance.now();
+  s.post({ reminders: Array.from({ length: 100000 }, () => ({ title: 'x' })) });
+  let nested = [{ title: 'x' }];
+  for (let i = 0; i < 1000; i++) nested = [nested];
+  has(s.post({ reminders: nested }), { ok: false, error: 'refused' });
+  assert.ok(performance.now() - start < 3000);
+});
+
+test('an email made to keep the rules busy does not stop the scan', () => {
+  const normal = { id: 'ok', from: 'Strøm <faktura@stroem.example>', subject: 'Faktura', body: 'Beløb: 100 kr. Skal betales senest 14. december.', day: TODAY };
+  const evil = ['-', '(', 'a', 'a@'].map((c, i) => ({ id: `evil-${i}`, from: `${c.repeat(100000)} <a@evil.example>`, subject: `Faktura ${c.repeat(100000)}`, body: `${c.repeat(1000000)}\nBetal 100 kr`, day: TODAY }));
+  const s = server({ mails: [...evil, normal] });
+  const start = performance.now();
+  s.context.refresh();
+  assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`);
+  assert.ok(s.get().missions.some((m) => m.title.includes('Strøm')));
+  // The address at the end of a long name still counts.
+  const { from } = s.context.mailFrom_({ getFrom: () => evil[0].from, getSubject: () => '', getPlainBody: () => '', getDate: () => new Date(NOW), getId: () => 'x', getHeader: () => '' }, [], false);
+  assert.equal(s.context.domainOf_(from), 'evil.example');
 });
 
 test('setup makes a key and exactly one trigger, and keeps an existing key', () => {
@@ -1323,9 +1480,25 @@ test('keeps the images in one Drive folder, as they were, and gives one at a tim
   assert.deepEqual(s.get({ key: 'nope', image: 'buff' }), { ok: false, error: 'unauthorized' });
   assert.deepEqual(s.post({ image: image('lean', 'C') }, {}), { ok: false, error: 'unauthorized' });
   for (const bad of [image('huge'), { ...image('lean'), data: '<svg onload=alert(1)>' }, image('lean', 'A', '/9j/', 21000001), { ...image('lean'), hash: 'x' }]) {
-    assert.deepEqual(s.post({ image: bad }), { ok: false, error: 'failed' });
+    has(s.post({ image: bad }), { ok: false, error: 'refused' });
   }
+  // The whole file has to be one, and a WAV begins like a WebP.
+  const riff = (kind) => Buffer.concat([Buffer.from(`RIFF\x10\x20\x30\x00${kind}VP8 `, 'latin1'), Buffer.alloc(50)]).toString('base64');
+  for (const data of [`${'/9j/'}${'A'.repeat(5000)}<script>`, riff('WAVE')]) has(s.post({ image: { ...image('lean'), data } }), { error: 'refused' });
+  assert.equal(s.post({ image: { ...image('lean'), data: riff('WEBP') } }).ok, true);
   assert.equal(s.get({ key: KEY, image: 'private-file' }).image, null);
+});
+
+test('never opens a file that is not in its own folder, whatever is saved', () => {
+  const s = server();
+  s.post({ image: image('fit') });
+  for (const id of ['private-file', 'private-folder']) {
+    s.props.set('image:fit', `${'a'.repeat(16)} ${id}`);
+    assert.deepEqual(s.get({ key: KEY, image: 'fit' }), { ok: true, image: null });
+    assert.equal(s.post({ image: { stage: 'fit' } }).ok, true);
+  }
+  assert.ok(!s.files.get('private-file').trashed && !s.files.get('private-folder').trashed);
+  assert.ok(!s.logged().includes("isn't ours"), 'not even touched');
 });
 
 test('after I delete the folder, the next image makes a new one', () => {
