@@ -8,12 +8,15 @@ import { liveDone, updateLiveGame } from './store.js';
 
 const SETTINGS_KEY = 'missions.settings.v1';
 const CACHE_KEY = 'missions.cache.v1';
-// My home address, my office address and my character's name. Like the key, they are only in this
-// browser and in my script: { address, unsent }, also for the name.
-const MINE = { home: 'missions.home.v1', office: 'missions.office.v1', name: 'missions.name.v1', job: 'missions.job.v1' };
+// My home address, my office address, my character's name and my monthly payments (as JSON). Like the
+// key, they are only in this browser and in my script: { address, unsent }, also for the others.
+const MINE = { home: 'missions.home.v1', office: 'missions.office.v1', name: 'missions.name.v1', job: 'missions.job.v1', costs: 'missions.costs.v1' };
+// Changes of my cash: { id: entry }. They wait here until the script has answered. In the demo they stay.
+const MONEY_KEYS = { demo: 'missions.money.demo.v1', live: 'missions.money.v1' };
 const SLEPT_KEYS = { demo: 'missions.slept.demo.v1', live: 'missions.slept.v1' };
 const UNSENT_KEY = 'missions.unsent.v2';
 const SEND_AT_ONCE = 40; // ids, to keep the address short
+const MONEY_AT_ONCE = 10;
 const IMAGE_TIMEOUT = 120000; // they can be 15 MB
 const FETCH_TIMEOUT = 30000; // a sleeping Apps Script can take a while to wake up
 const ADDRESS = /^https:\/\/script\.google\.com\/(?:macros(?:\/u\/\d+)?|a\/macros\/[\w.-]+|a\/[\w.-]+\/macros)\/s\/[\w-]+\/exec$/;
@@ -32,6 +35,7 @@ export function forget() {
   remove(UNSENT_KEY);
   Object.values(MINE).forEach(remove);
   remove(SLEPT_KEYS.live);
+  remove(MONEY_KEYS.live);
   forgetPlaces();
 }
 
@@ -63,11 +67,11 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, trips, log, shifts, oldKey } from the last sync, or null. oldKey is the
+// { at, missions, upcoming, trips, log, shifts, money, oldKey } from the last sync, or null. oldKey is the
 // last day that my key works, when I have made a new one.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, trips, log, shifts, oldKey }) => write(CACHE_KEY, {
-  at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null,
+const keep = ({ missions, upcoming, trips, log, shifts, money, oldKey }) => write(CACHE_KEY, {
+  at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null, money: money || null,
   oldKey: /^\d{4}-\d\d-\d\d$/.test(oldKey) ? oldKey : null,
 });
 
@@ -82,6 +86,11 @@ const sleptKey = () => SLEPT_KEYS[isLive() ? 'live' : 'demo'];
 export const getSlept = () => read(sleptKey());
 export const setSlept = (day, hours) => write(sleptKey(), { day, hours, unsent: true });
 
+// What I changed of my cash here, see wallet.js: { id: { at, kind, amount, name, from, undone } }
+const moneyKey = () => MONEY_KEYS[isLive() ? 'live' : 'demo'];
+export const getMoneyChanges = () => read(moneyKey()) || {};
+export const noteMoney = (id, entry) => write(moneyKey(), { ...getMoneyChanges(), [id]: entry });
+
 // Sends what I finished, and gets the missions and the game: my cash, and what is finished
 // on today's list. Safari and the home screen app each have their own storage, so without
 // the script they would be two different games.
@@ -95,12 +104,15 @@ export async function sync() {
     .filter(([id, change]) => knowsAll || (!isExtra(id) && !told.has(`${id} ${change}`)));
   let result;
   let mineWaits;
+  let moneyWaits;
   do {
     const sending = toTell().slice(0, SEND_AT_ONCE);
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
     const slept = read(SLEPT_KEYS.live);
     const extra = Object.fromEntries(mine.filter(([, saved]) => saved?.unsent).map(([name, saved]) => [name, saved.address]));
     if (slept?.unsent) extra.sleep = `${slept.day}.${slept.hours}`;
+    const money = Object.entries(read(MONEY_KEYS.live) || {}).slice(0, MONEY_AT_ONCE);
+    if (money.length) extra.money = JSON.stringify(money.map(([id, entry]) => ({ ...entry, id })));
     result = await request({ url, key }, sending.map(([id, change]) => [id, knowsAll ? change : withoutKind(change)]), extra);
     const now = getSettings();
     if (now.url !== url || now.key !== key) return null; // reconnected in the meantime
@@ -113,6 +125,13 @@ export async function sync() {
       mineWaits ||= Boolean(read(MINE[name])?.unsent);
     }
     if (result.log && slept?.unsent && JSON.stringify(read(SLEPT_KEYS.live)) === JSON.stringify(slept)) write(SLEPT_KEYS.live, { ...slept, unsent: false });
+    // An older script doesn't know about my cash. Then the changes wait for the new one.
+    if (result.money) {
+      const waiting = read(MONEY_KEYS.live) || {};
+      for (const [id, entry] of money) if (JSON.stringify(waiting[id]) === JSON.stringify(entry)) delete waiting[id];
+      write(MONEY_KEYS.live, waiting);
+      moneyWaits = Object.keys(waiting).length > 0;
+    }
     // An older version of the script has no game. Then the changes wait for the new one.
     if (!Number.isFinite(result.cash)) return result;
     const understood = (id, change) => (knowsAll && result.log) || (!isExtra(id) && change === withoutKind(change));
@@ -123,10 +142,10 @@ export async function sync() {
     }
     write(UNSENT_KEY, left);
     knowsAll = Boolean(result.log);
-  } while (mineWaits || toTell().length);
+  } while (mineWaits || moneyWaits || toTell().length);
   // Everything is sent, so the script's game is complete, except for what an older one can't take.
   const held = Object.entries(getUnsent()).filter(([id, change]) => isExtra(id) && change).reduce((sum, [id]) => sum + (liveDone()[id]?.reward || 0), 0);
-  updateLiveGame({ cash: result.cash + held, done: result.done, since: result.log && startOf(result.log.date) }, result.missions.flatMap((m) => [m.id, ...(m.aliases || [])]));
+  updateLiveGame({ cash: result.cash + held, done: result.done, since: result.log && startOf(result.log.date) }, [...result.missions, ...(result.upcoming || []).filter((m) => m.id.startsWith('pay-'))].flatMap((m) => [m.id, ...(m.aliases || [])]));
   return result;
 }
 const isExtra = (id) => /^(gym|meal)-/.test(id); // from the quick buttons
@@ -152,7 +171,7 @@ export class SyncError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-// `extra` has my addresses, my name and how long I slept, if those changed.
+// `extra` has my addresses, my name, my cash and how long I slept, if those changed.
 async function request(connection, changes = [], extra = {}) {
   const done = changes.filter(([, change]) => change).map(([id, change]) => `${id}.${change}`);
   const undone = changes.filter(([, change]) => !change).map(([id]) => id);

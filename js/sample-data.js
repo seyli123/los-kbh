@@ -1,3 +1,6 @@
+import { dayOf, startOf } from './character.js';
+import { plainPaydays } from './money.js';
+
 // Made-up missions at real Copenhagen streets. No personal data.
 // Dates are relative to today so the demo always looks fresh.
 
@@ -167,4 +170,33 @@ export function sampleLog() {
     if (Object.keys(facts).length) days[day(i)] = facts;
   }
   return { since: day(first), date: day(0), days };
+}
+
+// A made-up month of cash, like `money` and `costs` from the Apps Script. Its ids have the day in them,
+// like the missions.
+export function sampleMoney() {
+  const today = dayOf(new Date());
+  const [last] = plainPaydays(today);
+  // Before today, so what I try in the demo always comes after it
+  const at = (hours) => new Date(Date.parse(startOf(today)) - hours * 3600000).toISOString();
+  const entry = (id, kind, amount, name, when, more) => ({ id: `${kind === 'buy' ? 'buy' : 'money'}-sample-${today}-${id}`, kind, amount, name, at: when, ...more });
+  const entries = [
+    entry('start', 'salary', 9800, null, startOf(last), { from: last }),
+    entry('vault', 'vault', 12500, null, startOf(last)),
+    entry('1', 'buy', 1249, 'Bike shop', at(76.4)),
+    entry('2', 'buy', 312.5, 'Supermarket', at(54.1)),
+    entry('3', 'buy', 45, 'Coffee bar', at(39.7)),
+    entry('4', 'buy', 164, 'Bookshop', at(8.3)),
+    entry('5', 'buy', 86, 'Bakery', at(5.6)),
+  ].filter((e) => e.kind !== 'buy' || e.at >= startOf(last));
+  const costs = [
+    { id: 'friend', name: 'Pay back Robin', amount: 500, day: null, since: last },
+    { id: 'music', name: 'Music', amount: 99, day: 8, since: last },
+    { id: 'phone', name: 'Phone', amount: 149, day: 28, since: last },
+  ];
+  for (const { id, name, amount, day: n } of costs.filter((cost) => cost.day)) {
+    const due = `${today.slice(0, 8)}${String(n).padStart(2, '0')}`;
+    if (due >= last && due <= today) entries.push({ id: `fix-${id}-${today.slice(0, 7)}`, kind: 'fix', amount, name, at: startOf(due) });
+  }
+  return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)), costs, paydays: plainPaydays(today) };
 }

@@ -39,6 +39,11 @@ node tools/stamp.mjs
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
 | `js/character.js` | From what happened each day to the five stats, and the line under each of today's moves |
 | `js/character-screen.js` | The Character tab: the portrait, the five stats as rings, and "Today's moves" |
+| `js/money.js` | My real cash: what is left until payday, the savings, the monthly payments. Only sums |
+| `js/wallet.js` | That cash in this browser: the script's log, with my own changes on top |
+| `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
+| `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the lock |
+| `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
 | `js/silhouettes.js`, `js/skies.js` | The five bodies and the four skylines, until there are images |
@@ -57,8 +62,9 @@ node tools/stamp.mjs
 | `js/icons.js` | Icons |
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
+| `sounds/register.wav` | The cash register of PAYDAY, made for this app |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the security, the character, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
+| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -88,7 +94,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `activeFrom` | string or null | The day it stops being upcoming: `dueDate`, or 3 days before for what can be paid early. Null: right away |
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
-| `source` | string | `calendar` `email` `reminder` `work`. Stored, never shown |
+| `source` | string | `calendar` `email` `reminder` `work` `money`. Stored, never shown |
 
 `travel` is `{ mode, departs, number, to }`:
 
@@ -131,6 +137,17 @@ from an hour before to an hour after, day in between, and night.
 
 Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
 weeks in a row give a badge and a glow at 2, 4 and 8.
+
+## Cash
+
+My real money, in kroner, apart from the game's $. The script keeps a log, and `js/money.js` adds it up.
+
+- **Spendable** is the last salary or the last look at my account, minus every purchase and payment after it.
+- A **salary** counts from the start of payday, so what I spent that day before entering it comes off too.
+- The **vault** is the last number I typed.
+- **A monthly payment** with a day comes off by itself. Without one it's a `bill` mission with the id
+  `pay-<payment>-<payday>`, and finishing it does both: the reward in the game, and the amount off my cash.
+- **Undo** marks an entry and doesn't delete it.
 
 ## Which emails become missions
 
@@ -184,7 +201,7 @@ After `newKey`, the old key works for 7 more days. Answers to it also have `oldK
 last day.
 
 - **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, shifts,
-  home, office, name, job, drive, left, stars, text }`.
+  home, office, name, job, costs, money, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
@@ -194,6 +211,11 @@ last day.
   - `log` is `{ since, date, days }`, with what counts for the character:
     `{ "2026-12-14": { gym, meal, work, shift, plans, sleep, off } }`. The first five are how many,
     `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
+  - `money` is `{ entries, paydays }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
+    in `Code.gs` for the kinds. `paydays` has the last one and the next three.
+  - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
+  - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
+    one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
   - `shifts` is `{ from: "09:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
     holidays, trips and days off.
   - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
@@ -222,6 +244,10 @@ last day.
   - Only `title` (and `start` for events) is required. Dates are ISO 8601.
   - `{ "sleep": [{ start, end, value }] }` has the samples from Apple Health, and returns
     `{ ok, sleep, samples }`: the hours asleep last night, or null, and how many samples came in.
+  - `{ "store": "Netto", "amount": "86,00 kr.", "time": "2026-12-14T12:30" }` is a purchase, at most 2,000
+    characters. `amount` can be a whole text; the first amount counts, and it has to be in kroner. Without a
+    time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`. `isNew` is false when the same
+    store, amount and minute was there already.
   - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 
@@ -231,7 +257,7 @@ last day.
 has to be added there too. `CLAUDE.md` has the rules, under "Security".
 
 This repo holds only code and made-up sample data. Never commit real missions, the
-Apps Script URL, the secret key, my employer's name or the images.
+Apps Script URL, the secret key, my employer's name, my monthly payments or the images.
 
 ## Credits
 

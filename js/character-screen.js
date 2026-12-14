@@ -1,5 +1,6 @@
-// The CHARACTER tab: the portrait, my name with the cash and the stars, the five stats as rings, and
+// The CHARACTER tab: the portrait, my name with the stars, my cash, the five stats as rings, and
 // today's moves.
+import { cashRow } from './cash-screen.js';
 import { advice, collect, dayOf, movesDone, stats, streakLevel, streakText } from './character.js';
 import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js';
 import { html, raw, render } from './html.js';
@@ -187,7 +188,7 @@ function moves(s, missions) {
 let before = {}; // where the rings were, so they can move from there
 let shownInfo = '';
 
-export function renderCharacter({ cash, level, missions }) {
+export function renderCharacter({ level, missions }) {
   const s = getStats();
   if (imagesReady()) showPortrait(s.stage); // or the drawing would show first
   showSky();
@@ -199,12 +200,10 @@ export function renderCharacter({ cash, level, missions }) {
       <h2>${name}</h2>
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
-    <div class="who-game">
-      <span class="cash">${cash}</span>
-      <span class="stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
-        ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 18, 2)}${svg('star', 18, 2)}</span>`)}
-      </span>
+    <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
+      ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 15, 2)}${svg('star', 15, 2)}</span>`)}
     </div>
+    ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
     <div class="moves-top"><h3>Today’s moves</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>`;

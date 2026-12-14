@@ -1,5 +1,5 @@
 // The MapLibre map: my arrow, the mission blips and the waypoint line.
-import { CATEGORIES, MAP } from './config.js';
+import { ARRIVAL, CATEGORIES, MAP } from './config.js';
 import { distanceKm } from './geo.js';
 import { icon } from './icons.js';
 import { mapStyle } from './map-style.js';
@@ -90,6 +90,22 @@ export async function createMap(container, { start, onBlip, onBackground }) {
   }
   map.on('style.load', drawWaypoint); // 'load' waits for the streets, which never come offline
 
+  // The dashed circle around the nearest mission: inside it, the mission finishes by itself.
+  let reach = null;
+  function drawReach() {
+    const north = ARRIVAL.nearM / 111320; // metres in a degree
+    const east = reach && north / Math.cos((reach.lat * Math.PI) / 180);
+    const features = reach ? [{
+      type: 'Feature', properties: {},
+      geometry: { type: 'Polygon', coordinates: [Array.from({ length: 65 }, (_, i) => {
+        const angle = ((i % 64) / 64) * 2 * Math.PI;
+        return [reach.lng + east * Math.sin(angle), reach.lat + north * Math.cos(angle)];
+      })] },
+    }] : [];
+    map.getSource('reach')?.setData({ type: 'FeatureCollection', features });
+  }
+  map.on('style.load', drawReach);
+
   // Show me and the blip together in the free strip above the card. On a very
   // short screen, or when I'm far away, just centre the blip in that strip.
   function frameSelected() {
@@ -166,6 +182,12 @@ export async function createMap(container, { start, onBlip, onBackground }) {
       for (const [id, { element }] of blips) element.classList.toggle('selected', id === mission?.id);
       drawWaypoint();
       if (mission) frameSelected();
+    },
+
+    setReach(spot) {
+      if (reach?.lat === spot?.lat && reach?.lng === spot?.lng) return;
+      reach = spot && { lat: spot.lat, lng: spot.lng };
+      drawReach();
     },
 
     setMe(position) {

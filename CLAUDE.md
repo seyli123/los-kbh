@@ -24,6 +24,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
 | Extra: the stats as rings, and "Today's moves" | Built (14 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: real cash, the Cash screen, and missions that finish by being there | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, fill in their cash and monthly payments, and make `Missions Purchase`** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -37,6 +38,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Morning`** runs it in the morning and shows the notification.
 - **`Missions Sleep`** posts last night's sleep, at fixed times and when the owner closes one of those
   apps. It runs silently.
+- **`Missions Purchase`** will post each Revolut purchase, from its notification. Not made yet.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
@@ -44,7 +46,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
   missions, or personal data (email addresses, home or office address, the owner's employer, names from
-  emails, the character and skyline images). Also not what the owner's appointments, trips or days are like.
+  emails, the character and skyline images, amounts of real money, who or what the owner pays every month). Also not what the owner's appointments, trips or days are like.
   Examples and sample data must be made up. `tests/security.test.mjs` looks for keys and email addresses,
   but it can't recognise the rest.
 - **Ask before committing and pushing,** unless the owner's message already says to. A push to
@@ -169,6 +171,20 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Limits** on requests, POST bodies and emails, see "Security" below.
 - **A Content-Security-Policy** in `index.html`, and no JSONP any more.
 - **`tests/security.test.mjs`** for the app and the repo. The script's tests are in `tests/code.test.mjs`.
+
+## What came after the rings: cash
+
+- **Real money on the CHARACTER tab,** in kroner: spendable and the vault, with the stars under the name. The
+  game's $ is on the other tabs. Tapping the number opens the Cash screen (`js/cash-screen.js`).
+- **The log** ("My cash" in `Code.gs`, `js/money.js`, `js/wallet.js`): salary, purchases, monthly payments,
+  savings. Each can be undone, the last one first.
+- **`Missions Purchase`** posts `{ store, amount, time }` (`savePurchase_`, `kroner_`).
+- **Monthly payments** in the settings (`COSTS`): by themselves on a day, or as a mission before payday.
+- **Effects** (`js/effects.js`): the counting number, "−86 kr", PAYDAY with `sounds/register.wav`, orange at
+  `CASH.low`, the lock. Off with Reduce Motion, except the colour.
+- **Being there** (`js/arrival.js`, `noticeArrival`): within 100 m of a mission of today, it completes with
+  10 seconds to undo. With a chip and a dashed circle on the map.
+- **Why the app wants the location** (`explainLocation`) comes before the iPhone asks, once.
 
 ## Decisions
 
@@ -342,6 +358,42 @@ Where these differ from the original brief, these win.
   were tapped in another browser say it too.
 - **The tab bar has the text under the icon,** because three tabs don't fit next to each other.
 
+### Cash
+
+- **The owner's monthly payments, with their names and amounts, are settings,** because the repo is public. The
+  owner named some in the request; don't write them in code, tests, docs or a commit message.
+- **The script keeps the log, the app adds it up,** like the character. So two browsers can't disagree, and it
+  works offline. `overview` in `js/money.js` is the only place with the sums.
+- **One property per entry** (`money:<id>`), like the finished missions. Undoing only marks it: a purchase that
+  iOS sends again, or a monthly payment, would come back otherwise.
+- **The salary counts from the start of payday,** so a late answer doesn't lose what was spent in between. One
+  that came early counts from that moment. `set` ("Correct it") also counts from that moment.
+- **"Set your cash" and "Correct it"** weren't asked for. Without a first number there is nothing to subtract
+  from before the first payday, and purchases in another currency need it.
+- **Payday only moves for a weekend,** as the owner said. Moving back skips holidays. On 25 December it stays the
+  25th, though banks are closed then; that's why the salary can be entered up to 5 days early.
+- **`plainPaydays` is for the demo and an older script.** It doesn't know the holidays.
+- **A payment that I make myself is a normal `bill` mission.** `toggle` and `pay` in `js/app.js` do both: the game
+  and the log. An unpaid one is overdue like any bill, with a star. The Cash screen can finish it early.
+- **The first amount in the text counts,** because the balance can come after it. Not in kroner: refused,
+  because taking the next number would be wrong. Never guess a rate.
+- **What changed while I was on another tab moves when I get there** (`seen` in `js/cash-screen.js`).
+- **The sound uses Web Audio as "ambient",** so the silent switch mutes it. An `<audio>` element would play
+  anyway. It was made with a script for this app, so there is no licence. It needs a tap first (`wakeSound`),
+  and WebKit can take longer to wake than to read the file.
+- **iOS 27 has a notification trigger;** nobody has tried it with Revolut. The Wallet trigger is the other way.
+
+### Being there
+
+- **The position never leaves the phone.** A test checks that no file with a `fetch` knows it. The map's
+  streets are downloaded for the area on the screen, as before.
+- **Only missions of today, as asked:** not the overdue ones, and not a parcel with a later last day. The time of
+  day doesn't matter, so one next to home completes in the morning.
+- **Only with a position from since the app came to the front** (`meIsFresh`), or yesterday's would count.
+  And only when it's precise to 100 m.
+- **Not again after an undo** that day (`dontCompleteAgain`), also when undone in the list.
+- **It waits while something else is open,** except its own card.
+
 ### Safehouse and upcoming
 
 - **The home address** is only in `localStorage` (`missions.home.v1`) and in Script Properties
@@ -502,6 +554,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Cash and being there:** the owner tests it. Not tried for real: `Missions Purchase` with Revolut's notification
+(the wording isn't known, so the title and body could be the other way around), the sound and the silent
+switch, and arriving somewhere with the phone.
+
 **Security:** the owner pastes `Code.gs`, deploys it as a new version, runs `newKey` and puts the new key in the app
 and both shortcuts (`SETUP.md`, "Change the key"). Not tried for real: the app without JSONP on the iPhone. The
 version before fell back to it without telling, so nobody knows if it ever did. If the app says "No answer" there,
@@ -585,6 +641,10 @@ an image, a new key, and everything that can go wrong with an answer. In Chromiu
 WebKit crashed on drawing the map in that Codespace, also with the version before, so there only the map library's
 loading and a worker were checked. It also only starts with `headless: false` and `xvfb-run` there. Playwright adds a
 CORS header to a faked answer, unless it already has one.
+
+Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
+no data, a live purchase, two browsers, offline, payday (with the clock on 25 December), an older script, HTML in a
+store and a payment, Reduce Motion, arriving, undoing and arriving again. The map and its circle only in Chromium.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

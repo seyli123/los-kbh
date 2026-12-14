@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
 
-const { connect, forget, getCached, getHome, getMine, getSettings, getSlept, noteChange, parseConnection, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
+const { connect, forget, getCached, getHome, getMine, getSettings, getMoneyChanges, getSlept, noteChange, noteMoney, parseConnection, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
 const { allDone, complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
@@ -343,4 +343,44 @@ test('the office and the name go with the connection', async () => {
   assert.equal(getMine('name'), 'Robin');
   forget();
   assert.deepEqual(['home', 'office', 'name', 'job'].map(getMine), ['', '', '', '']);
+});
+
+/* ---------- My cash ---------- */
+
+const money = (amount) => ({ at: '2026-12-14T10:00:00.000Z', kind: 'set', amount });
+const knowsCash = (log) => (params) => {
+  for (const { id, ...entry } of JSON.parse(params.money || '[]')) log[id] = entry;
+  return { ...script(params), money: { entries: Object.entries(log).map(([id, entry]) => ({ id, ...entry })), paydays: [] } };
+};
+
+test('sends the changes of my cash until the script has them', async () => {
+  noteMoney('money-a', money(5));
+  await sync();
+  assert.deepEqual(Object.keys(getMoneyChanges()), ['money-a'], 'an older script does not take them');
+  const log = {};
+  answer = knowsCash(log);
+  for (let i = 0; i < 14; i++) noteMoney(`money-${i}`, money(i));
+  requests = [];
+  await sync();
+  assert.equal(Object.keys(log).length, 15);
+  assert.equal(requests.length, 2, 'at most 10 at once');
+  assert.deepEqual(getMoneyChanges(), {});
+  assert.equal(getCached().money.entries.length, 15);
+});
+
+test('keeps a change of my cash that I made during a sync', async () => {
+  const log = {};
+  noteMoney('money-a', money(5));
+  const first = knowsCash(log);
+  answer = (params) => { answer = knowsCash(log); noteMoney('money-a', { ...money(5), undone: true }); return first(params); };
+  await sync();
+  assert.equal(log['money-a'].undone, true);
+  assert.deepEqual(getMoneyChanges(), {});
+});
+
+test('forgetting the connection also forgets my cash', () => {
+  noteMoney('money-a', money(5));
+  setMine('costs', '[]');
+  forget();
+  assert.ok(![...saved.keys()].some((k) => /money|costs/.test(k)));
 });

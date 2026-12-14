@@ -1,5 +1,5 @@
-// 24x24 stroke icons. From Lucide (ISC licence, lucide.dev), except `tooth` and `bike`,
-// which are drawn for this app. Add one here, then use its name in config.js.
+// 24x24 stroke icons. From Lucide (ISC licence, lucide.dev), except `tooth`, `bike` and
+// `target`, which are drawn for this app. Add one here, then use its name in config.js.
 const PATHS = {
   scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
   tooth: '<path d="M12 5.6C10.6 4.4 9 3.5 7.2 3.5 4.6 3.5 3 5.6 3 8.3c0 2.5 1 3.9 1.6 5.9.6 2.1.6 6.8 2.6 6.8 2.1 0 1.6-6 4.8-6s2.7 6 4.8 6c2 0 2-4.7 2.6-6.8.6-2 1.6-3.4 1.6-5.9 0-2.7-1.6-4.8-4.2-4.8-1.8 0-3.4.9-4.8 2.1z"/>',
@@ -30,6 +30,7 @@ const PATHS = {
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  target: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4"/><path d="M12 18v4"/><path d="M2 12h4"/><path d="M18 12h4"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   back: '<path d="m15 18-6-6 6-6"/>',

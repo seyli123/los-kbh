@@ -24,6 +24,7 @@ export const mapStyle = {
   sources: {
     osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
     waypoint: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    reach: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
     { id: 'land', type: 'background', paint: { 'background-color': c.land } },
@@ -40,6 +41,9 @@ export const mapStyle = {
     road('minor', ['minor', 'service', 'track'], width(0.3, 1.5, 12), { minzoom: 11.5, paint: { 'line-opacity': 0.8 } }),
     road('major', ['tertiary', 'secondary', 'primary', 'trunk'], width(1.2, 4, 22)),
     road('motorway', ['motorway'], width(2, 5, 26)),
+    { id: 'reach-area', type: 'fill', source: 'reach', paint: { 'fill-color': c.reach, 'fill-opacity': 0.07 } },
+    { id: 'reach', type: 'line', source: 'reach',
+      paint: { 'line-color': c.reach, 'line-width': 1.6, 'line-opacity': 0.85, 'line-dasharray': [3, 2.4] } },
     { id: 'waypoint-glow', type: 'line', source: 'waypoint',
       layout: { 'line-cap': 'round' },
       paint: { 'line-color': c.waypoint, 'line-width': 12, 'line-opacity': 0.22, 'line-blur': 8 } },

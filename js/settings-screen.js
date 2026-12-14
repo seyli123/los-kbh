@@ -4,8 +4,10 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
+import { amountFrom } from './money.js';
 import { isLooking, isMissing } from './places.js';
 import { ago } from './status.js';
+import { getCosts } from './wallet.js';
 import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, parseConnection, setMine, useDemo } from './sync.js';
 
 export const PROBLEMS = {
@@ -14,6 +16,7 @@ export const PROBLEMS = {
   key: 'Wrong key. Copy it again from Script Properties.',
   unreachable: 'No answer. Check the address, and that the web app’s access is set to “Anyone”.',
   offline: 'You’re offline.',
+  costs: 'A monthly payment needs a name and an amount.',
   server: 'The script answered, but something went wrong there. Run checkSetup in Apps Script.',
   busy: 'Too many requests at once. Wait a minute and try again.',
 };
@@ -54,6 +57,28 @@ const imageTiles = (list) => list.map(({ id, label }) => {
     ${image && html`<button type="button" data-remove="${id}" aria-label="Remove the image for ${label}">Remove</button>`}
   </div>`;
 });
+
+// My monthly payments, one row each. Without a day it's a mission.
+const costRow = ({ id, name, amount, day }) => html`
+  <div class="cost-row" data-cost="${id}">
+    <input data-cost-name type="text" autocomplete="off" autocapitalize="sentences" maxlength="40" placeholder="Name" aria-label="Name" value="${name}">
+    <input data-cost-amount type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="kr" aria-label="Amount in kr" value="${amount}">
+    <select data-cost-day aria-label="When">
+      <option value="">I pay it</option>
+      ${Array.from({ length: 31 }, (_, i) => html`<option value="${i + 1}" ${raw(day === i + 1 ? 'selected' : '')}>Day ${i + 1}</option>`)}
+    </select>
+    <button type="button" data-remove-cost="${id}" aria-label="Remove ${name || 'this one'}">${raw(icon('close', 16, 2.4))}</button>
+  </div>`;
+const newCost = () => ({ id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join(''), name: '', amount: '', day: null });
+// What is in the rows. An amount that isn't one becomes NaN.
+const costsIn = (form) => [...form.querySelectorAll('[data-cost]')].map((row) => {
+  const typed = row.querySelector('[data-cost-amount]').value.trim();
+  return {
+    id: row.dataset.cost, name: row.querySelector('[data-cost-name]').value.trim().replace(/\s+/g, ' '),
+    amount: typed ? amountFrom(typed) ?? NaN : '', day: Number(row.querySelector('[data-cost-day]').value) || null,
+  };
+});
+const MAX_COSTS = 12; // Code.gs keeps no more
 
 const driveStatus = () => (!hasImages() ? '' : isAllSent() ? 'All images are in your Google Drive too.'
   : 'Not all images are in your Google Drive yet. If this stays, run checkSetup in Apps Script and allow Google Drive.');
@@ -97,7 +122,13 @@ export function openSettings({ firstRun = false } = {}) {
         <input name="nickname" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="24"
                placeholder="Player One" value="${mine.name}">
       </label>
-      ${live && html`<fieldset class="settings-images">
+      ${live && html`<fieldset class="settings-costs">
+        <legend>Monthly payments</legend>
+        <p class="settings-hint">“I pay it” makes it a mission, due the day before payday. With a day, it comes off your cash by itself.</p>
+        <div data-costs>${getCosts().map(costRow)}</div>
+        <button type="button" class="button" data-do="add-cost">Add a payment</button>
+      </fieldset>
+      <fieldset class="settings-images">
         <legend>Character images</legend>
         <div class="image-tiles" data-tiles="stages">${imageTiles(STAGES)}</div>
         <p class="settings-hint">One for each body, from skinny to buff. Upright images fit best. A see-through PNG or a plain dark background lets the skyline show.</p>
@@ -112,7 +143,7 @@ export function openSettings({ firstRun = false } = {}) {
       <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
       ${saved?.url && html`<button type="button" class="button quiet" data-do="forget">Forget this connection</button>`}
-      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, names and job are also saved in your own script, and the images in your own Google Drive.</p>
+      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, names, job, payments and cash are also saved in your own script, and the images in your own Google Drive.</p>
     </form>`);
 
   const form = screen.querySelector('form');
@@ -134,6 +165,15 @@ export function openSettings({ firstRun = false } = {}) {
 
     form.addEventListener('click', (event) => {
       const action = event.target.closest('[data-do]')?.dataset.do;
+      const gone = event.target.closest('[data-remove-cost]');
+      if (gone) gone.closest('[data-cost]').remove();
+      if (action === 'add-cost' && form.querySelectorAll('[data-cost]').length < MAX_COSTS) {
+        const box = document.createElement('div');
+        render(box, costRow(newCost()));
+        const row = box.firstElementChild;
+        form.querySelector('[data-costs]').append(row);
+        row.querySelector('input').focus();
+      }
       if (action === 'close') close(imagesChanged);
       if (action === 'demo') { useDemo(); close(true); }
       if (action === 'forget') { forget(); close(true); }
@@ -173,6 +213,17 @@ export function openSettings({ firstRun = false } = {}) {
         const changed = Object.fromEntries(Object.entries(typed)
           .map(([name, text]) => [name, text.trim().replace(/\s+/g, ' ')])
           .filter(([name, text]) => text !== mine[name]));
+        if (live) {
+          const costs = costsIn(form).filter((cost) => cost.name || cost.amount !== '');
+          if (costs.some((cost) => !cost.name || !(cost.amount > 0))) throw new SyncError('costs');
+          const plain = (list) => JSON.stringify(list.map(({ id, name, amount, day }) => ({ id, name, amount, day })));
+          const before = getCosts();
+          // `since` is the script's: when I added it, or changed its day.
+          if (plain(costs) !== plain(before)) {
+            const since = (cost) => before.find((old) => old.id === cost.id && old.day === cost.day)?.since;
+            changed.costs = costs.length ? JSON.stringify(costs.map((cost) => ({ ...cost, since: since(cost) }))) : '';
+          }
+        }
         if (live && connection.url === saved.url && connection.key === saved.key) {
           // Nothing to connect, so this also works offline.
           Object.entries(changed).forEach(([name, text]) => setMine(name, text));

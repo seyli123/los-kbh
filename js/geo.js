@@ -1,7 +1,8 @@
 // My position, and how long it takes to get somewhere.
 import { TRAVEL } from './config.js';
 
-// Calls onPosition({lat, lng, heading}) on every fix; heading is null when standing still.
+// Calls onPosition({lat, lng, heading, accuracy}) on every fix; heading is null when standing still,
+// and accuracy is in metres.
 // Returns a function that stops it.
 export function watchPosition(onPosition, onError) {
   if (!navigator.geolocation) { onError(); return () => {}; }
@@ -10,6 +11,7 @@ export function watchPosition(onPosition, onError) {
       lat: coords.latitude,
       lng: coords.longitude,
       heading: Number.isFinite(coords.heading) ? coords.heading : null,
+      accuracy: Number.isFinite(coords.accuracy) ? coords.accuracy : null,
     }),
     (error) => onError(error),
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },

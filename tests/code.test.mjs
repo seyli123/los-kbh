@@ -1657,3 +1657,150 @@ test('tells the next working days, without holidays, trips and days off', () => 
   ] });
   assert.deepEqual(server().get().shifts.days, [], 'without a job');
 });
+
+/* ---------- My cash ---------- */
+
+const COSTS = [{ id: 'friend01', name: 'Pay back Robin', amount: 500, day: null }, { id: 'music001', name: 'Music', amount: 99, day: 16 }];
+const withCosts = (costs) => ({ key: KEY, costs: JSON.stringify(costs) });
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test('a purchase is taken off once, with the store, the amount and the time', () => {
+  const s = server();
+  const body = { store: ' Netto ', amount: 'Paid 86,50 kr. · Balance: 1.200 kr', time: `${TODAY}T08:30:00+01:00` };
+  assert.deepEqual(s.post(body), { ok: true, store: 'Netto', amount: 86.5, isNew: true });
+  assert.deepEqual(s.post(body), { ok: true, store: 'Netto', amount: 86.5, isNew: false }, 'a retry');
+  s.post({ store: 'Netto', amount: 86.5, time: '08:45' });
+  const { entries } = s.get().money;
+  assert.deepEqual(entries.map(({ id, ...e }) => e), [
+    { at: `${TODAY}T07:30:00.000Z`, kind: 'buy', amount: 86.5, name: 'Netto' },
+    { at: `${TODAY}T07:45:00.000Z`, kind: 'buy', amount: 86.5, name: 'Netto' },
+  ]);
+  assert.deepEqual(s.post({ store: 'Netto', amount: '10 kr' }, { key: 'wrong' }), { ok: false, error: 'unauthorized' });
+});
+
+test('reads amounts in kroner, and refuses the rest', () => {
+  const { context } = server();
+  for (const [text, amount] of [['86', 86], [86.5, 86.5], ['-86.50', 86.5], ['1.249', 1249], ['1,249.00', 1249], ['1.249,5', 1249.5], ['kr 86,00', 86], ['86 kr.', 86], ['DKK 1,249.00', 1249],
+    ['1 249,00 kr', 1249], ['You paid kr. 45 at Café 22', 45], ['💳 Købt for 312,50 DKK', 312.5]]) assert.equal(context.kroner_(text), amount, String(text));
+  for (const text of ['', null, 'Netto', '0', '€12.50', 'Paid $9.99 at Shop. Balance 900 kr', 'SEK 100', '99999999 kr', { a: 1 }]) assert.throws(() => context.kroner_(text), /amount/i, String(text));
+});
+
+test('a time that makes no sense is now', () => {
+  const { context } = server();
+  const now = `${TODAY}T08:00:00.000Z`;
+  for (const value of [undefined, '', 'yesterday', '2025-01-01T10:00', '12/11/2026, 10:00', `${TODAY}T23:00`, '23:15']) assert.equal(context.purchasedAt_(value), now, String(value));
+  assert.equal(context.purchasedAt_('2026-12-13T22:15'), '2026-12-13T21:15:00.000Z');
+  const s = server();
+  s.later(40000);
+  assert.equal(s.context.purchasedAt_(`${TODAY}T09:00`), `${TODAY}T08:00:40.000Z`, 'this minute is now');
+});
+
+test('a purchase that is too big or wrong changes nothing, and is not in the log', () => {
+  const s = server();
+  for (const [body, reason] of [[{ store: 'x'.repeat(3000), amount: '1 kr' }, /too big/], [{ store: 'Secret shop' }, /no amount/], [{ store: 'Secret shop', amount: 'Secret' }, /no amount/]]) {
+    const answer = s.post(body);
+    assert.equal(answer.error, 'refused');
+    assert.match(answer.reason, reason);
+  }
+  assert.deepEqual(s.get().money.entries, []);
+  assert.doesNotMatch(s.logged(), /Secret/);
+  for (let i = 0; i < 1500; i++) s.props.set(`money:buy-x${i}`, '{"at":"2026-12-14T07:00:00.000Z","kind":"buy","amount":1}');
+  assert.match(s.post({ store: 'Netto', amount: '1 kr' }).reason, /Too many/);
+});
+
+test('keeps what the app changed, and undoing only marks it', () => {
+  const s = server();
+  const send = (...changes) => s.get({ key: KEY, money: JSON.stringify(changes) }).money.entries;
+  const salary = { id: 'money-abc1', at: `${TODAY}T07:00:00.000Z`, kind: 'salary', amount: 20000, from: TODAY };
+  assert.deepEqual(send(salary), [salary]);
+  assert.deepEqual(send(salary), [salary], 'sent twice');
+  s.post({ store: 'Netto', amount: '86 kr' });
+  const buy = s.get().money.entries.at(-1);
+  send({ id: buy.id, undone: true, amount: 1 });
+  assert.deepEqual(s.get().money.entries.at(-1), { ...buy, undone: true });
+  s.post({ store: 'Netto', amount: '86 kr' });
+  assert.equal(s.get().money.entries.at(-1).undone, true, 'a retry does not bring it back');
+  const before = s.get().money.entries;
+  for (const bad of [{ ...salary, id: 'KEY' }, { ...salary, id: 'done:x' }, { ...salary, id: 'money-x', kind: 'buy' }, { ...salary, id: 'buy-x' }, { ...salary, id: 'money-y', amount: '5' },
+    { ...salary, id: 'money-y', amount: -5 }, { ...salary, id: 'money-y', at: 'x' }, { id: 'money-none', undone: true }, null, 5]) assert.deepEqual(send(bad), before, JSON.stringify(bad));
+  for (const text of ['x', '{}', 'null', '[[]]']) assert.equal(s.get({ key: KEY, money: text }).ok, true);
+  assert.equal(s.props.get('KEY'), KEY);
+});
+
+test('payday is the 25th, or the last business day before it in a weekend', () => {
+  const { context } = server();
+  assert.deepEqual(plain(context.paydays_('2026-12-14')), ['2026-11-25', '2026-12-25', '2027-01-25', '2027-02-25']);
+  assert.deepEqual(plain(context.paydays_('2026-12-25')), ['2026-12-25', '2027-01-25', '2027-02-25', '2027-03-25']);
+  assert.equal(context.paydayIn_(2026, 7), '2026-07-24', 'a Saturday');
+  assert.equal(context.paydayIn_(2026, 10), '2026-10-23', 'a Sunday');
+  assert.equal(context.paydayIn_(2035, 3), '2035-03-21', 'Easter Sunday: not Good Friday or Maundy Thursday');
+  assert.deepEqual(plain(context.paydays_('2026-07-24')).slice(0, 2), ['2026-07-24', '2026-08-25']);
+});
+
+test('a monthly payment goes by itself on its day, once', () => {
+  const s = server();
+  assert.deepEqual(JSON.parse(s.get(withCosts(COSTS)).costs), COSTS.map((c) => ({ ...c, since: TODAY })));
+  assert.equal(s.get().money.entries.length, 0);
+  s.later(2 * 86400000);
+  s.context.refresh();
+  const [entry] = s.get().money.entries;
+  assert.deepEqual(entry, { id: 'fix-music001-2026-12', at: '2026-12-15T23:00:00.000Z', kind: 'fix', amount: 99, name: 'Music' });
+  s.get({ key: KEY, money: JSON.stringify([{ id: entry.id, undone: true }]) });
+  s.context.refresh();
+  assert.deepEqual(s.get().money.entries.map((e) => e.undone), [true], 'undone stays undone');
+  // Not for a day before I added it, and on the last day of a short month.
+  s.get(withCosts([{ ...COSTS[1], id: 'early001', day: 3 }, { ...COSTS[1], id: 'late0001', day: 31 }]));
+  s.later(75 * 86400000); // 1 March
+  s.context.refresh();
+  assert.deepEqual(s.get().money.entries.map((e) => e.id).sort(), ['fix-early001-2027-02', 'fix-late0001-2027-02']);
+});
+
+test('one that I pay myself is a mission, due before payday', () => {
+  const s = server();
+  const id = 'pay-friend01-2026-12-25';
+  has(s.get(withCosts(COSTS)), { missions: [] });
+  s.later(86400000 * 4);
+  const [soon] = s.get().upcoming;
+  has(soon, { id, title: 'Pay back Robin', category: 'bill', dueDate: '2026-12-24', activeFrom: '2026-12-21', cost: '500 kr' });
+  s.later(86400000 * 3);
+  assert.equal(s.get().missions[0].id, id);
+  s.later(86400000 * 5); // the day after payday
+  has(s.get(), { stars: 1, left: 1 });
+  const paid = s.get({ key: KEY, done: `${id}.150.1797500000`, money: JSON.stringify([{ id, at: `${TODAY}T07:00:00.000Z`, kind: 'paid', amount: 500, name: 'Pay back Robin' }]) });
+  has(paid, { stars: 0, left: 0, cash: 150 });
+  assert.equal(paid.money.entries[0].kind, 'paid');
+  assert.ok(paid.done[id]);
+});
+
+test('monthly payments that make no sense are left out', () => {
+  const s = server();
+  s.get(withCosts(COSTS));
+  const before = s.get().costs;
+  for (const costs of ['x', '{}', '5']) assert.equal(s.get({ key: KEY, costs }).costs, before);
+  const [cost] = JSON.parse(s.get(withCosts([{ id: 'ok001234', name: '<b>x</b>', amount: 1.005, day: 45 }, { id: '../x', name: 'a', amount: 1 }, { id: 'ok001235', name: '', amount: 1 }, { id: 'ok001236', name: 'a', amount: '1' }, null])).costs);
+  assert.deepEqual([cost.name, cost.amount, cost.day], ['<b>x</b>', 1, null]);
+  assert.equal(s.get({ key: KEY, costs: '' }).costs, '');
+});
+
+test('forgets old purchases, but nothing that still counts', () => {
+  const s = server();
+  const put = (id, at, more) => s.props.set(`money:${id}`, JSON.stringify({ at: `${at}T10:00:00.000Z`, kind: 'buy', amount: 1, ...more }));
+  put('money-vault0', '2026-01-01', { kind: 'vault' });
+  put('buy-old', '2026-09-01');
+  put('money-start', '2026-09-20', { kind: 'set' });
+  put('buy-counts', '2026-09-21');
+  s.context.refresh();
+  assert.deepEqual(s.get().money.entries.map((e) => e.id), ['money-vault0', 'money-start', 'buy-counts']);
+  put('money-start2', '2026-12-01', { kind: 'set' });
+  s.context.refresh();
+  assert.deepEqual(s.get().money.entries.map((e) => e.id), ['money-vault0', 'money-start2']);
+});
+
+test('checkSetup tells about my cash without the amounts', () => {
+  const s = server();
+  s.get(withCosts([{ ...COSTS[0], amount: 4321 }]));
+  s.post({ store: 'Secret shop', amount: '8765 kr' });
+  s.context.checkSetup();
+  assert.match(s.logged(), /Cash: the next payday is 2026-12-25, 1 monthly payments, 1 purchases, the last one on 2026-12-14 09:00/);
+  assert.doesNotMatch(s.logged(), /4\.?321|8\.?765|Secret shop/);
+});

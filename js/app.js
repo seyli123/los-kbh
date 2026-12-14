@@ -1,5 +1,7 @@
 import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
-import { ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
+import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
+import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
+import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
@@ -17,12 +19,14 @@ import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPos
 import { swipeDown } from './swipe.js';
 import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
+import { addSalary, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } from './wallet.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
 const card = $('#card');
 const banner = $('#banner');
 const settings = $('#settings');
+const arrival = $('#arrival');
 
 const state = {
   tab: 'map',
@@ -31,6 +35,7 @@ const state = {
   selectedId: null, // a mission id, or SAFEHOUSE, OFFICE, LOCATION or SLEEP while that card is open
   from: null,       // SAFEHOUSE or OFFICE, when the open mission was picked from that list
   me: null,
+  meIsFresh: false, // a position from since I opened the app or came back to it
   locationOff: false,
   locationHelpSeen: false, // then the pill has made its point
   mapFailed: false,
@@ -59,6 +64,8 @@ const OFFICE = 'office';
 const LOCATION = 'location-help';
 const SLEEP = 'sleep';
 const ASKED_KEY = 'missions.askedSleep.v1'; // the last day with the sleep card
+const ASKED_SALARY_KEY = 'missions.askedSalary.v1'; // the last payday with the question
+const LOCATION_KEY = 'missions.location.v1'; // 'yes' or 'no', once I've read why the app wants it
 
 /* ---------- Header and tabs ---------- */
 
@@ -86,7 +93,8 @@ function renderHud() {
     render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
   countCash();
-  if (state.tab === 'character') renderCharacter({ cash: dollars(getCash()), level, missions: state.missions });
+  if (state.tab === 'character') renderCharacter({ level, missions: state.missions });
+  refreshCash({ synced: lastSync() });
   renderTrip();
   renderPill();
 }
@@ -158,7 +166,7 @@ function situation() {
     problem: state.syncProblem,
     listTime: lastSync(),
     oldKey: isLive() && getCached()?.oldKey,
-    locationOff: state.locationOff && !state.locationHelpSeen,
+    locationOff: state.locationOff && !state.locationHelpSeen && state.selectedId !== LOCATION,
     allDone: hasList() && !countLeft(state.missions),
   };
 }
@@ -180,10 +188,11 @@ function act(action) {
   if (action === 'retry') syncNow();
   else if (action === 'settings') changeSettings();
   else if (action === 'map') loadMap();
-  else if (action === 'location') openLocationHelp();
+  else if (action === 'location') openLocationCard();
   else if (action === 'locate') {
-    closeCard();
+    write(LOCATION_KEY, 'yes');
     Object.assign(state, { locationOff: false, locationHelpSeen: false }); // the pill comes back if it's still off
+    closeCard();
     startLocation();
   }
   else if (action === 'update') update({ tapped: true });
@@ -193,6 +202,65 @@ function act(action) {
     if (id) { undo(id); afterChange([id]); }
   }
   else if (action === 'change-sleep') { changeSleep(true); renderHud(); }
+  else if (action === 'cash') openCash({ synced: lastSync() });
+  else if (action === 'cash-close') closeCash();
+  else if (action === 'cash-salary') enterAmount('salary');
+  else if (action === 'cash-balance') enterAmount('balance');
+  else if (action === 'cash-vault') enterAmount('vault');
+  else if (action === 'cash-undo') undoCash();
+  else if (action === 'prompt-close') closePrompt();
+  else if (action === 'arrival-undo') undoArrival();
+}
+
+/* ---------- My real cash, see cash-screen.js ---------- */
+
+async function enterAmount(kind, options) {
+  const amount = await askAmount(kind, options);
+  if (amount === null) return;
+  ({ salary: addSalary, balance: setBalance, vault: setVault })[kind](amount);
+  afterCash();
+}
+
+function afterCash() {
+  if (isLive()) syncNow();
+  showMissions(); // a monthly payment can be back on the list
+}
+
+// One that I pay myself is a mission too, also when it isn't on the list yet.
+function pay(id) {
+  const payment = getWallet().payments.find((p) => p.id === id);
+  if (!payment) return;
+  if (payment.isDone) { unpay(id); return; }
+  if (find(id) && !find(id).upcoming && !isDone(id)) { toggle(id); return; }
+  const { reward } = CATEGORIES.bill;
+  complete({ id, category: 'bill', reward });
+  notePaid(payment);
+  afterChange([id]);
+  showMissions();
+  showBanner('Mission passed', payment.name, `+${dollars(reward)}`);
+}
+function unpay(id) {
+  undoEntry(id);
+  undo(id);
+  hideBanner();
+  afterChange([id]);
+  showMissions();
+}
+
+function undoCash() {
+  const { latest } = getWallet();
+  if (!latest) return;
+  if (latest.kind === 'paid') { unpay(latest.id); return; }
+  undoEntry(latest.id);
+  afterCash();
+}
+
+// On payday, or the first time I open the app after it. Once; after that, it's on the Cash screen.
+function askSalary() {
+  const { salaryDue, last } = getWallet();
+  if (!isLive() || !isFree() || state.syncing || !salaryDue || read(ASKED_SALARY_KEY) === last) return;
+  write(ASKED_SALARY_KEY, last);
+  enterAmount('salary', { focus: false });
 }
 
 /* ---------- Missions tab ---------- */
@@ -247,7 +315,9 @@ function refreshSynced() {
   // At 17:00, "Clock in" can be finished.
   const locked = card.querySelector('.locked');
   if (locked && find(state.selectedId) && !isLocked(find(state.selectedId))) openCard(state.selectedId);
+  askSalary();
   askSleep();
+  noticeArrival();
   const inSettings = settings.querySelector('[data-synced]');
   if (inSettings) inSettings.textContent = syncedText();
 }
@@ -315,7 +385,7 @@ function refreshTravel() {
 
 function openCard(id) {
   if (isPlace(id)) { openPlace(id); return; }
-  if (id === LOCATION) { openLocationHelp(); return; }
+  if (id === LOCATION) { openLocationCard(); return; }
   const m = find(id);
   if (!m) return;
   // Opened from the list of the safehouse or the office, or drawn again: there is a way back.
@@ -416,6 +486,29 @@ function renderPlace(id) {
   if (list) list.scrollTop = scrolled;
 }
 
+// The iPhone asks only once, so first say why.
+const openLocationCard = () => (read(LOCATION_KEY) === 'yes' ? openLocationHelp() : explainLocation());
+function explainLocation() {
+  if (!read(LOCATION_KEY)) write(LOCATION_KEY, 'no');
+  state.selectedId = LOCATION;
+  state.from = null;
+  state.locationOff = true; // until I say yes
+  card.style.setProperty('--color', 'var(--pink)');
+  render(card, html`
+    <div class="card-top">
+      <span class="disc">${svg('target', 18, 2.4)}</span>
+      <span class="card-category">Location</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    <h2 class="card-title">Finish missions by being there</h2>
+    <p class="card-tip">With your location, the app shows you on the map. When you come within ${ARRIVAL.nearM} m of one of today’s missions, it completes by itself, and you can undo that.</p>
+    <p class="card-tip">Your location is only compared on this phone. It isn’t sent to your script.</p>
+    <button type="button" class="card-action" data-act="locate">Use my location</button>
+    <button type="button" class="card-drop" data-close>Not now</button>`);
+  showCard();
+  renderPill();
+}
+
 function openLocationHelp() {
   state.selectedId = LOCATION;
   state.from = null;
@@ -438,11 +531,15 @@ function openLocationHelp() {
   renderPill();
 }
 
+// Nothing is open or on its way over the screen, so something can be asked.
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking()
+  && ![banner, arrival].some((element) => element.classList.contains('show'));
+const isFree = () => isClear() && !document.hidden;
+
 // When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
 function askSleep() {
   const now = new Date();
-  const isFree = state.selectedId === null && settings.hidden && !banner.classList.contains('show') && !document.hidden;
-  if (!isLive() || !isFree || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
+  if (!isLive() || !isFree() || isCashOpen() || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
   if (read(ASKED_KEY) === characterDay() || getStats().hours) return;
   write(ASKED_KEY, characterDay());
   state.selectedId = SLEEP;
@@ -488,11 +585,13 @@ function closeCard() {
   card.inert = true;
   app.classList.remove('card-open');
   map?.select(null);
+  renderPill();
 }
 
 /* ---------- Completing ---------- */
 
-function toggle(id) {
+// `arrived`: it finishes by itself, because I'm there.
+function toggle(id, { arrived = false } = {}) {
   const m = find(id);
   if (!m || m.upcoming || isLocked(m)) return;
   const wasDone = isDone(id);
@@ -502,13 +601,16 @@ function toggle(id) {
   const reminders = m.ids.filter((other) => other !== id && other.startsWith('reminder-') && !isDone(other));
   // Two browsers can have finished it under different ids, so undo all of them.
   const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
-  if (wasDone) changed.forEach(undo);
-  else { complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
+  const payment = m.ids.map(paymentOf).find(Boolean);
+  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); }
+  else { if (payment) notePaid(payment); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
   }
-  if (wasDone) hideBanner(); else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`, raisedStat(m, statsBefore));
+  if (wasDone) { hideBanner(); hideArrival(); }
+  else if (arrived) showArrival(m, raisedStat(m, statsBefore));
+  else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`, raisedStat(m, statsBefore));
 }
 
 // The stat that went up by finishing this, for the banner. A second gym mission on one day, or a
@@ -572,6 +674,57 @@ function syncBlips() {
     .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
     .concat(places);
   map?.setMissions(shownBlips);
+  showReach();
+}
+
+/* ---------- Being there, see arrival.js ---------- */
+
+// The chip and the circle on the map. Returns the places, or null without a position.
+function showReach() {
+  const isOn = state.meIsFresh && !state.locationOff;
+  const places = isOn ? placesToGo(state.missions, state.me) : [];
+  map?.setReach(places[0]?.mission || null);
+  $('#gps').textContent = isOn ? gpsText(places, state.me) : '';
+  return isOn ? places : null;
+}
+
+// After every position, and whenever the list changes or something can have closed.
+function noticeArrival() {
+  const places = showReach();
+  if (!places || document.hidden) return;
+  const there = arrivedAt(places, state.me);
+  // With its own card open I'm on my way to it. Another card, or a question, can be finished first.
+  const isOpen = there && state.selectedId === there.id && settings.hidden && !isAsking() && !arrival.classList.contains('show') && !banner.classList.contains('show');
+  if (there && getSettings() && (isFree() || isOpen)) toggle(there.id, { arrived: true });
+}
+
+let arrivalTimer = 0;
+let arrivalId = null;
+function showArrival(m, stat) {
+  clearTimeout(arrivalTimer);
+  arrivalId = m.id;
+  render(arrival, html`
+    <div class="arrival-in">
+      <p class="arrival-head">Mission complete</p>
+      <strong>${m.title}</strong>
+      <p class="arrival-reward">+${dollars(m.reward)}${stat && ` · ${stat.text}`}</p>
+      <p class="arrival-why">Auto-completed because you’re here. <button type="button" data-act="arrival-undo">Undo</button></p>
+      <span class="arrival-time" style="--time:${ARRIVAL.undoSeconds}s" aria-hidden="true"></span>
+    </div>`);
+  arrival.classList.add('show');
+  arrival.inert = false;
+  arrivalTimer = setTimeout(hideArrival, ARRIVAL.undoSeconds * 1000);
+}
+function hideArrival() {
+  clearTimeout(arrivalTimer);
+  arrivalId = null;
+  arrival.classList.remove('show');
+  arrival.inert = true;
+}
+function undoArrival() {
+  const id = arrivalId;
+  hideArrival();
+  if (id && isDone(id)) toggle(id);
 }
 
 let bannerTimer = 0;
@@ -606,6 +759,7 @@ function showMissions() {
   renderStory();
   syncBlips();
   findPlaces();
+  noticeArrival();
 }
 
 // Adds blips as the answers come in, about one a second.
@@ -642,6 +796,7 @@ async function syncNow() {
   state.syncing = false;
   state.slow = false;
   showMissions();
+  askSalary();
   askSleep();
 }
 
@@ -651,6 +806,7 @@ async function changeSettings() {
   closeCard();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
+  resetCash();
   state.syncProblem = null;
   openCurrentGame();
   showMissions();
@@ -660,7 +816,9 @@ async function changeSettings() {
 // The app can stay open for days on a phone. Sync every time I come back to it, because I
 // may have finished something in the other browser.
 document.addEventListener('visibilitychange', () => {
+  state.meIsFresh = false; // I can be somewhere else by now
   if (document.hidden || !getSettings()) return;
+  if (read(LOCATION_KEY) === 'yes') startLocation();
   refreshSky();
   if (state.day !== new Date().toDateString()) showMissions();
   syncNow();
@@ -685,8 +843,7 @@ let lastTouch = 0;
 for (const type of ['pointerdown', 'pointermove']) {
   document.addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
 }
-const isBusy = () => state.selectedId !== null || !settings.hidden
-  || banner.classList.contains('show') || Date.now() - lastTouch < 1500;
+const isBusy = () => !isClear() || isCashOpen() || Date.now() - lastTouch < 1500;
 
 // Switches by itself as soon as I'm not in the middle of something. Until then, there's a pill.
 function offerUpdate() {
@@ -708,19 +865,23 @@ function update(options) {
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-pay], [data-close], [data-settings], #scrim');
   if (!target) return;
-  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, hours } = target.dataset;
+  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, pay: payId, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
   else if (dropId) dropCase(dropId);
   else if (action === 'slept') slept(Number(hours));
+  else if (payId) pay(payId);
   else if (action) act(action);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeCard(); });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !settings.hidden) return;
+  if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
+});
 swipeDown(card, closeCard);
 // Past the portrait, the stats would run through the title.
 $('#character-view').addEventListener('scroll', ({ target }) => { app.classList.toggle('scrolled', target.scrollTop > 60); }, { passive: true });
@@ -730,14 +891,15 @@ function startLocation() {
   stopLocation();
   stopLocation = watchPosition((position) => {
     state.me = position;
+    state.meIsFresh = !document.hidden;
     if (state.locationOff) { state.locationOff = false; renderPill(); }
     saveLastPosition(position);
     map?.setMe(position);
-    if (noticeOffice(position)) showMissions();
+    if (noticeOffice(position)) showMissions(); else noticeArrival();
     refreshTravel();
   }, (error) => {
     // A timeout just means the fix is slow; only a refusal (or no GPS) is "off".
-    if (!error || error.code === error.PERMISSION_DENIED) { state.locationOff = true; renderPill(); }
+    if (!error || error.code === error.PERMISSION_DENIED) { state.locationOff = true; renderPill(); noticeArrival(); }
     refreshTravel();
   });
 }
@@ -766,6 +928,7 @@ async function loadMap() {
   syncBlips();
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();
+  noticeArrival();
 }
 
 // See index.html. Not before they're here, or the screen would wait for them after all.
@@ -784,12 +947,15 @@ async function start() {
     renderHud();
     await openSettings({ firstRun: true });
     openCurrentGame();
+    resetCash();
   }
   const place = takePlace(); // after switching to a new version
   if (['missions', 'character'].includes(place?.tab)) setTab(place.tab);
   showMissions();
   if (place) $(`#${state.tab}-view`).scrollTop = place.scroll;
-  startLocation();
+  if (read(LOCATION_KEY) === 'yes') startLocation();
+  else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
+  else explainLocation();
   if (!firstRun) syncNow(); // connecting has just done that
   loadMap();
 }

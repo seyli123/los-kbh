@@ -105,6 +105,8 @@ function plainShifts(today) {
 // What the script knows about my character's days, see character.js.
 export const loadLog = () => (isLive() ? getCached()?.log : sampleLog());
 
+export const isDueToday = (m) => Boolean(m.dueDate) && daysFromToday(m.dueDate) === 0;
+
 // Finished missions stay for the rest of the day. Yesterday's appointments can
 // still be in the last sync when the phone is offline.
 function isCurrent(m) {

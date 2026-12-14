@@ -8,7 +8,7 @@ const root = new URL('../', import.meta.url);
 const BLOCK = /\/\* FILES \*\/[\s\S]*?\/\* END \*\//;
 
 export function stamped() {
-  const paths = ['index.html', 'css/style.css', ...readdirSync(new URL('js/', root)).filter((f) => f.endsWith('.js')).sort().map((f) => `js/${f}`)];
+  const paths = ['index.html', 'css/style.css', ...readdirSync(new URL('js/', root)).filter((f) => f.endsWith('.js')).sort().map((f) => `js/${f}`), 'sounds/register.wav'];
   const lines = paths.map((path) => {
     const hash = createHash('sha256').update(readFileSync(new URL(path, root))).digest('base64');
     return `  '${path === 'index.html' ? './' : path}': 'sha256-${hash}',`;

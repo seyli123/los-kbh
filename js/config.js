@@ -95,6 +95,21 @@ export const ASK_SLEEP_FROM = 10; // o'clock, when Apple Health hasn't told by t
 export const QUICK = { meal: 20, gym: 300 }; // what the quick buttons pay
 export const OFFICE = { nearKm: 0.3, from: '07:00', to: '18:00' }; // seen here then: an office day
 
+/* ---------- My real money, see money.js ---------- */
+
+export const CASH = {
+  payday: 25,       // like PAYDAY in Code.gs
+  low: 7500,        // kr, or less: the number turns orange
+  earlyDays: 5,     // the salary can be entered this long before payday
+  shownPurchases: 8,
+};
+
+// Finishing a mission by being there, see arrival.js
+export const ARRIVAL = {
+  nearM: 100,
+  undoSeconds: 10,
+};
+
 export const MAP = {
   // Where the map opens until the phone reports a position (Nørrebro).
   fallbackCenter: [12.5535, 55.6905],
@@ -107,6 +122,7 @@ export const MAP = {
     road: '#2e2540',
     label: '#8d82a1',
     waypoint: '#b46bff',
+    reach: '#8af58f',
   },
 };
 

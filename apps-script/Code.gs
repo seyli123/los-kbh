@@ -55,6 +55,13 @@ const OLD_KEY_DAYS = 7;           // how long the old key works after newKey
 const MAX_PER_MINUTE = 60;        // requests with the right key, so a loop can't use up the day's quota
 const BODY_MAX = 2000000;         // characters in a POST, if it isn't an image
 const SHORTCUT_MAX = 400000;      // characters of reminders and events; Script Properties hold 500 KB in all
+const PURCHASE_MAX = 2000;        // characters of one purchase
+// My real money, see "My cash". The salary comes on this day, or on the last business day before it
+// when that is in a weekend.
+const PAYDAY = 25;
+const MONEY_DAYS = 70;            // keep the log of my cash at least this long
+const MONEY_ENTRIES = 1500;       // and no more than this, if a shortcut goes wild
+const MAX_COSTS = 12;             // monthly payments
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -177,7 +184,8 @@ const BRAIN = {
 // pays nothing and is hidden. The kind is one of KINDS, or left out. The answer has the whole game,
 // so every browser shows the same one.
 // &home=, &office=, &name= and &job= save my addresses, my character's name and where I work, which
-// come back in every answer. Never log them. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
+// come back in every answer. &costs= are my monthly payments and &money= the changes of my cash, both as
+// JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
 // &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params, usedBy) => {
@@ -188,17 +196,20 @@ function doGet(e) {
     Object.keys(PRIVATE).forEach((name) => { if (params[name] !== undefined) savePrivate_(name, params[name]); });
     const slept = String(params.sleep || '').match(/^(\d{4}-\d\d-\d\d)\.(\d{1,2}(?:\.\d{1,2})?)$/);
     if (slept) saveSleep_(slept[1], Number(slept[2]), 'tap');
+    if (params.money) saveMoney_(params.money);
     noteDay_(today);
+    chargeCosts_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
     const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones on today's list, and what counted today.
     const ids = new Set(missions.reduce((all, m) => all.concat(m.id, m.aliases), []));
-    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || (d.kind && day_(new Date(d.at)) === today)));
+    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || id.startsWith('pay-') || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
+      money: { entries: data.money, paydays: paydays_(today) },
     }, data.mine, count_(missions, data.done));
   });
 }
@@ -212,14 +223,18 @@ function doGet(e) {
 // before it, but a list that isn't mentioned at all is kept. The answer has the text
 // for the 7:00 notification, and "completeReminders": the ones I finished or dropped in
 // the app, which the Shortcut then marks as completed on the phone.
+// Missions Purchase sends one purchase: { store, amount, time }. The amount may be a whole text, like "Paid
+// 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once.
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
 function doPost(e) {
   return respond_(e, (params, usedBy) => {
     const today = today_();
     const body = readBody_(e);
-    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : 'Missions Sync');
+    const isPurchase = 'amount' in body || 'store' in body;
+    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
     if ('image' in body) return { images: saveImage_(body.image) };
+    if (isPurchase) return savePurchase_(body);
     if ('reminders' in body || 'events' in body) saveShortcut_(body);
     if ('sleep' in body) {
       const samples = listIn_(body, 'sleep');
@@ -342,7 +357,7 @@ function newKey() {
   if (before) props.setProperties({ OLD_KEY: before, OLD_KEY_UNTIL: ends });
   props.setProperty('KEY', randomKey_());
   console.log('There is a new key. Copy it from %s.\n%s', WHERE_KEY, before
-    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync and Missions Sleep. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
+    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync, Missions Sleep and Missions Purchase. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
     : 'There was no old one.');
 }
 
@@ -410,6 +425,8 @@ function refresh() {
     forgetPlaces_();
     noteDay_(today_());
     forgetOldDone_();
+    chargeCosts_(today_());
+    forgetOldMoney_(today_());
     try { moveImages_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
   } finally {
     lock.releaseLock();
@@ -443,6 +460,13 @@ function checkSetup() {
     const { since, days } = log_(data, today_());
     const { sleep, off } = days[today_()] || {};
     return `counting since ${since}, ${sleep ? `${sleep} hours of sleep` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${STAGES.filter((stage) => data.images[stage]).length} of ${STAGES.length} images`;
+  });
+  // Without the amounts, because Google keeps logs.
+  check('Cash', () => {
+    const { money, costs } = loadAll_();
+    const bought = money.filter((m) => m.kind === 'buy').map((m) => m.at).sort();
+    const next = paydays_(today_()).find((day) => day > today_());
+    return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}`;
   });
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
@@ -635,6 +659,8 @@ function loadAll_() {
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
     days: daysFrom_(all),
+    costs: readCosts_(all[PRIVATE.costs]),
+    money: moneyFrom_(all),
     images: Object.fromEntries(STAGES.concat(SKIES).filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
@@ -642,10 +668,11 @@ function loadAll_() {
 
 // Only here and in my browsers, never in the code. The app finds the addresses on the map.
 // JOB is my employer's name and the domain of my work email, with a comma in between.
-const PRIVATE = { home: 'HOME', office: 'OFFICE', name: 'NAME', job: 'JOB' };
+// COSTS are my monthly payments, see tidyCosts_.
+const PRIVATE = { home: 'HOME', office: 'OFFICE', name: 'NAME', job: 'JOB', costs: 'COSTS' };
 function savePrivate_(name, value) {
   const props = PropertiesService.getScriptProperties();
-  const text = clean_(value, name === 'name' ? 24 : 150);
+  const text = name === 'costs' ? tidyCosts_(value, props.getProperty(PRIVATE.costs)) : clean_(value, name === 'name' ? 24 : 150);
   // Read the emails again, to see which ones are from work.
   if (name === 'job' && text !== (props.getProperty(PRIVATE.job) || '')) save_('mail', Object.assign(load_('mail', {}), { rules: 0 }));
   if (text) props.setProperty(PRIVATE[name], text); else props.deleteProperty(PRIVATE[name]);
@@ -667,7 +694,7 @@ function readDone_(value) {
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|reminder|event|work|meal|gym)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|reminder|event|work|meal|gym|pay)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -971,6 +998,182 @@ function moveImages_() {
   });
 }
 
+/* ========== My cash ========== */
+
+// My real money, in kroner. The script keeps a log of what changed, and the app adds it up
+// (js/money.js), like with the character. One property per entry, "money:<id>", for the same reason as the
+// finished missions: { id, at, kind, amount, name, from, undone }. The kinds:
+//   salary  what I can spend starts again from this, from the start of the day `from`: payday. Without
+//           that day it came early, and it counts from this moment
+//   set     the same, from this moment: I looked at my account
+//   vault   my savings are this much now
+//   buy     a purchase from Missions Purchase
+//   fix     a monthly payment that goes by itself, on its day
+//   paid    one that I pay myself. Its id is the one of its mission
+// Undoing one only marks it, so a purchase that is sent again, or a monthly payment, doesn't come back.
+const MONEY = 'money:';
+function moneyFrom_(all) {
+  return Object.keys(all).filter((k) => k.startsWith(MONEY)).map((k) => readMoney_(k.slice(MONEY.length), all[k])).filter(Boolean)
+    .sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+function readMoney_(id, text) {
+  try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
+}
+function putMoney_(id, entry) {
+  const { at, kind, amount, name, from, undone } = entry;
+  PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({ at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined }));
+}
+
+// The app's changes. It sends them again until it gets an answer, so each has its own id. What isn't
+// right is left out: the app can't do anything about it either.
+const FROM_APP = { money: ['salary', 'set', 'vault'], pay: ['paid'] };
+function saveMoney_(text) {
+  let changes;
+  try { changes = JSON.parse(text); } catch (error) { return; }
+  if (!Array.isArray(changes)) return;
+  const props = PropertiesService.getScriptProperties();
+  changes.slice(0, 40).forEach((change) => {
+    const { id, at, kind, amount, name, from, undone } = change || {};
+    const [, prefix] = String(id).match(/^(money|pay|buy|fix)-[\w-]{1,60}$/) || [];
+    if (!prefix) return;
+    if (undone) {
+      const saved = readMoney_(id, props.getProperty(MONEY + id));
+      if (saved) putMoney_(id, Object.assign(saved, { undone: true }));
+      return;
+    }
+    const isAmount = typeof amount === 'number' && amount >= 0 && amount < 1e8;
+    if (!(FROM_APP[prefix] || []).includes(kind) || !isAmount || isNaN(Date.parse(at))) return;
+    const isDay = /^\d{4}-\d\d-\d\d$/.test(from) && !isNaN(Date.parse(from));
+    putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 40), from: kind === 'salary' && isDay ? from : null });
+  });
+}
+const ore_ = (amount) => Math.round(amount * 100) / 100;
+
+function savePurchase_(body) {
+  if (JSON.stringify(body).length > PURCHASE_MAX) refuse_('The purchase is too big');
+  const amount = kroner_(body.amount);
+  const at = purchasedAt_(body.time);
+  const store = (typeof body.store !== 'object' && clean_(body.store, 40)) || 'Purchase';
+  const id = `buy-${hash_([store.toLowerCase(), amount, at.slice(0, 16)].join('|'))}`;
+  const props = PropertiesService.getScriptProperties();
+  const isNew = !props.getProperty(MONEY + id);
+  if (isNew) {
+    if (props.getKeys().filter((k) => k.startsWith(MONEY)).length >= MONEY_ENTRIES) refuse_('Too many purchases');
+    putMoney_(id, { at, kind: 'buy', amount, name: store });
+  }
+  return { store, amount, isNew };
+}
+
+// "86", "kr 1.249,00", "-86.50 DKK" or "Paid 86,00 kr. at Netto" to a number. The first amount in the
+// text counts: after it can come what is left on the card.
+const FOREIGN = '[€$£]|(?:eur|usd|gbp|sek|nok|chf|pln|czk|huf|isk|ron|bgn|try|thb|jpy|cad|aud)(?!\\p{L})';
+const KRONER = 'kr(?:oner)?(?!\\p{L})\\.?|dkk(?!\\p{L})|,-';
+const PAID_AMOUNT = new RegExp(`(?<!\\p{L})(${KRONER}|${FOREIGN})\\s*[-−]?\\s*(\\d+(?:[.,]\\d+)*)|(?<![\\d.,])(\\d+(?:[.,]\\d+)*)\\s*(${KRONER}|${FOREIGN})`, 'iu');
+function kroner_(value) {
+  const text = clean_(String(value === undefined || value === null ? '' : value).replace(/(\d)[\u00a0\u2009\u202f](?=\d{3})/g, '$1'));
+  const [, plain] = text.match(/^[-−+]?\s*(\d+(?:[.,]\d+)*)$/) || [];
+  const [, before, first, second, after] = (!plain && text.match(PAID_AMOUNT)) || [];
+  if (!plain && !first && !second) refuse_('There is no amount in "amount"');
+  if (!plain && !new RegExp(`^(?:${KRONER})$`, 'iu').test(before || after)) refuse_('The amount is not in kroner');
+  // 1 or 2 digits after the last sign are øre. 3 are thousands
+  const [, whole, part] = (plain || first || second).match(/^(.*?)(?:[.,](\d{1,2}))?$/);
+  const amount = Number(`${whole.replace(/[.,]/g, '')}.${part || 0}`);
+  if (!(amount > 0 && amount < 1e6)) refuse_('The amount is too big, or nothing');
+  return amount;
+}
+
+// Shortcuts can send its dates in any format. One that is far from now is a misunderstanding.
+function purchasedAt_(value) {
+  const now = Date.now();
+  const clock = clean_(value, 60).match(/^(\d{1,2})[:.](\d\d)$/);
+  const { date, time } = clock ? { date: today_(), time: `${pad_(clock[1])}:${clock[2]}` } : parseWhen_(clean_(value, 60));
+  const at = date && time ? momentOf_(date, time) : NaN;
+  if (Math.abs(now - at) < 60000) return new Date(now).toISOString(); // it has no seconds, and could seem to be before my last change
+  return new Date(at > now - 2 * 86400000 && at < now + 600000 ? Math.min(at, now) : now).toISOString();
+}
+// When it's this time in Copenhagen, in milliseconds. That is 1 or 2 hours ahead of UTC.
+function momentOf_(day, time) {
+  const utc = Date.parse(`${day}T${time}:00Z`);
+  return [2, 1].map((hours) => utc - hours * 3600000).find((at) => day_(new Date(at)) === day && Utilities.formatDate(new Date(at), TZ, 'HH:mm') === time) || utc;
+}
+
+// My monthly payments, as JSON: [{ id, name, amount, day, since }]. With a day, it goes by itself. Without
+// one, I pay it myself: then it's a mission, due the day before payday. `since` is when I added it, or
+// changed the day; nothing is taken for days before that.
+function tidyCosts_(text, before) {
+  let list;
+  try { list = JSON.parse(text || '[]'); } catch (error) { return before || ''; }
+  if (!Array.isArray(list)) return before || '';
+  const known = readCosts_(before);
+  const costs = list.slice(0, MAX_COSTS).map((cost) => {
+    const { id, name, amount, day } = cost || {};
+    if (!/^[a-z0-9]{4,16}$/.test(id) || !clean_(name) || !(typeof amount === 'number' && amount > 0 && amount < 1e6)) return null;
+    const on = Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+    const old = known.find((k) => k.id === id);
+    return { id, name: clean_(name, 40), amount: ore_(amount), day: on, since: old && old.day === on ? old.since : today_() };
+  }).filter(Boolean);
+  return costs.length ? stored_(costs) : '';
+}
+function readCosts_(text) {
+  try { return JSON.parse(text) || []; } catch (error) { return []; }
+}
+
+// The ones that go by themselves. Also last month's, for when the script couldn't run on the day.
+function chargeCosts_(today) {
+  const props = PropertiesService.getScriptProperties();
+  readCosts_(props.getProperty(PRIVATE.costs)).filter((cost) => cost.day).forEach((cost) => {
+    monthsAround_(today, -1, 0).forEach(([year, month]) => {
+      const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const day = isoDay_(year, month, Math.min(cost.day, last));
+      const id = `fix-${cost.id}-${day.slice(0, 7)}`;
+      if (day < cost.since || day > today || props.getProperty(MONEY + id)) return;
+      putMoney_(id, { at: new Date(momentOf_(day, '00:00')).toISOString(), kind: 'fix', amount: cost.amount, name: cost.name });
+    });
+  });
+}
+
+// The ones I pay myself, as errands. One that I forgot is overdue, like any other bill.
+function costItems_(data, today) {
+  return (data.costs || []).filter((cost) => !cost.day).flatMap((cost) => paydays_(today)
+    .map((payday) => ({ payday, date: addDays_(payday, -1) }))
+    .filter(({ date }) => date >= cost.since)
+    .map(({ payday, date }) => ({
+      id: `pay-${cost.id}-${payday}`, kind: 'bill', source: 'money', category: 'bill', title: cost.name, date, cost: money_(cost.amount, 'kr'),
+      tip: 'Finishing it takes it off what you can spend.',
+    })));
+}
+
+// The last payday (today, if it's today) and the next three.
+function paydays_(today) {
+  const days = monthsAround_(today, -1, 3).map(([year, month]) => paydayIn_(year, month));
+  const last = days.filter((day) => day <= today).length - 1;
+  return days.slice(last, last + 4);
+}
+function paydayIn_(year, month) {
+  const day = isoDay_(year, month, PAYDAY);
+  const isWeekend = (d) => [0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay());
+  if (!isWeekend(day)) return day;
+  let before = day;
+  while (isWeekend(before) || isHoliday_(before)) before = addDays_(before, -1);
+  return before;
+}
+// [year, month] of the months from `from` to `to`, where 0 is this one
+function monthsAround_(today, from, to) {
+  const now = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1;
+  return Array.from({ length: to - from + 1 }, (_, i) => [Math.floor((now + from + i) / 12), ((now + from + i) % 12) + 1]);
+}
+
+// Everything that can still change what I have: since the last salary or look at my account, and my savings.
+function forgetOldMoney_(today) {
+  const props = PropertiesService.getScriptProperties();
+  const entries = moneyFrom_(props.getProperties());
+  const last = (kinds) => entries.filter((m) => kinds.includes(m.kind) && !m.undone).pop();
+  const start = last(['salary', 'set']);
+  const vault = last(['vault']);
+  const oldest = [addDays_(today, -MONEY_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
+  entries.filter((m) => day_(new Date(m.at)) < oldest && m !== vault).forEach((m) => props.deleteProperty(MONEY + m.id));
+}
+
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
@@ -1014,6 +1217,7 @@ function nextInSeries_(item, all, today) {
 function currentItems_(data, today) {
   const job = jobOf_(data);
   const items = [
+    ...costItems_(data, today), // first, so one that is also a reminder keeps this id
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),

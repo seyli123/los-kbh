@@ -69,8 +69,8 @@ test('the key is not in the HTML of the settings', () => {
 });
 
 test('nothing private in this repo', () => {
-  // A path is checked too. Pictures have no text.
-  for (const file of files.filter((f) => !f.endsWith('.png'))) {
+  // A path is checked too. Pictures and sounds have no text.
+  for (const file of files.filter((f) => !/\.(png|wav)$/.test(f))) {
     const text = read(file);
     for (const [secret] of text.matchAll(/AKfyc[\w-]{20,}|AIza[\w-]{30,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|BEGIN (?:\w+ )*PRIVATE KEY/g)) assert.fail(`${file} has ${secret.slice(0, 8)}...`);
     for (const [, id] of text.matchAll(/script\.google\.com\/macros\/s\/([\w-]+)/g)) assert.equal(id, 'made-up', file);

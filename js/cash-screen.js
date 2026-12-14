@@ -1,0 +1,214 @@
+// My real money on the screen: the number and the vault on the CHARACTER tab, the Cash screen, and the
+// prompt for an amount. The rules are in money.js, and what moves is in effects.js.
+import { addDays, dayOf } from './character.js';
+import { clickLock, counter, floatAmounts, showPayday, wakeSound } from './effects.js';
+import { CASH } from './config.js';
+import { html, raw, render } from './html.js';
+import { icon } from './icons.js';
+import { amountFrom, amountOf, changesBetween, kr, nameOf } from './money.js';
+import { isLive } from './sync.js';
+import { getLog, getWallet, needsNewScript } from './wallet.js';
+
+const svg = (...args) => raw(icon(...args));
+const app = document.querySelector('#app');
+const screen = document.querySelector('#cash-screen');
+const prompt = document.querySelector('#prompt');
+
+export const isCashOpen = () => !screen.hidden;
+export const isAsking = () => !prompt.hidden;
+
+/* ---------- The numbers ---------- */
+
+const NONE = '– kr';
+const spendable = counter((value) => {
+  for (const element of document.querySelectorAll('[data-spendable]')) element.textContent = value === null ? NONE : kr(value);
+});
+const vault = counter((value) => {
+  for (const element of document.querySelectorAll('[data-vault]')) element.textContent = value === null ? NONE : kr(value);
+});
+
+// For the row under my name. The numbers are filled in by refreshCash.
+export const cashRow = () => html`
+  <div class="who-cash">
+    <button type="button" class="spend" data-act="cash"><span data-spendable></span></button>
+    <p class="vault" aria-label="Savings"><span class="vault-icon" aria-hidden="true">${svg('lock', 17, 2.4)}</span><span data-vault></span></p>
+  </div>`;
+
+let seen = null;  // { log, vault, spendable }: what I have seen on the screen
+let known = null; // the log of the last time, also when it wasn't on the screen
+export function resetCash() {
+  seen = null;
+  known = null;
+  shownScreen = '';
+}
+
+// Call this after everything that can change my cash. What changed while it wasn't on the screen moves
+// when I get there. `synced` is the time of the last sync.
+export function refreshCash({ synced = null } = {}) {
+  const wallet = getWallet();
+  const log = getLog();
+  if (!screen.hidden) renderScreen(wallet, synced);
+
+  for (const element of document.querySelectorAll('[data-spendable]')) element.classList.toggle('low', wallet.isLow);
+  const button = document.querySelector('.spend[data-act]');
+  button?.setAttribute('aria-label', wallet.spendable === null ? 'Set your cash' : `Spendable cash: ${kr(wallet.spendable)}`);
+
+  if (!seen) {
+    spendable.to(wallet.spendable, { jump: true });
+    vault.to(wallet.vault, { jump: true });
+    seen = { log, vault: wallet.vault, spendable: wallet.spendable };
+    known = log;
+    return;
+  }
+  const { salary } = changesBetween(known, log);
+  // Not for one from before this browser was connected.
+  if (salary && dayOf(salary.at) === dayOf(new Date())) showPayday(kr(salary.amount));
+  known = log;
+
+  const isVisible = !screen.hidden || app.dataset.tab === 'character';
+  if (!isVisible) return;
+  // The elements can be new ones, so first what I saw last, and then to the new number.
+  spendable.to(spendable.shown, { jump: true });
+  vault.to(vault.shown, { jump: true });
+  spendable.to(wallet.spendable);
+  vault.to(wallet.vault);
+  const where = screen.hidden ? document.querySelector('#character') : screen;
+  // Not for a late purchase from before I looked at my account.
+  const isMoved = wallet.spendable !== seen.spendable;
+  if (isMoved && seen.log.length) floatAmounts(where.querySelector('.spend'), changesBetween(seen.log, log).deltas, (n) => kr(n));
+  if (wallet.vault !== seen.vault && wallet.vault !== null) clickLock(document.querySelectorAll('.vault-icon .icon'));
+  seen = { log, vault: wallet.vault, spendable: wallet.spendable };
+}
+
+/* ---------- The Cash screen ---------- */
+
+export function openCash(context) {
+  screen.hidden = false;
+  shownScreen = '';
+  refreshCash(context);
+  screen.scrollTop = 0;
+  screen.querySelector('.cash-back').focus({ preventScroll: true });
+}
+export function closeCash() {
+  screen.hidden = true;
+  screen.replaceChildren();
+  shownScreen = '';
+}
+
+const date = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+function moment(at) {
+  const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const today = dayOf(new Date());
+  const day = dayOf(at);
+  return `${day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : date(day)} ${time}`;
+}
+
+const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
+function payment(p) {
+  const line = p.isAuto
+    ? p.isDone ? `Taken ${date(p.due)}` : p.isSkipped ? 'Not this month' : `By itself on ${date(p.due)}`
+    : p.isDone ? 'Paid' : p.isLate ? `Was due ${date(p.due)}` : `Due ${date(p.due)}`;
+  return html`
+    <li class="move">
+      <span class="move-icon">${svg(p.isAuto ? 'repeat' : 'banknote', 20, 2.2)}</span>
+      <div class="move-text"><h4>${p.name}</h4><p class="${p.isLate && 'late'}">${kr(p.amount, { exact: true })} · ${line}</p></div>
+      <div class="move-side">${p.isAuto ? p.isDone && doneMark
+        : p.isDone ? html`<button type="button" class="move-quiet" data-pay="${p.id}" aria-label="Undo: ${p.name}">Undo</button>${doneMark}`
+        : html`<button type="button" class="move-pill" data-pay="${p.id}" aria-label="Done: ${p.name}"><span>Done</span></button>`}</div>
+    </li>`;
+}
+
+let shownScreen = '';
+function renderScreen(w, synced) {
+  const isKnown = w.spendable !== null;
+  const canEnter = w.salaryDue || w.canBeEarly || !isLive();
+  const content = html`
+    <div class="cash-in">
+      <div class="cash-top">
+        <button type="button" class="cash-back" data-act="cash-close" aria-label="Back">${svg('back', 24, 2.4)}</button>
+        <h1>Cash</h1>
+      </div>
+      ${needsNewScript() && html`<p class="cash-note">Your script doesn’t know about cash yet, so this is only on this phone. Paste the newest Code.gs and deploy it as a new version.</p>`}
+      <section class="cash-card">
+        <h2>Spendable</h2>
+        <div class="spend"><span data-spendable></span></div>
+        <div class="payday-bar" role="img" aria-label="${days(w.daysLeft)} until payday"><span style="width:${Math.round(w.part * 100)}%"></span></div>
+        <p class="payday-line">${w.isPayday ? 'Payday today' : html`Payday ${date(w.next)} · ${days(w.daysLeft)}`}</p>
+        <p class="cash-line">${!isKnown ? 'Set what is on your main account now. Everything you spend comes off it.'
+          : w.salaryDue ? 'Enter your salary to start the new month.' : `About ${kr(w.perDay)} a day left`}</p>
+        <div class="cash-buttons">
+          ${canEnter && html`<button type="button" class="button ${w.salaryDue && 'primary'}" data-act="cash-salary">Enter salary</button>`}
+          <button type="button" class="button ${!isKnown && 'primary'}" data-act="cash-balance">${isKnown ? 'Correct it' : 'Set your cash'}</button>
+        </div>
+      </section>
+      <section class="cash-card vault-card">
+        <span class="vault-icon" aria-hidden="true">${svg('lock', 24, 2.2)}</span>
+        <div><h2>Vault</h2><strong data-vault></strong></div>
+        <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
+      </section>
+      ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · ${amountOf(w.latest)}</p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
+      <h2 class="cash-head">This month’s missions</h2>
+      ${w.payments.length ? html`<ul class="moves">${w.payments.map(payment)}</ul>`
+        : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
+      <div class="cash-head"><h2>Revolut · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
+      ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
+        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong>${amountOf(entry)}</strong></li>`)}</ul>`
+        : html`<p class="cash-empty">No purchases yet. They come in with the Missions Purchase shortcut.</p>`}
+    </div>`;
+  if (content.value === shownScreen) return;
+  shownScreen = content.value;
+  const { scrollTop } = screen;
+  render(screen, content);
+  screen.scrollTop = scrollTop;
+}
+
+/* ---------- Asking for an amount ---------- */
+
+const QUESTIONS = {
+  salary: { title: 'Did your salary land?', text: 'Enter it, and your spendable cash starts again from there.', button: 'It’s payday' },
+  balance: { title: 'What’s on your main account?', text: 'Your spendable cash becomes this number.', button: 'Save' },
+  vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
+};
+
+// Resolves to the number, or null when I close it.
+let answer = null;
+export function askAmount(kind, { focus = true } = {}) {
+  closePrompt();
+  const { title, text, button } = QUESTIONS[kind];
+  const spent = kind === 'salary' && getWallet().salaryDue ? spentSince(getWallet().last) : 0;
+  render(prompt, html`
+    <form class="prompt-in" novalidate>
+      <h2 id="prompt-title">${title}</h2>
+      <p>${text}${spent > 0 && ` The ${kr(spent)} you spent since payday comes off it.`}</p>
+      <label><span>Amount in kr</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0" aria-describedby="prompt-problem"></label>
+      <p class="settings-problem" id="prompt-problem" role="alert"></p>
+      <button class="button primary">${button}</button>
+      <button type="button" class="button quiet" data-act="prompt-close">Not now</button>
+    </form>`);
+  prompt.hidden = false;
+  const form = prompt.querySelector('form');
+  if (focus) form.amount.focus();
+  return new Promise((resolve) => {
+    answer = resolve;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const amount = amountFrom(form.amount.value);
+      if (amount === null || (kind === 'salary' && !amount)) {
+        form.querySelector('.settings-problem').textContent = 'Type an amount, like 12,500.';
+        return;
+      }
+      if (kind === 'salary') wakeSound();
+      form.amount.blur(); // the keyboard goes first
+      closePrompt(amount);
+    });
+  });
+}
+export function closePrompt(amount = null) {
+  prompt.hidden = true;
+  prompt.replaceChildren();
+  answer?.(amount);
+  answer = null;
+}
+const spentSince = (day) => getLog().filter((entry) => !entry.undone && ['buy', 'fix', 'paid'].includes(entry.kind) && dayOf(entry.at) >= day)
+  .reduce((sum, entry) => sum + entry.amount, 0);

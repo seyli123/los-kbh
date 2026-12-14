@@ -7,7 +7,8 @@
 3. Set **Branch** to `main` and the folder to `/ (root)`, then press **Save**.
 4. Wait a minute or two and reload the page. The app's address appears at the top:
    `https://<your-username>.github.io/<repo-name>/`
-5. Open that address in Safari on the iPhone and allow location when asked.
+5. Open that address in Safari on the iPhone. The app first says what it wants your location for; press
+   **Use my location**, and then allow it.
 
 After a new push, the site can take up to 10 minutes to show the change. The app downloads it in
 the background when you open it or come back to it. Then it reloads by itself, or shows **New
@@ -18,6 +19,18 @@ version · Tap to update** while you have a card open.
 - **Settings → Privacy & Security → Location Services**: on, with **Safari Websites**
   set to **While Using the App** and **Precise Location** on.
 - In Safari, open the page menu in the address bar → **Website Settings → Location → Allow**.
+
+### Missions that finish by themselves
+
+While the app is open, a mission of today completes by itself once you're within 100 m of it. The card that
+shows has **Undo** for 10 seconds, and after that you can still undo it in the list. One that you undid
+doesn't complete by itself again that day.
+
+- The map says how far the nearest one is ("GPS on · 340 m away"), with a dashed circle of 100 m around it.
+- "GPS on · not precise" means that **Precise Location** is off for the app. Then nothing completes by itself.
+- It can't work while the app is closed. Open it when you're there.
+- Your position is only compared on the phone, and never goes to the script. The map does download the
+  streets around you from OpenFreeMap, like any map.
 
 ## 2. Connect Gmail with Google Apps Script
 
@@ -126,10 +139,11 @@ Do this once in a while, or when somebody may have seen the key.
 3. Put it in all of these:
    - **The app**, in each browser you use: **Missions → Settings → Secret key**, then **Save**. You can
      also paste the whole address with `?key=` in the first field.
-   - **Missions Sync** and **Missions Sleep**: tap the URL and replace what comes after `?key=`. Do this
+   - **Missions Sync**, **Missions Sleep** and **Missions Purchase**: tap the URL and replace what comes after `?key=`. Do this
      by hand, not with **Describe a change**.
    - **Missions Morning**, only if you put the address in there yourself.
-4. Run Missions Sync and Missions Sleep once, and open the app.
+4. Run Missions Sync and Missions Sleep once, and open the app. Missions Purchase shows up after your next
+   purchase.
 5. Run `checkSetup`. Under **Old key** it says what used the old one, and when. If something used it after
    step 3, it still needs the new one.
 6. Run `removeOldKey`, or wait: the old one stops by itself.
@@ -173,7 +187,10 @@ old version of the script at its own address.
   which subjects your work email sent you, as codes that can't be read back.
 - Your character and skyline images are in your Google Drive, in the folder **Missions images**, exactly
   as you picked them. Nobody else can see that folder. An image you replace or remove goes to the bin.
-- Your phone's browser keeps the script's address, the key, your addresses, your character's name
+- Your cash is in Script Properties too, and never in this repo: your monthly payments (`COSTS`), and one
+  `money:` entry for each purchase, salary and change of your savings. They are forgotten after about 70
+  days, when they no longer count. `checkSetup` never shows an amount.
+- Your phone's browser keeps the script's address, the key, your addresses, your cash, your character's name
   and images, the last list and the places it found. **Forget this connection** in the settings removes them.
 
 ### Flights, trips and places
@@ -213,9 +230,37 @@ weekdays or the extra days off, edit `WORK` and `EXTRA_DAYS_OFF` at the top of t
 
 For your sleep, make the **Missions Sleep** shortcut in section 3. Without it, the app asks.
 
-## 3. Reminders, calendar, sleep and the 7:00 notification
+### Your cash
 
-You make four shortcuts in the **Shortcuts** app on your iPhone.
+The **Character** tab shows your real money in kroner: what you can spend until payday, and your savings (the
+vault). The $ on the other tabs is still the game's. Tap the big number for the Cash screen.
+
+1. Update the script first, see "Update the script later". Until then, the Cash screen says that your cash
+   is only on this phone.
+2. Press **Set your cash** and type what is on your main account now. Later, **Correct it** does the same, for
+   example after paying in another currency.
+3. Press **Update** next to the vault and type your savings.
+4. Press **Add your monthly payments**, or go to **Missions → Settings → Monthly payments**. Each has a name,
+   an amount, and when:
+   - **I pay it**: a mission every month, due the day before payday. It's in the list from 3 days before, and
+     always on the Cash screen. **Done** takes the amount off your cash.
+   - **Day 1** to **Day 31**: it comes off your cash by itself on that day. In a shorter month, that's the
+     last day.
+
+**Payday** is the 25th, or the last business day before it when the 25th is in a weekend. Change `PAYDAY` at the
+top of the script, and `payday` in `js/config.js`. On payday, the app asks for your salary once. Your cash
+starts again from there, minus what you spent since the start of that day. Did it come early? From 5 days
+before, the Cash screen has **Enter salary**.
+
+**Undo** on the Cash screen takes back the last change, and then the one before it.
+
+The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
+
+For your purchases, make the **Missions Purchase** shortcut in section 3.
+
+## 3. Reminders, calendar, sleep, purchases and the 7:00 notification
+
+You make five shortcuts in the **Shortcuts** app on your iPhone.
 
 | Shortcut | What it does | Runs |
 | --- | --- | --- |
@@ -223,6 +268,7 @@ You make four shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Sync Automation** | Runs Missions Sync, without showing anything | Every 15 minutes from 7:00 to 23:00, and when you close Reminders, Calendar or the Claude app |
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
+| **Missions Purchase** | Sends a purchase to the script, which takes it off your cash | When Revolut sends a notification |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -337,7 +383,7 @@ Compare it with the manual steps below, then see "Test Missions Sleep".
 It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
 the moment you fell asleep. The script only counts last night.
 
-Press play once in each of the four, and allow everything it asks for.
+Press play once in each of these four, and allow everything it asks for. Missions Purchase has its own steps below.
 
 ### The manual way
 
@@ -500,6 +546,52 @@ Make a new shortcut called `Missions Sleep`:
 6. Let it run when **Reminders**, **Calendar** and **Claude** are closed, like in Missions Sync
    Automation. Don't add a time of day, because the phone can be locked then.
 
+#### Missions Purchase, step by step
+
+Nobody has tried this one on a real iPhone yet, and Revolut can change its texts. So first pay for something
+small and look at the notification: where is the store, and where is the amount? Below, the store is the title
+and the amount is in the text under it.
+
+**On iOS 27**
+
+1. In Shortcuts, go to **Automation**, press **+**, and choose **Notification** (it can also be called **When I
+   receive a notification**). Choose **Revolut** as the app.
+2. Press **Add Filter**, and let **Message** contain a word that is in every purchase and not in other
+   notifications, such as "Paid". Without it, money that you receive would come off your cash too.
+3. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
+4. Add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key after it.
+   Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add three **Text** fields:
+
+   | Key | Value |
+   | --- | --- |
+   | `store` | **Shortcut Input → Title** |
+   | `amount` | **Shortcut Input → Body** (or **Message**). The whole text is fine: the script takes the first amount in it |
+   | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
+
+5. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
+
+**On iOS 26 or older,** or when you always pay with Apple Pay: choose **Wallet** (or **Transaction**) instead of
+Notification, and pick your Revolut card. Then `store` is **Shortcut Input → Merchant** and `amount` is
+**Shortcut Input → Amount**. The rest is the same.
+
+Use one of the two, not both. Each purchase would count twice.
+
+To test it, make a normal shortcut with only step 4, with `Test` as `store` and `1 kr` as `amount`, and add
+**Show Result** below it. The answer should look like this:
+
+```
+{"ok":true,"store":"Test","amount":1,"isNew":true}
+```
+
+Open the app: the Cash screen has the purchase under "Revolut · live". Press **Undo** there, and delete the
+test shortcut, because it has your key in it.
+
+Good to know:
+
+- The amount has to be in kroner. In another currency, the answer is `refused`, and you use **Correct it**.
+- The same store, amount and minute counts once, so it doesn't matter if iOS sends it twice.
+- A purchase you don't see in the app wasn't sent. The phone has to be online at that moment.
+
 ### Test Missions Sleep
 
 Open it and press play. Allow access to your sleep data. The result should look like this:
@@ -537,6 +629,7 @@ This shortcut has your key in it, so don't share it with anyone.
 | --- | --- |
 | `"error":"unauthorized"` | The key in the address is wrong. Copy `KEY` again from Script Properties, without spaces |
 | `"error":"refused"` | The `reason` next to it says what is wrong. Check that **Request Body** is **JSON**, that the fields are of type **Text**, and the key names. What the script had before is kept |
+| A purchase isn't in the app | Open the automation and look at the last run. `refused` has a `reason`: "There is no amount" means that `amount` has the wrong part of the notification. If it never ran, check the word in the filter, and that Revolut may send notifications |
 | `"error":"failed"` | Something went wrong in the script. Run `checkSetup` |
 | `"error":"busy"` | More than 60 requests in a minute. Look for a shortcut that keeps running |
 | The result has no `text` in it | The script is still the old version. Deploy it as a **New version** |
