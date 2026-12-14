@@ -1,7 +1,7 @@
 // Tests for js/character.js: from what happened each day to the five stats.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, advice, collect, dayOf, sleepScore, startOf, stats, streakLevel } from '../js/character.js';
+import { addDays, advice, collect, dayOf, movesDone, sleepScore, startOf, stats, streakLevel } from '../js/character.js';
 import { STAGES } from '../js/config.js';
 
 const MONDAY = '2026-12-14';
@@ -116,17 +116,16 @@ test('seven to nine hours of sleep is the sweet spot', () => {
   assert.deepEqual([1, 4.5, 5.5, 6.5, 20].map(sleepScore), [20, 35, 50, 72, 60]);
   const s = stats({ since: MONDAY, days: { [MONDAY]: { sleep: 7.4 } }, today: MONDAY });
   assert.equal(s.sleep, 100);
-  assert.equal(advice(s).sleep, '7h 24m last night. Right in the sweet spot.');
+  assert.equal(advice(s).sleep, '7h 24m from Health · aim\u00a07–9h');
+  assert.equal(advice({ ...s, hours: 7 }, { isTapped: true }).sleep, '7h, by tap · aim\u00a07–9h');
+  assert.equal(advice(after([])).sleep, 'How’d you sleep?');
   assert.equal(after([]).sleep, null, 'not known is not bad');
 });
 
 test('the lines say what helps, and never blame', () => {
-  const gym = (week, extra) => { const today = addDays(MONDAY, extra); return advice(stats({ since: MONDAY, days: daysOf([week]), known: today, today })).fitness; };
-  assert.equal(gym('g - g', 2), 'Hit the gym 2 more times this week.');
-  assert.equal(gym('g - g g', 4), 'Hit the gym 1 more time this week.');
-  assert.equal(gym('g - - - - -', 5), 'Every session still counts this week.');
-  assert.equal(gym('- - - - - - g', 6), 'A new week starts tomorrow.');
-  assert.equal(gym('g g g g', 5), 'Perfect week. Rest days are free.');
+  assert.equal(advice(after(['g - g'])).fitness, 'Gym this week: 0/4');
+  const thursday = addDays(MONDAY, 3);
+  assert.equal(advice(stats({ since: MONDAY, days: daysOf(['g - g g']), known: thursday, today: thursday })).fitness, 'Gym this week: 3/4');
   for (const week of [PERFECT, NOTHING, 'mp s w F T g m']) {
     for (let extra = 0; extra < 40; extra++) {
       const lines = Object.values(advice(after([week], { extra })));
@@ -134,6 +133,13 @@ test('the lines say what helps, and never blame', () => {
       for (const line of lines) assert.doesNotMatch(line, /undefined|null|NaN|missed|failed|bad|should/i);
     }
   }
+});
+
+test('counts the moves of today', () => {
+  const on = (facts) => movesDone(stats({ since: MONDAY, days: daysOf([facts]), known: MONDAY, today: MONDAY }));
+  assert.deepEqual(['-', 'g', 'mm', 'gms', 'gmsp', 'w'].map(on), [0, 1, 1, 3, 4, 0]);
+  assert.equal(movesDone(stats({ since: MONDAY, days: { [MONDAY]: { gym: 1, meal: 1, shift: 1, plans: 1, sleep: 4 } }, today: MONDAY })), 5);
+  assert.equal(movesDone(after(['- - - - - - gmsp'])), 0, 'yesterday is over');
 });
 
 test('puts the script and this browser together, without counting anything twice', () => {

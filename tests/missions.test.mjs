@@ -11,7 +11,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextPlan, nextShift, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -133,6 +133,22 @@ test('work without a place is at the office, once that is on the map', () => {
     assert.deepEqual(titles(inSafehouse(missions)), ['milk']);
     assert.equal(whenWhere(missions.find((m) => m.title === 'sync')), '10:00 · At the office');
   });
+});
+
+test('the next plan is the first one that is not finished, within 7 days', () => {
+  const plan = (id, dueDate, time) => mission(id, { category: 'plans', dueDate, time });
+  const see = (day) => on(day, () => { const p = nextPlan(loadMissions()); return p && `${p.title} ${p.day}`; });
+  synced([mission('undated', { category: 'plans' })], [
+    plan('late', '2026-12-20', '21:00'), plan('early', '2026-12-20', '12:00'), plan('far', '2026-12-28', '12:00'),
+    mission('gym', { category: 'gym', dueDate: '2026-12-19' }),
+  ]);
+  assert.equal(see('2026-12-12'), null);
+  assert.equal(see('2026-12-13'), 'early Sun 20 Dec');
+  assert.equal(see('2026-12-19'), 'early Tomorrow');
+  assert.equal(see('2026-12-20'), 'early Today');
+  on('2026-12-20', () => complete({ id: 'early', category: 'plans', reward: 1 }));
+  assert.equal(see('2026-12-20'), 'late Today');
+  assert.equal(see('2026-12-21'), 'far Mon 28 Dec');
 });
 
 test('the upcoming chapter is the last one, in order of date', () => {

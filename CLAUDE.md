@@ -23,6 +23,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: the security review, and `newKey` | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and change the key** |
 | Extra: travel, leave-by times, trips, and fewer plain stars | Done, tested on the owner's iPhone |
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
+| Extra: the stats as rings, and "Today's moves" | Built (14 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -134,13 +135,14 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## What came after travel: the character
 
-- **The third tab** (`js/character-screen.js`): the portrait, name, cash, stars and five stats.
-  `js/character.js` has the rules and the lines under the bars, `CHARACTER` in `js/config.js` the numbers,
+- **The third tab** (`js/character-screen.js`): the portrait, name, cash, stars, the five
+  stats as rings, and "Today's moves": one card with a row for each stat.
+  `js/character.js` has the rules and the lines in those rows, `CHARACTER` in `js/config.js` the numbers,
   and `README.md` a table.
 - **Portraits:** silhouettes drawn in `js/silhouettes.js`, or the owner's own images
   (`js/images.js`), with a crossfade when the body changes.
 - **"Clock in"** (`clockIn_` in `Code.gs`, `WORK` at its top): every working day, locked until 17:00.
-- **The `meal` category** (`isMeal_`), and two quick buttons: "Hit the gym" and "Ate a proper meal".
+- **The `meal` category** (`isMeal_`), and two quick buttons in "Today's moves": "+$300" for the gym and "+$20" for a meal.
 - **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
 - **Settings:** office address, character name and images.
 - **The banner** says which stat went up (`raisedStat`).
@@ -334,6 +336,10 @@ Where these differ from the original brief, these win.
   can fail while the phone is locked, and then closing an app sends it.
 - **The script adds up the sleep,** from 18:00 to 18:00 like the Health app. Samples of the iPhone and
   the Watch overlap, and "In Bed" isn't sleep. It accepts English and Danish names.
+- **"N of 5 done"** (`movesDone`): gym, at least one meal, sleep known, clocked in, a plan finished today.
+  On a day off "Clock in" can't be done, so it's at most 4 then. `nextPlan` in `js/missions.js` finds the plan.
+- **"from Health" means not tapped in this browser.** The script's `log` only has the hours, so hours that
+  were tapped in another browser say it too.
 - **The tab bar has the text under the icon,** because three tabs don't fit next to each other.
 
 ### Safehouse and upcoming
@@ -561,6 +567,9 @@ behind a faked script.google.com: the sleep card, settings, images in two browse
 the office, 17:00 with the card open, the crossfade, Reduce Motion, offline, forgetting the connection,
 and going from the older script to the new one. `server()` in `tests/code.test.mjs` leaves "Clock in"
 out, unless it gets `job: true`.
+
+The rings and today's moves were checked in WebKit and Chromium at 390×844 and 320×568: the demo, no data, a day
+off, a trip, all the buttons, HTML in a plan's title and Reduce Motion. In WebKit with the map library blocked.
 
 The office was checked the same way: the weekend, working from home, arriving with the card open,
 clocking out, a trip, and an address that can't be found. After a reload, Playwright's WebKit doesn't

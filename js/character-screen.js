@@ -1,10 +1,11 @@
-// The CHARACTER tab: the portrait, my name with the cash and the stars, and the five stats.
-import { advice, collect, dayOf, stats, streakLevel } from './character.js';
+// The CHARACTER tab: the portrait, my name with the cash and the stars, the five stats as rings, and
+// today's moves.
+import { advice, collect, dayOf, movesDone, stats, streakLevel, streakText } from './character.js';
 import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { imageOf, imagesReady } from './images.js';
-import { currentTrip, loadLog } from './missions.js';
+import { currentTrip, loadLog, nextPlan } from './missions.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
 import { read, write } from './storage.js';
@@ -120,69 +121,83 @@ export function resetPortrait() {
   shownSky = null;
 }
 
-/* ---------- The stats ---------- */
+/* ---------- The rings ---------- */
 
-const weeks = (n) => `${n} perfect ${n === 1 ? 'week' : 'weeks'}`;
-
-function gymExtra(s) {
-  const added = quickAdded('gym');
+// The circle is 100 long, so the value is the length of the colour.
+function ring(name, s) {
+  const { label, color } = STATS[name];
+  const value = s[name] === null ? null : Math.round(s[name]);
   return html`
-    <div class="stat-week">
-      <span>Gym this week: <b>${s.week.count}/${s.week.goal}</b></span>
-      <span class="pips" aria-hidden="true">${Array.from({ length: s.week.goal }, (_, i) => html`<i class="${i < s.week.count && 'on'}"></i>`)}</span>
-      ${s.streak > 0 && html`<span class="stat-streak">${svg('flame', 14, 2.4)}${weeks(s.streak)}${s.streak > 1 && ' in a row'}</span>`}
-    </div>
-    ${s.today.gym
-      ? html`<div class="stat-actions"><span class="stat-done">${svg('check', 16, 3)}Today counts</span>${added && undoButton('gym')}</div>`
-      : html`<div class="stat-actions"><button type="button" data-act="quick-gym">${svg('plus', 16, 2.6)}Hit the gym</button></div>`}`;
+    <li style="--color:${color}">
+      <div class="ring" data-stat="${name}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" ${raw(value === null ? '' : `aria-valuenow="${value}"`)}>
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="28.5"/>
+          <circle class="ring-fill" cx="32" cy="32" r="28.5" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="${100 - (value ?? 0)}"/>
+        </svg>
+        <strong>${value ?? '–'}</strong>
+      </div>
+      <span class="ring-name" aria-hidden="true">${label}</span>
+    </li>`;
 }
-const undoButton = (kind) => html`<button type="button" class="quiet" data-act="undo-${kind}">Undo</button>`;
 
-const mealExtra = (s) => html`<div class="stat-actions">
-  ${s.today.meals < CHARACTER.mealsADay && quickMission('meal') && html`<button type="button" data-act="quick-meal">${svg('plus', 16, 2.6)}Ate a proper meal</button>`}
-  ${quickAdded('meal') && undoButton('meal')}
-</div>`;
+/* ---------- Today's moves ---------- */
+
+const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
+const pillButton = (kind, label) => html`<button type="button" class="move-pill" data-act="quick-${kind}" aria-label="${label}, +$${QUICK[kind]}"><span>+$${QUICK[kind]}</span></button>`;
+const quietButton = (action, text, label) => html`<button type="button" class="move-quiet" data-act="${action}" aria-label="${label}">${text}</button>`;
 
 export const sleepOptions = () => html`<div class="sleep-options">
   ${SLEEP_OPTIONS.map(([hours, label]) => html`<button type="button" data-act="slept" data-hours="${hours}">${label}</button>`)}
 </div>`;
 let isChangingSleep = false;
 export function changeSleep(on) { isChangingSleep = on; }
-function sleepExtra(s) {
+
+// One row: the stat it's for, a title, the line under it, what's on the right, and more below.
+const move = (name, title, line, side, below) => html`
+  <li class="move" style="--color:${STATS[name].color}">
+    <span class="move-icon">${svg(STATS[name].icon, 20, 2.2)}</span>
+    <div class="move-text"><h4>${title}</h4><p>${line}</p></div>
+    <div class="move-side">${side}</div>
+    ${below}
+  </li>`;
+
+function moves(s, missions) {
   const slept = getSlept();
-  const isMine = slept?.day === today() && slept.hours === s.hours;
-  if (!s.hours || isChangingSleep) return sleepOptions();
-  return isMine && html`<div class="stat-actions"><button type="button" class="quiet" data-act="change-sleep">Change</button></div>`;
+  const isTapped = slept?.day === today() && slept.hours === s.hours;
+  const lines = advice(s, { isTapped });
+  const streak = !s.week.isPaused && streakText(s);
+  const isAsking = !s.hours || isChangingSleep;
+  const canEat = s.today.meals < CHARACTER.mealsADay && quickMission('meal');
+  const plan = nextPlan(missions);
+  return [
+    move('fitness', 'Gym session', html`${lines.fitness}${streak && html` <span class="move-streak">${svg('flame', 13, 2.4)}${streak}</span>`}`,
+      s.today.gym ? html`${quickAdded('gym') && quietButton('undo-gym', 'Undo', 'Undo gym session')}${doneMark}` : pillButton('gym', 'Hit the gym')),
+    move('energy', 'Proper meal', lines.energy,
+      html`${quickAdded('meal') && quietButton('undo-meal', 'Undo', 'Undo proper meal')}${canEat ? pillButton('meal', 'Ate a proper meal') : doneMark}`),
+    move('sleep', 'Sleep', lines.sleep,
+      html`${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
+      isAsking && sleepOptions()),
+    move('hustle', 'Clock in', lines.hustle,
+      s.today.worked ? doneMark : html`<span class="move-status">${s.today.off ? 'Off today' : '17:00'}</span>`),
+    move('respect', 'Plan with a friend', plan ? `Next: ${plan.title}` : lines.respect,
+      plan && html`<span class="move-status">${plan.day}</span>`),
+  ];
 }
 
-function stat(name, s, line) {
-  const { label, icon: sign, color } = STATS[name];
-  const value = s[name] === null ? null : Math.round(s[name]);
-  const extra = { fitness: gymExtra, energy: mealExtra, sleep: sleepExtra }[name]?.(s);
-  return html`
-    <li class="stat ${value === null && 'unknown'}" data-stat="${name}" style="--color:${color}">
-      <div class="stat-top">${svg(sign, 18, 2.4)}<h3>${label}</h3><strong>${value ?? '–'}</strong></div>
-      <div class="bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" ${raw(value === null ? '' : `aria-valuenow="${value}"`)}><i style="width:${value ?? 0}%"></i></div>
-      <p>${line}</p>
-      ${extra}
-    </li>`;
-}
-
-let before = {}; // where the bars were, so they can move from there
+let before = {}; // where the rings were, so they can move from there
 let shownInfo = '';
 
-export function renderCharacter({ cash, level }) {
+export function renderCharacter({ cash, level, missions }) {
   const s = getStats();
   if (imagesReady()) showPortrait(s.stage); // or the drawing would show first
   showSky();
   const glow = streakLevel(s.streak);
   portrait.dataset.glow = glow;
   const name = (isLive() && getMine('name')) || 'Player One';
-  const lines = advice(s);
   const content = html`
     <div class="who">
       <h2>${name}</h2>
-      ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${weeks(s.streak)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
+      ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
     <div class="who-game">
       <span class="cash">${cash}</span>
@@ -190,14 +205,17 @@ export function renderCharacter({ cash, level }) {
         ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 18, 2)}${svg('star', 18, 2)}</span>`)}
       </span>
     </div>
-    <ul class="stats">${Object.keys(STATS).map((key) => stat(key, s, lines[key]))}</ul>`;
+    <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
+    <div class="moves-top"><h3>Today’s moves</h3><span>${movesDone(s)} of 5 done</span></div>
+    <ul class="moves">${moves(s, missions)}</ul>`;
   if (content.value === shownInfo) return;
   shownInfo = content.value;
   render(info, content);
   for (const key of Object.keys(STATS)) {
     const value = Math.round(s[key] ?? 0);
-    const bar = info.querySelector(`[data-stat="${key}"] .bar i`);
-    if (!reducedMotion.matches && (before[key] ?? 0) !== value) bar.animate({ width: [`${before[key] ?? 0}%`, `${value}%`] }, { duration: 900, easing: 'cubic-bezier(.2, .9, .25, 1)' });
+    const from = before[key] ?? 0;
+    const fill = info.querySelector(`[data-stat="${key}"] .ring-fill`);
+    if (!reducedMotion.matches && from !== value) fill.animate({ strokeDashoffset: [100 - from, 100 - value] }, { duration: 900, easing: 'cubic-bezier(.2, .9, .25, 1)' });
     before[key] = value;
   }
 }

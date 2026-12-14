@@ -93,7 +93,7 @@ export function stats({ since, days, known = '', today, trip = null }) {
     sleep: now.sleep ? sleepScore(now.sleep) : null,
     hours: now.sleep || null,
     stage: STAGES.findLast((stage) => fitness >= stage.from).id,
-    week: { count: week.count, goal: C.gymGoal, daysLeft: 7 - weekday - (now.gym ? 1 : 0), isPaused: !isPerfect && tripDays.length >= C.tripPauses },
+    week: { count: week.count, goal: C.gymGoal, isPaused: !isPerfect && tripDays.length >= C.tripPauses },
     streak: streak + (isPerfect ? 1 : 0),
     today: { gym: Boolean(now.gym), meals: now.meal || 0, worked: Boolean(now.shift), off: now.off || (weekday >= C.workdays ? 'weekend' : null) },
     quiet: lastPlan && daysBetween(lastPlan, today),
@@ -111,28 +111,20 @@ export function sleepScore(hours) {
 // 0 without a badge, then 1, 2 and 3 for the longer streaks
 export const streakLevel = (streak) => STREAKS.filter((weeks) => streak >= weeks).length;
 
-const times = (n) => (n === 1 ? '1 more time' : `${n} more times`);
+const weeks = (n) => `${n} perfect ${n === 1 ? 'week' : 'weeks'}`;
+export const streakText = (s) => (s.streak > 0 ? weeks(s.streak) : null);
 
-// The line under each bar: what moves it next. Never what I did wrong.
-export function advice(s) {
-  return { fitness: aboutGym(s), energy: aboutMeals(s), sleep: aboutSleep(s), hustle: aboutWork(s), respect: aboutFriends(s) };
+// The line under each of today's moves. Never what I did wrong. `isTapped` is whether I picked the
+// hours of sleep myself.
+export function advice(s, { isTapped = false } = {}) {
+  return { fitness: aboutGym(s), energy: 'Tops up Energy', sleep: aboutSleep(s, isTapped), hustle: aboutWork(s), respect: aboutFriends(s) };
 }
-function aboutGym({ week }) {
-  const left = week.goal - week.count;
-  if (left <= 0) return 'Perfect week. Rest days are free.';
-  if (week.isPaused) return 'You’re away, so this week has no goal.';
-  if (left > week.daysLeft) return week.daysLeft ? 'Every session still counts this week.' : 'A new week starts tomorrow.';
-  return `Hit the gym ${times(left)} this week.`;
-}
-function aboutMeals({ today }) {
-  if (!today.meals) return 'A proper meal tops it up.';
-  return today.meals < C.mealsADay ? `${today.meals} proper ${today.meals === 1 ? 'meal' : 'meals'} today. One more tops it up.` : 'Well fed. That’s all for today.';
-}
-function aboutSleep({ hours }) {
+const aboutGym = ({ week }) => (week.isPaused ? 'You’re away, so this week has no goal.' : `Gym this week: ${week.count}/${week.goal}`);
+function aboutSleep({ hours }, isTapped) {
   if (!hours) return 'How’d you sleep?';
   const minutes = Math.round(hours * 60);
-  const slept = `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''} last night.`;
-  return `${slept} ${hours < 7 ? '7 to 9 hours fills it up.' : hours <= 9 ? 'Right in the sweet spot.' : 'Well rested.'}`;
+  const slept = `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  return `${slept}${isTapped ? ', by tap' : ' from Health'} · aim\u00a07–9h`;
 }
 function aboutWork({ today }) {
   if (today.worked) return 'Clocked out. Nice work today.';
@@ -145,3 +137,6 @@ function aboutFriends({ quiet }) {
   if (quiet <= C.quietDays) return `Last plan: ${quiet === 1 ? 'yesterday' : `${quiet} days ago`}. The next one raises it.`;
   return 'Time to make a plan with someone.';
 }
+
+// How many of today's five moves are done
+export const movesDone = (s) => [s.today.gym, s.today.meals > 0, s.hours, s.today.worked, s.quiet === 0].filter(Boolean).length;

@@ -237,6 +237,15 @@ export const whereIs = (m) => m.area || (m.atHome || m.atOffice ? m.place : null
 // "Tomorrow" or "Wed 16 Dec", for an upcoming one
 export const countdown = (m) => (daysFromToday(m.dueDate) === 1 ? 'Tomorrow' : shortDate(m.dueDate));
 
+// The next plan with a friend, today or in the 7 days after: { title, day }, or null
+export function nextPlan(missions) {
+  const [m] = missions
+    .filter((p) => p.category === 'plans' && p.dueDate && !isDone(p.id) && daysFromToday(p.dueDate) >= 0 && daysFromToday(p.dueDate) <= 7)
+    .sort((a, b) => planKey(a).localeCompare(planKey(b)));
+  return m ? { title: m.title, day: daysFromToday(m.dueDate) === 0 ? 'Today' : countdown(m) } : null;
+}
+const planKey = (m) => `${m.dueDate.slice(0, 10)}${m.time || '99:99'}`;
+
 // "Thu", or "25 Dec" when that weekday could also be today
 export function dayLabel(m) {
   const isWeekAway = daysFromToday(m.dueDate) >= 7;

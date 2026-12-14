@@ -86,7 +86,7 @@ function renderHud() {
     render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
   countCash();
-  if (state.tab === 'character') renderCharacter({ cash: dollars(getCash()), level });
+  if (state.tab === 'character') renderCharacter({ cash: dollars(getCash()), level, missions: state.missions });
   renderTrip();
   renderPill();
 }
@@ -438,7 +438,7 @@ function openLocationHelp() {
   renderPill();
 }
 
-// When Apple Health hasn't told by 10:00. Once a day; after that, it's under the Sleep bar.
+// When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
 function askSleep() {
   const now = new Date();
   const isFree = state.selectedId === null && settings.hidden && !banner.classList.contains('show') && !document.hidden;
@@ -520,7 +520,7 @@ function raisedStat(m, statsBefore) {
   return statsBefore[name] >= 100 ? { name, text: `${STATS[name].label} is full` } : null;
 }
 
-// "+ Hit the gym" and "+ Ate a proper meal"
+// The gym and the meal in today's moves
 function quickAdd(kind) {
   // If it's on today's list, finish that one, so it isn't waiting there any more.
   const planned = kind === 'gym' && state.missions.find((m) => m.category === 'gym' && !m.upcoming && !m.cold && !isDone(m.id));

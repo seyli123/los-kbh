@@ -508,7 +508,7 @@ Open it and press play. Allow access to your sleep data. The result should look 
 {"ok":true,"sleep":7.4,"samples":62}
 ```
 
-`sleep` is how many hours you slept last night. Open the app, and the Sleep bar says the same. If
+`sleep` is how many hours you slept last night. Open the app, and the Sleep row under "Today's moves" says the same. If
 `sleep` is `null`, the script found no sleep, and the app asks "How'd you sleep?" from 10:00.
 
 An iPhone without an Apple Watch or another sleep tracker often only knows when you were in bed.

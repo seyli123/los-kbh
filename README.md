@@ -37,8 +37,8 @@ node tools/stamp.mjs
 | `js/config.js` | Categories, colours, rewards, chapters, map colours. **Tweak things here.** |
 | `js/app.js` | The screens: header, tabs, mission list, detail card, banner |
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
-| `js/character.js` | From what happened each day to the five stats, and the line under each bar |
-| `js/character-screen.js` | The Character tab: the portrait, the bars and the quick buttons |
+| `js/character.js` | From what happened each day to the five stats, and the line under each of today's moves |
+| `js/character-screen.js` | The Character tab: the portrait, the five stats as rings, and "Today's moves" |
 | `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
 | `js/silhouettes.js`, `js/skies.js` | The five bodies and the four skylines, until there are images |
