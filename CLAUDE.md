@@ -375,7 +375,7 @@ Where these differ from the original brief, these win.
   the cash and the rings stay where they were, and the name grows up over the dark bottom of the portrait, below
   the face. For 3× the image should be at least 330 pixels high.
 - **The phone trims the see-through edge of the name** (`trimmed` in `js/images.js`, `alphaBox` in `js/cutout.js`),
-  like the cut-out: a font.gg file has about 150 pixels of it on every side, which made a gap above the stars. The
+  like the cut-out: an image from a lettering site often has a wide one, which would leave a gap above the stars. The
   file in Drive stays as it is. Not a change to the cut-out, so `CUT_VERSION` stays.
 - **The text instead of the name image is sized by its length** (`--letters`), so it stays on one line and is
   about as wide as an image would be: 30 to 88px.

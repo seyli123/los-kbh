@@ -152,8 +152,8 @@ async function cutOutOf(file) {
   }
 }
 
-// The name without the see-through edge around it, so it can stand right above the stars. A file from
-// font.gg has about 150 pixels of it on every side. The file itself stays as it is.
+// The name without the see-through edge around it, so it can stand right above the stars. A file from a
+// lettering site often has a wide one. The file itself stays as it is.
 async function trimmed(file) {
   try {
     const canvas = draw(await decode(file), CUT_SIDE);
