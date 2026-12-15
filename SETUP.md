@@ -237,10 +237,11 @@ vault). The $ on the other tabs is still the game's. Tap the big number for the 
 
 1. Update the script first, see "Update the script later". Until then, the Cash screen says that your cash
    is only on this phone.
-2. Press **Set your cash** and type what is on your main account now. Later, **Correct it** does the same, for
-   example after paying in another currency.
+2. Press **Set your cash** and type what is on your Revolut and Danske accounts together now. Spendable is
+   always both balances combined. Later, **Correct it** does the same, for example after paying with MobilePay
+   or in another currency.
 3. Press **Update** next to the vault and type your savings.
-4. Press **Add your monthly payments**, or go to **Missions → Settings → Monthly payments**. Each has a name,
+4. Press **Add your monthly payments**, or go to **Missions → Settings → Cash**. Each has a name,
    an amount, and when:
    - **I pay it**: a mission every month, due the day before payday. It's in the list from 3 days before, and
      always on the Cash screen. **Done** takes the amount off your cash.
@@ -270,7 +271,7 @@ You make five shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Sync Automation** | Runs Missions Sync, without showing anything | Every 15 minutes from 7:00 to 23:00, and when you close Reminders, Calendar or the Claude app |
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
-| **Missions Purchase** | Sends a purchase to the script, which takes it off your cash | When Revolut sends a notification |
+| **Missions Purchase** | Sends a purchase to the script, which takes it off your cash | When you pay with Apple Pay, with a Revolut or Danske card |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -550,33 +551,24 @@ Make a new shortcut called `Missions Sleep`:
 
 #### Missions Purchase, step by step
 
-Nobody has tried this one on a real iPhone yet, and Revolut can change its texts. So first pay for something
-small and look at the notification: where is the store, and where is the amount? Below, the store is the title
-and the amount is in the text under it.
+Every purchase you make with Apple Pay, with your Revolut or your Danske card, comes off your spendable cash.
+Nobody has tried this one on a real iPhone yet.
 
-**On iOS 27**
-
-1. In Shortcuts, go to **Automation**, press **+**, and choose **Notification** (it can also be called **When I
-   receive a notification**). Choose **Revolut** as the app.
-2. Press **Add Filter**, and let **Message** contain a word that is in every purchase and not in other
-   notifications, such as "Paid". Without it, money that you receive would come off your cash too.
+1. In Shortcuts, go to **Automation**, press **+**, and choose **Transaction** (it can also be under **Wallet**).
+2. At **Cards**, select your Revolut card and your Danske card(s). **Don't select a credit card:** what you pay
+   with it isn't spent from those accounts yet, so it would come off your cash twice. Leave **Categories** and
+   **Merchants** on any.
 3. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
 4. Add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key after it.
    Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add three **Text** fields:
 
    | Key | Value |
    | --- | --- |
-   | `store` | **Shortcut Input → Title** |
-   | `amount` | **Shortcut Input → Body** (or **Message**). The whole text is fine: the script takes the first amount in it |
+   | `store` | **Shortcut Input → Merchant** |
+   | `amount` | **Shortcut Input → Amount**. "86,00 kr.", "DKK 86.00" and "86" all work |
    | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
 
 5. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
-
-**On iOS 26 or older,** or when you always pay with Apple Pay: choose **Wallet** (or **Transaction**) instead of
-Notification, and pick your Revolut card. Then `store` is **Shortcut Input → Merchant** and `amount` is
-**Shortcut Input → Amount**. The rest is the same.
-
-Use one of the two, not both. Each purchase would count twice.
 
 To test it, make a normal shortcut with only step 4, with `Test` as `store` and `1 kr` as `amount`, and add
 **Show Result** below it. The answer should look like this:
@@ -585,11 +577,14 @@ To test it, make a normal shortcut with only step 4, with `Test` as `store` and 
 {"ok":true,"store":"Test","amount":1,"isNew":true}
 ```
 
-Open the app: the Cash screen has the purchase under "Revolut · live". Press **Undo** there, and delete the
+Open the app: the Cash screen has the purchase under "Purchases · live". Press **Undo** there, and delete the
 test shortcut, because it has your key in it.
 
 Good to know:
 
+- **Only Apple Pay counts.** The automation doesn't see **MobilePay**, a card typed in online, the plastic card,
+  transfers or direct debits. After those, press **Correct it** on the Cash screen and type both balances
+  together again.
 - The amount has to be in kroner. In another currency, the answer is `refused`, and you use **Correct it**.
 - The same store, amount and minute counts once, so it doesn't matter if iOS sends it twice.
 - A purchase you don't see in the app wasn't sent. The phone has to be online at that moment.
@@ -631,7 +626,7 @@ This shortcut has your key in it, so don't share it with anyone.
 | --- | --- |
 | `"error":"unauthorized"` | The key in the address is wrong. Copy `KEY` again from Script Properties, without spaces |
 | `"error":"refused"` | The `reason` next to it says what is wrong. Check that **Request Body** is **JSON**, that the fields are of type **Text**, and the key names. What the script had before is kept |
-| A purchase isn't in the app | Open the automation and look at the last run. `refused` has a `reason`: "There is no amount" means that `amount` has the wrong part of the notification. If it never ran, check the word in the filter, and that Revolut may send notifications |
+| A purchase isn't in the app | Was it Apple Pay, with a card you selected in the automation? MobilePay and the plastic card aren't seen: use **Correct it**. Otherwise open the automation and look at the last run. `refused` has a `reason`: "There is no amount" means that `amount` isn't **Shortcut Input → Amount** |
 | `"error":"failed"` | Something went wrong in the script. Run `checkSetup` |
 | `"error":"busy"` | More than 60 requests in a minute. Look for a shortcut that keeps running |
 | The result has no `text` in it | The script is still the old version. Deploy it as a **New version** |

@@ -135,7 +135,7 @@ function renderScreen(w, synced) {
         <div class="spend"><span data-spendable></span></div>
         <div class="payday-bar" role="img" aria-label="${days(w.daysLeft)} until payday"><span style="width:${Math.round(w.part * 100)}%"></span></div>
         <p class="payday-line">${w.isPayday ? 'Payday today' : html`Payday ${date(w.next)} · ${days(w.daysLeft)}`}</p>
-        <p class="cash-line">${!isKnown ? 'Set what is on your main account now. Everything you spend comes off it.'
+        <p class="cash-line">${!isKnown ? 'Set what is on Revolut and Danske together now. Everything you spend comes off it.'
           : w.salaryDue ? 'Enter your salary to start the new month.' : `About ${kr(w.perDay)} a day left`}</p>
         <div class="cash-buttons">
           ${canEnter && html`<button type="button" class="button ${w.salaryDue && 'primary'}" data-act="cash-salary">Enter salary</button>`}
@@ -151,7 +151,7 @@ function renderScreen(w, synced) {
       <h2 class="cash-head">This month’s missions</h2>
       ${w.payments.length ? html`<ul class="moves">${w.payments.map(payment)}</ul>`
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
-      <div class="cash-head"><h2>Revolut · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
+      <div class="cash-head"><h2>Purchases · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
         <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong>${amountOf(entry)}</strong></li>`)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with the Missions Purchase shortcut.</p>`}
@@ -167,7 +167,7 @@ function renderScreen(w, synced) {
 
 const QUESTIONS = {
   salary: { title: 'Did your salary land?', text: 'Enter it, and your spendable cash starts again from there.', button: 'It’s payday' },
-  balance: { title: 'What’s on your main account?', text: 'Your spendable cash becomes this number.', button: 'Save' },
+  balance: { title: 'What’s on Revolut and Danske?', text: 'Both balances together. Your spendable cash becomes this number.', button: 'Save' },
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
 

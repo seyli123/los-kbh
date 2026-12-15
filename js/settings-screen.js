@@ -123,8 +123,9 @@ export function openSettings({ firstRun = false } = {}) {
                placeholder="Player One" value="${mine.name}">
       </label>
       ${live && html`<fieldset class="settings-costs">
-        <legend>Monthly payments</legend>
-        <p class="settings-hint">“I pay it” makes it a mission, due the day before payday. With a day, it comes off your cash by itself.</p>
+        <legend>Cash</legend>
+        <p class="settings-hint">Spendable is your Revolut and Danske balances together. Set it or correct it on the Cash screen, from the Character tab.</p>
+        <p class="settings-hint">Monthly payments: “I pay it” makes it a mission, due the day before payday. With a day, it comes off your cash by itself.</p>
         <div data-costs>${getCosts().map(costRow)}</div>
         <button type="button" class="button" data-do="add-cost">Add a payment</button>
       </fieldset>

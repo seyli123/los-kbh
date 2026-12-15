@@ -38,7 +38,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Morning`** runs it in the morning and shows the notification.
 - **`Missions Sleep`** posts last night's sleep, at fixed times and when the owner closes one of those
   apps. It runs silently.
-- **`Missions Purchase`** will post each Revolut purchase, from its notification. Not made yet.
+- **`Missions Purchase`** will post each Apple Pay purchase with the Revolut and Danske cards, from the Wallet
+  **Transaction** automation. Not made yet.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
@@ -386,7 +387,12 @@ Where these differ from the original brief, these win.
 - **The sound uses Web Audio as "ambient",** so the silent switch mutes it. An `<audio>` element would play
   anyway. It was made with a script for this app, so there is no licence. It needs a tap first (`wakeSound`),
   and WebKit can take longer to wake than to read the file.
-- **iOS 27 has a notification trigger;** nobody has tried it with Revolut. The Wallet trigger is the other way.
+- **Spendable is the Revolut and Danske balances together,** as the owner said on 15 December 2026. Only the words
+  changed; the sums are the same.
+- **Purchases come from the Wallet Transaction automation,** with the Revolut and Danske debit cards, never a credit
+  card. That replaced the idea of reading Revolut's notifications, because it covers both banks and gives the
+  merchant and amount as fields. It only sees Apple Pay: MobilePay, cards typed in online and the plastic card are
+  corrected by hand ("Correct it").
 
 ### Being there
 
@@ -559,8 +565,8 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**Cash and being there:** the owner tests it. Not tried for real: `Missions Purchase` with Revolut's notification
-(the wording isn't known, so the title and body could be the other way around), the sound and the silent
+**Cash and being there:** the owner tests it. Not tried for real: `Missions Purchase` with the Transaction automation
+(how its Amount looks; the script reads "86,00 kr.", "DKK 86.00" and "86"), the sound and the silent
 switch, and arriving somewhere with the phone.
 
 **Security:** the owner pastes `Code.gs`, deploys it as a new version, runs `newKey` and puts the new key in the app
