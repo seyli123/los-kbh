@@ -405,6 +405,7 @@ function openCard(id) {
     ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
     ${m.leave && html`<p class="card-countdown">${leaveText(m)}</p>`}
     <p class="card-when ${isWanted(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
+    ${m.via && html`<p class="card-via">${m.via}</p>`}
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
     <div class="card-facts">
       ${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}

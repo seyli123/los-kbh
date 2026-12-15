@@ -7,8 +7,8 @@
 /* FILES */
 const FILES = {
   './': 'sha256-T3QgZD6uA7AAZrhUtQGlfbyyvnjOqXIfoC2tx9/D4ho=',
-  'css/style.css': 'sha256-OI86C53Mocnn/gj8+TWItVXfbcWNOmtlDF7HyEWrZG8=',
-  'js/app.js': 'sha256-AjrsEx/6QId7AXvPRvZ5BI5Y2gjyQq88epr7oobdyc8=',
+  'css/style.css': 'sha256-95swS41928Qy9OE0OlQzN9WsazFY1THxmzOnBN2zp3c=',
+  'js/app.js': 'sha256-Kl2nhHPP//Ld3NTckxUdIrQilW3hoHpX8lX0Z6f7oYI=',
   'js/arrival.js': 'sha256-oh4VuJ0xXtCMaR+cIeiFHlNgOZWuXMRVP+fI++Hngok=',
   'js/cash-screen.js': 'sha256-RjIv8R3pulfgooLZ9Z67QD4amB/ZK51K4AUxS4akk/E=',
   'js/character-screen.js': 'sha256-TCVv28ys/UrF0qYZ4Muztm/xrTGom0fbNslsF0HExqs=',

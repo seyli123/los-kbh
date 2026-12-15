@@ -98,7 +98,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `activeFrom` | string or null | The day it stops being upcoming: `dueDate`, or 3 days before for what can be paid early. Null: right away |
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
-| `source` | string | `calendar` `email` `reminder` `work` `money`. Stored, never shown |
+| `source` | string | `calendar` `email` `reminder` `work` `money` `chat`. Stored, never shown |
+| `via` | string or null | "WhatsApp · Robin" for a mission from WhatsApp, shown under the time on the card |
 
 `travel` is `{ mode, departs, number, to }`:
 
@@ -258,6 +259,11 @@ last day.
     characters. `amount` can be a whole text; the first amount counts, and it has to be in kroner. Without a
     time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`. `isNew` is false when the same
     store, amount and minute was there already. `cleared` is the store of the payment mission it finished, if any.
+  - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30" }` is a
+    WhatsApp message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300).
+    `verdict` is `MISSION | type | when | where | title` with type `plans`, `errand`, `payment` or `reply`, or `NONE`,
+    which is answered and forgotten. It returns `{ ok, mission, isNew }`: the title, or null for NONE. The same sender,
+    title and day within an hour is one mission. Anything else is `refused`.
   - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 

@@ -2028,3 +2028,185 @@ test('what I pay myself, and reminders, are never cleared by a purchase', () => 
   assert.equal(s.post({ store: 'Musik', amount: '99 kr' }).cleared, undefined);
   assert.equal(clearsOf(s).length, 0);
 });
+
+/* ---------- WhatsApp ---------- */
+
+// TODAY is a Monday, and it's 09:00 in Copenhagen.
+const ARRIVED = `${TODAY}T09:00:00+01:00`;
+const chat = (s, verdict, from = 'Robin', time = ARRIVED) => s.post({ from, verdict, time });
+const chatItems = (s) => s.context.load_('chat', { items: [] }).items;
+const everything = (s) => { const got = s.get(); return got.missions.concat(got.upcoming); };
+
+test('reads when, in English, French and Danish, from the day the message came', () => {
+  const { context } = server();
+  const when = (words, isPlan = false, title = '') => plain(context.chatWhen_(words, TODAY, isPlan, title));
+  const cases = [
+    // [words, plans?, title, date, time]
+    ['tomorrow at 8', true, 'Dinner', '2026-12-15', '20:00'],
+    ['tmrw 7', true, '', '2026-12-15', '19:00'],
+    ['tonight 7', false, 'Call mum', TODAY, '19:00'],
+    ['at 8', false, 'Drop off the keys', TODAY, '08:00'],
+    ['Friday', false, '', '2026-12-18', null],
+    ['monday', false, '', '2026-12-21', null],
+    ['this weekend', true, '', '2026-12-19', null],
+    ['20:00', false, '', TODAY, '20:00'],
+    ['08:00', true, '', TODAY, '08:00'],
+    ['7pm', false, '', TODAY, '19:00'],
+    ['Sunday at 11', true, 'Brunch', '2026-12-20', '11:00'],
+    ['20 Dec at 7', true, 'Drinks', '2026-12-20', '19:00'],
+    ['in 2 days', false, '', '2026-12-16', null],
+    ['fredag kl 20', true, '', '2026-12-18', '20:00'],
+    ['i morgen kl. 8', true, 'Middag', '2026-12-15', '20:00'],
+    ['i morgen tidlig kl 7', true, 'Løbetur', '2026-12-15', '07:00'],
+    ['i aften', true, '', TODAY, null],
+    ['lørdag', false, '', '2026-12-19', null],
+    ['om 3 dage', false, '', '2026-12-17', null],
+    ['demain soir 20h', true, '', '2026-12-15', '20:00'],
+    ['samedi à 8h', true, 'Dîner', '2026-12-19', '20:00'],
+    ['mardi 14h30', false, '', '2026-12-15', '14:30'],
+    ['ce soir vers 9', false, '', TODAY, '21:00'],
+    ['le 24 décembre', true, '', '2026-12-24', null],
+    ['après-demain', false, '', '2026-12-16', null],
+    ['aujourd’hui', false, '', TODAY, null],
+  ];
+  for (const [words, isPlan, title, date, time] of cases) assert.deepEqual(when(words, isPlan, title), { date, time }, words);
+  assert.deepEqual(when('after the match'), { date: TODAY, time: null, words: 'after the match' });
+  for (const words of ['', '-', 'none', '?', 'anytime']) assert.deepEqual(when(words), { date: null, time: null }, JSON.stringify(words));
+});
+
+test('a WhatsApp plan becomes a mission, greyed out until its day', () => {
+  const s = server();
+  has(chat(s, 'MISSION | plans | Friday at 7 | Café Noir | Dinner with Robin'), { ok: true, mission: 'Dinner with Robin', isNew: true });
+  const got = s.get();
+  assert.equal(got.missions.length, 0);
+  has(got.upcoming[0], {
+    title: 'Dinner with Robin', category: 'plans', dueDate: '2026-12-18', time: '19:00', chapter: 'evening',
+    place: 'Café Noir', address: 'Café Noir', via: 'WhatsApp · Robin', source: 'chat', tip: 'Say yes, then show up on time.',
+  });
+  // On its day it counts, and finishing it is a plan for my character.
+  s.later(4 * 86400000);
+  const [mission] = s.get().missions;
+  has(mission, { title: 'Dinner with Robin', overdue: false });
+  assert.ok(mission.id.startsWith('chat-'));
+  const answer = s.get({ key: KEY, done: `${mission.id}.0.${Math.floor((NOW + 4 * 86400000) / 1000)}.plans` });
+  has(answer, { left: 0 });
+  assert.equal(answer.done[mission.id].kind, 'plans');
+});
+
+test('"at mine" is the sender’s home, which is never looked up', () => {
+  for (const where of ['mine', 'at mine', 'my place', 'chez moi', 'hos mig', 'Mine']) {
+    const s = server();
+    chat(s, `MISSION | plans | tonight at 8 | ${where} | Dinner`, 'Alex');
+    const [mission] = s.get().missions;
+    has(mission, { title: 'Dinner at Alex’s', place: 'Alex’s place', address: null, lat: null, time: '20:00' });
+  }
+});
+
+test('where it is: an address, a known place, a district, somebody’s home', () => {
+  const s = server();
+  const place = (where) => {
+    chat(s, `MISSION | errand | today | ${where} | Errand ${where}`);
+    return everything(s).find((m) => m.title === `Errand ${where}`);
+  };
+  has(place('Eksempelvej 1, 2200 København N'), { address: 'Eksempelvej 1, 2200 København N' });
+  has(place('Nørreport'), { lat: 55.68336, address: 'Nørre Voldgade 13, 1358 København K' });
+  has(place('Nørrebro'), { place: 'Nørrebro', address: null });
+  has(place('Alex’s'), { place: 'Alex’s', address: null });
+  has(place('hos Alex'), { place: 'hos Alex', address: null });
+  has(place('-'), { place: null, address: null });
+});
+
+test('a reply, an errand and words nobody can read', () => {
+  const s = server();
+  chat(s, 'MISSION | reply | | | ', 'Book club');
+  chat(s, 'MISSION | errand | after the match | | Bring the ladder back');
+  chat(s, 'MISSION | errand | | | Buy milk');
+  const missions = s.get().missions;
+  has(missions.find((m) => m.title === 'Reply to Book club'), { dueDate: TODAY, chapter: 'anytime', via: 'WhatsApp · Book club' });
+  has(missions.find((m) => m.title === 'Bring the ladder back'), { dueDate: TODAY, time: null, chapter: 'anytime', tip: 'When: “after the match”' });
+  has(missions.find((m) => m.title === 'Buy milk'), { dueDate: null, category: 'groceries' });
+  // Tomorrow the reply and the errand for today are over. Neither is overdue.
+  s.later(86400000);
+  assert.deepEqual(s.get().missions.map((m) => m.title), ['Buy milk']);
+});
+
+test('the same message within an hour is one mission, and 30 a day at most', () => {
+  const s = server();
+  const verdict = 'MISSION | plans | Friday at 7 | | Dinner';
+  has(chat(s, verdict), { isNew: true });
+  s.later(40 * 60000);
+  has(chat(s, verdict.replace('Dinner', 'dinner'), 'Robin', `${TODAY}T09:40:00+01:00`), { isNew: false });
+  has(chat(s, verdict, 'Alex'), { isNew: true }, 'another sender');
+  has(chat(s, verdict.replace('Friday', 'Saturday')), { isNew: true }, 'another day');
+  s.later(50 * 60000);
+  has(chat(s, verdict, 'Robin', `${TODAY}T10:30:00+01:00`), { isNew: true }, 'an hour and a half later');
+  assert.equal(chatItems(s).length, 4);
+  for (let i = 0; chatItems(s).length < 30; i++) chat(s, `MISSION | errand | | | Errand ${i}`);
+  has(chat(s, 'MISSION | errand | | | One too many'), { ok: false, error: 'refused', reason: 'Too many WhatsApp missions today' });
+  has(chat(s, 'MISSION | errand | | | Still today', 'Robin', '2026-12-15T09:00:00+01:00'), { ok: false }, 'a time ahead is now');
+  s.later(86400000);
+  has(chat(s, 'MISSION | errand | | | Tomorrow is fine', 'Robin', '2026-12-15T10:30:00+01:00'), { ok: true, isNew: true });
+});
+
+test('NONE is answered and forgotten, and junk is refused', () => {
+  const s = server();
+  for (const verdict of ['NONE', 'none', ' None | just chatting']) assert.deepEqual(chat(s, verdict), { ok: true, mission: null }, verdict);
+  assert.equal(s.props.has('chat'), false, 'nothing was saved');
+  const refused = [
+    [{ from: 'Robin', verdict: 'Secret: see you at 8', time: ARRIVED }, /start with MISSION or NONE/],
+    [{ from: 'Robin', verdict: 'MISSIONARY | plans | | | Secret', time: ARRIVED }, /start with MISSION or NONE/],
+    [{ from: 'Robin', verdict: 'MISSION | secret | | | Secret', time: ARRIVED }, /type must be/],
+    [{ from: 'Robin', verdict: 'MISSION | plans | Friday | | ', time: ARRIVED }, /no title/],
+    [{ from: '', verdict: 'MISSION | plans | | | Secret', time: ARRIVED }, /no sender/],
+    [{ from: { name: 'Robin' }, verdict: 'MISSION | plans | | | Secret', time: ARRIVED }, /no sender/],
+    [{ from: 'Robin', verdict: ['MISSION | plans | | | Secret'] }, /no verdict/],
+    [{ from: 'Robin', verdict: `MISSION | plans | | | ${'Secret '.repeat(50)}` }, /too long/],
+    [{ from: 'Robin', verdict: 'NONE', extra: 'Secret'.repeat(200) }, /too big/],
+  ];
+  for (const [body, reason] of refused) {
+    const answer = s.post(body);
+    assert.equal(answer.error, 'refused', JSON.stringify(body).slice(0, 80));
+    has(answer, { ok: false, error: 'refused' });
+    assert.match(answer.reason, reason, JSON.stringify(body).slice(0, 80));
+  }
+  assert.equal(s.props.has('chat'), false);
+  assert.doesNotMatch(s.logged(), /Secret|Robin/);
+  has(s.post({ from: 'Robin', verdict: 'MISSION | plans | | | Dinner' }, { key: 'wrong' }), { ok: false, error: 'unauthorized' });
+  assert.equal(s.props.has('chat'), false);
+});
+
+test('keeps only what makes the mission, never the message', () => {
+  const s = server();
+  s.post({ from: 'Robin', verdict: 'MISSION | payment | tomorrow | Musik | Pay Musik 99 kr', time: ARRIVED, text: 'The whole message' });
+  const [item] = chatItems(s);
+  assert.deepEqual(Object.keys(item).sort(), ['address', 'at', 'category', 'cost', 'date', 'from', 'id', 'kind', 'place', 'received', 'source', 'store', 'time', 'tip', 'title', 'via']);
+  assert.doesNotMatch(JSON.stringify([...s.props]), /whole message/);
+});
+
+test('a WhatsApp payment clears by itself with a purchase, like one from an email', () => {
+  const s = server();
+  chat(s, 'MISSION | payment | tomorrow | Musik | Pay Musik 99 kr');
+  const [mission] = everything(s);
+  has(mission, { category: 'bill', payment: true, cost: '99 kr', dueDate: '2026-12-15' });
+  assert.equal(s.post({ store: 'Netto', amount: '99 kr' }).cleared, undefined);
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '99 kr' }).cleared, 'Musik');
+  assert.equal(s.get().done[mission.id].kind, 'pay');
+  // Overdue and unpaid, it raises the wanted level like any bill.
+  const t = server();
+  chat(t, 'MISSION | payment | tomorrow | | Pay Alex back');
+  t.later(2 * 86400000);
+  has(t.get(), { stars: 1 });
+});
+
+test('checkSetup tells how many came this week, and when the last one did', () => {
+  const s = server();
+  s.context.checkSetup();
+  assert.match(s.logged(), /WhatsApp: no missions yet/);
+  chat(s, 'MISSION | plans | Friday | | Dinner', 'Robin', '2026-12-13T21:15:00+01:00'); // Sunday: last week
+  chat(s, 'MISSION | errand | | | Buy milk');
+  chat(s, 'MISSION | reply | | | ', 'Alex');
+  s.later(3600000);
+  s.context.checkSetup();
+  assert.match(s.logged(), /WhatsApp: 2 missions this week, last at 09:00\n/);
+  assert.doesNotMatch(s.logged(), /Robin|Alex|milk/);
+});

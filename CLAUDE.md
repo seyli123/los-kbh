@@ -27,6 +27,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: real cash, the Cash screen, and missions that finish by being there | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, fill in their cash and monthly payments, and make `Missions Purchase`** |
 | Extra: no fake cash, payments that clear themselves, the "Payments cleared" card, Respect in violet | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 | Extra: the headings as title images, and the name as an image | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
+| Extra: missions from WhatsApp | Built (15 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions WhatsApp`** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -42,6 +43,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   apps. It runs silently.
 - **`Missions Purchase`** will post each Apple Pay purchase with the Revolut and Danske cards, from the Wallet
   **Transaction** automation. Not made yet.
+- **`Missions WhatsApp`** will post the one-line verdict of Apple's Cloud model on each WhatsApp notification, with the
+  sender and the time, only when it begins with MISSION. Not made yet. The prompt is the owner's own.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
@@ -64,7 +67,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Run `node tools/stamp.mjs` after every change** to `index.html`, `css/` or `js/`, and commit
   `sw.js` with it. Otherwise phones keep the old version. A test fails if it's forgotten.
 - Use relative URLs. The site is served from `/los-kbh/`, not the domain root.
-- `source` is stored but never shown in the UI.
+- `source` is stored but never shown in the UI. The one exception is `via`, "WhatsApp · Robin", which the owner asked for.
 
 ## What phase 1 built
 
@@ -213,6 +216,21 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   (grey-lilac) have their colour in the image; the red of `.chapter.heat h2` is only for the text. `title()` in `js/titles.js` makes the `<img>`.
 - **The name on the Character tab** can be an image too: `name` next to the character and skyline images, from
   the settings or as `name.png` in the script's Drive folder (`findNameImage_`).
+
+## What came after that: WhatsApp (15 December 2026)
+
+- **`Missions WhatsApp`** posts `{ from, verdict, time }` (`saveChat_`): the sender or group, the line
+  `MISSION | type | when | where | title` or `NONE` that Apple's model wrote on the iPhone, and when it came. Never
+  the message. The items are kept in `chat`, like `mail`, and go through `currentItems_` like every other source.
+- **Types** (`CHAT_KINDS`): `plans` is a plan, `errand` goes through the reminder rules for its category, `payment`
+  is a bill that an Apple Pay purchase can clear, `reply` is "Reply to <from>" for today.
+- **When** (`chatWhen_`): English, French and Danish words, from the day it came. French is turned into English words
+  first (`FRENCH`), then `findDays_` and `findTime_` read it. Words nobody can read: a mission for that day, with
+  them in the tip.
+- **Where** (`chatPlace_`): "mine", "chez moi", "hos mig" (`AT_THEIRS`) is the sender's home, with "at <from>’s" in
+  the title. A known place has its spot, a district only says where, and the rest goes to the app's lookup.
+- **The card** shows `via` under the time.
+- **`checkSetup`** says "WhatsApp: N missions this week, last at HH:MM".
 
 ## Decisions
 
@@ -456,8 +474,8 @@ Where these differ from the original brief, these win.
 - **The owner asked on 15 December 2026 for no fake cash:** missions only give stats, and the only money is real.
   A mission without a stat (a haircut, a parcel) now gives nothing visible. That was accepted as part of the rule.
 - **The script matches,** not the app, so every browser agrees, and it works while the app is closed.
-- **Only missions from emails clear by themselves,** never a monthly payment that I make myself (`pay-`, a bank
-  transfer) or a reminder. Those stay a normal mission with Done.
+- **Only missions from emails and WhatsApp clear by themselves,** never a monthly payment that I make myself (`pay-`, a bank
+  transfer) or a reminder. A WhatsApp `payment` only by a purchase: there is no receipt for it. Those stay a normal mission with Done.
 - **When two missions fit, none clears.** A wrong clear is worse than one I tap myself. Payment emails from one
   company are one mission already (`isSameMoney_`).
 - **Receipts only count from `clearsSince`,** the first scan with this version. Otherwise the receipts of the last 14
@@ -472,6 +490,20 @@ Where these differ from the original brief, these win.
 - **The card is once per browser** (`missions.cleared.v1`). In a new browser, what cleared before counts as seen.
 - **The app's pink is #ff5c9d** (`--pink`), not the #ee6aa5 of the request. It stays, as asked. Only Respect changed.
 - **What is kept from an email:** store, amount, time and mission id. A test checks the keys of the entry.
+
+### WhatsApp
+
+- **The message never leaves the phone,** only the model's line, the sender and the time. The script keeps the parts
+  of the line it needs, and a test checks the keys of what is kept. Nothing of it is logged, also not when refused.
+- **NONE is answered with `ok` and forgotten.** The Shortcut's If already leaves it out; this is the second lock.
+- **A friend's home is never looked up,** like in emails: "mine", "Robin's" and "hos Robin" only become text.
+- **The same sender, title and day within an hour is one mission** (the owner's rule). Later, it's a new one. At most
+  30 a day (`CHAT_PER_DAY`), and 100 kept (`CHAT_KEEP`). A week of the expired ones stays for `checkSetup`.
+- **A time far from now is now,** like a purchase (`purchasedAt_`). So a phone with a wrong clock can't date one.
+- **A plain hour from 1 to 11 is in the evening** for plans, and with "tonight", "soir" or "aften", unless something
+  says morning. A written "08:00" or "7am" stays.
+- **A weekday is the next one,** never today, like in emails. "This weekend" is the Saturday.
+- **An `errand` gets its category from the reminder rules,** because there is no "errand" category in the app.
 
 ### Being there
 
@@ -643,6 +675,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**WhatsApp:** the owner pastes `Code.gs`, deploys a new version and makes `Missions WhatsApp`. Not tried for real: the
+Notification trigger, what its Title and Body are for a group, and the model's lines. A line that becomes the wrong
+mission goes in `tests/code.test.mjs` with made-up names, and the fix in `chatWhen_` or `chatPlace_`.
 
 **Payments that clear themselves:** the owner pastes `Code.gs`, runs `checkSetup` and deploys a new version. Not tried for
 real: a real receipt email and a real Apple Pay merchant name. If one doesn't clear, the words of the store go in

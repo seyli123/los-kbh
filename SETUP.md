@@ -139,11 +139,11 @@ Do this once in a while, or when somebody may have seen the key.
 3. Put it in all of these:
    - **The app**, in each browser you use: **Missions → Settings → Secret key**, then **Save**. You can
      also paste the whole address with `?key=` in the first field.
-   - **Missions Sync**, **Missions Sleep** and **Missions Purchase**: tap the URL and replace what comes after `?key=`. Do this
+   - **Missions Sync**, **Missions Sleep**, **Missions Purchase** and **Missions WhatsApp**: tap the URL and replace what comes after `?key=`. Do this
      by hand, not with **Describe a change**.
    - **Missions Morning**, only if you put the address in there yourself.
 4. Run Missions Sync and Missions Sleep once, and open the app. Missions Purchase shows up after your next
-   purchase.
+   purchase, and Missions WhatsApp after the next WhatsApp message.
 5. Run `checkSetup`. Under **Old key** it says what used the old one, and when. If something used it after
    step 3, it still needs the new one.
 6. Run `removeOldKey`, or wait: the old one stops by itself.
@@ -283,9 +283,9 @@ The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
 
 For your purchases, make the **Missions Purchase** shortcut in section 3.
 
-## 3. Reminders, calendar, sleep, purchases and the 7:00 notification
+## 3. Reminders, calendar, sleep, purchases, WhatsApp and the 7:00 notification
 
-You make five shortcuts in the **Shortcuts** app on your iPhone.
+You make six shortcuts in the **Shortcuts** app on your iPhone.
 
 | Shortcut | What it does | Runs |
 | --- | --- | --- |
@@ -294,6 +294,7 @@ You make five shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
 | **Missions Purchase** | Sends a purchase to the script, which takes it off your cash and clears a payment mission for the same store | When you pay with Apple Pay, with a Revolut or Danske card |
+| **Missions WhatsApp** | Lets Apple's model read a WhatsApp message on your iPhone, and sends only its one-line verdict and the sender to the script | When a WhatsApp notification comes in |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -408,7 +409,7 @@ Compare it with the manual steps below, then see "Test Missions Sleep".
 It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
 the moment you fell asleep. The script only counts last night.
 
-Press play once in each of these four, and allow everything it asks for. Missions Purchase has its own steps below.
+Press play once in each of these four, and allow everything it asks for. Missions Purchase and Missions WhatsApp have their own steps below.
 
 ### The manual way
 
@@ -612,6 +613,66 @@ Good to know:
 - The amount has to be in kroner. In another currency, the answer is `refused`, and you use **Correct it**.
 - The same store, amount and minute counts once, so it doesn't matter if iOS sends it twice.
 - A purchase you don't see in the app wasn't sent. The phone has to be online at that moment.
+
+#### Missions WhatsApp, step by step
+
+A WhatsApp message that asks you to do something becomes a mission. Apple's model reads the message on your
+iPhone and writes one line about it. Only that line, the sender's name and the time go to the script, never the
+message itself. Nobody has tried this one on a real iPhone yet.
+
+The line has to look like one of these, and your prompt for the model should ask for exactly this:
+
+```
+MISSION | type | when | where | title
+NONE
+```
+
+- **type** is `plans`, `errand`, `payment` or `reply`. A `reply` becomes "Reply to Robin" for today.
+- **when** is free words in English, French or Danish: "tomorrow at 8", "fredag kl 20", "demain soir", "Saturday".
+  A plain 7 for plans, or with "tonight", "soir" or "aften", is 19:00. Words the script can't read make it a
+  mission for today, and the card shows them. Leave it empty when there is no time.
+- **where** is a place, an address or empty. "mine", "my place", "chez moi" or "hos mig" means the sender's home:
+  the title becomes "Dinner at Robin's", and it isn't looked up on the map.
+- **title** is short, like "Dinner with Robin" or "Pay Alex back 150 kr".
+
+1. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose **WhatsApp**.
+2. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
+3. Add **Use Model**, set it to **Cloud** (Private Cloud Compute), and paste your prompt. Put the notification's
+   message (**Shortcut Input → Body**, or what your iPhone calls it) where the prompt asks for the message.
+4. Add **If**: **Response** **begins with** `MISSION`.
+5. Inside the If, add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key
+   after it. Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add three **Text**
+   fields:
+
+   | Key | Value |
+   | --- | --- |
+   | `from` | **Shortcut Input → Title**: the sender or the group |
+   | `verdict` | **Response** of Use Model |
+   | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
+
+6. Leave **Otherwise** empty. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
+
+Don't add the message itself as a field: the script never keeps it, and it shouldn't travel either.
+
+To test it, make a normal shortcut with only step 5, with `Test` as `from` and
+`MISSION | reply | | | ` as `verdict`, and add **Show Result** below it. The answer should look like this:
+
+```
+{"ok":true,"mission":"Reply to Test","isNew":true}
+```
+
+The app then has "Reply to Test" for today. Finish it, and delete the test shortcut, because it has your key in it.
+In the script editor, `checkSetup` says "WhatsApp: 1 mission this week, last at 14:05".
+
+Good to know:
+
+- **The same message twice within an hour is one mission,** so it doesn't matter if WhatsApp notifies twice. At
+  most 30 a day come in; after that the answer is `refused`.
+- **Plans** count for Respect like other plans. Those on a later day are greyed out as upcoming until their day.
+- **A `payment`** is a bill: it's overdue after its day, and an Apple Pay purchase at the same store clears it,
+  like a bill from an email. Put the store in **where** for that.
+- The answer is `refused` for a line that doesn't start with MISSION or NONE, or has another type, or no title.
+- WhatsApp only notifies while the chat isn't open, and muted chats don't notify at all.
 
 ### Test Missions Sleep
 

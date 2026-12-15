@@ -59,6 +59,9 @@ const MAX_PER_MINUTE = 60;        // requests with the right key, so a loop can'
 const BODY_MAX = 2000000;         // characters in a POST, if it isn't an image
 const SHORTCUT_MAX = 400000;      // characters of reminders and events; Script Properties hold 500 KB in all
 const PURCHASE_MAX = 2000;        // characters of one purchase
+const CHAT_MAX = 1000;            // characters of one WhatsApp message from Missions WhatsApp
+const CHAT_PER_DAY = 30;          // WhatsApp missions a day, if the model gets chatty
+const CHAT_KEEP = 100;            // and how many are kept
 // My real money, see "My cash". The salary comes on this day, or on the last business day before it
 // when that is in a weekend.
 const PAYDAY = 25;
@@ -231,6 +234,7 @@ function doGet(e) {
 // Missions Purchase sends one purchase: { store, amount, time }. The amount may be a whole text, like "Paid
 // 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once. The answer
 // has `cleared`, the store, when it paid a payment mission (clearByPurchase_).
+// Missions WhatsApp sends { from, verdict, time }, see saveChat_.
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
 function doPost(e) {
@@ -238,8 +242,10 @@ function doPost(e) {
     const today = today_();
     const body = readBody_(e);
     const isPurchase = 'amount' in body || 'store' in body;
-    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
+    const isChat = 'verdict' in body;
+    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isChat ? 'Missions WhatsApp' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
     if ('image' in body) return { images: saveImage_(body.image) };
+    if (isChat) return saveChat_(body);
     if (isPurchase) return savePurchase_(body);
     if ('reminders' in body || 'events' in body) saveShortcut_(body);
     if ('sleep' in body) {
@@ -363,7 +369,7 @@ function newKey() {
   if (before) props.setProperties({ OLD_KEY: before, OLD_KEY_UNTIL: ends });
   props.setProperty('KEY', randomKey_());
   console.log('There is a new key. Copy it from %s.\n%s', WHERE_KEY, before
-    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync, Missions Sleep and Missions Purchase. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
+    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync, Missions Sleep, Missions Purchase and Missions WhatsApp. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
     : 'There was no old one.');
 }
 
@@ -475,6 +481,7 @@ function checkSetup() {
     const next = paydays_(today_()).find((day) => day > today_());
     return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves`;
   });
+  check('WhatsApp', () => chatSummary_(today_()));
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
     moveImages_();
@@ -664,6 +671,7 @@ function loadAll_() {
   return {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
+    chat: load_('chat', { items: [] }, all),
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
     days: daysFrom_(all),
@@ -702,7 +710,7 @@ function readDone_(value) {
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|reminder|event|work|meal|gym|pay)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -1303,7 +1311,7 @@ function clearByPurchase_(buy) {
   const data = loadAll_();
   const ids = (item) => [item.id].concat(item.aliases || []);
   const open = currentItems_(data, today_()).filter((item) => !item.cleared && isPaymentItem_(item)
-    && ids(item).some((id) => id.startsWith('mail-')) && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)])
+    && ids(item).some((id) => /^(mail|chat)-/.test(id)) && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)])
     && sameStore_(storeOf_(item), buy.name));
   const near = open.filter((item) => kronerOrNull_(item.cost) === null || Math.abs(kronerOrNull_(item.cost) - buy.amount) <= CLEAR_KR);
   const exact = near.filter((item) => kronerOrNull_(item.cost) !== null);
@@ -1315,6 +1323,163 @@ function clearByPurchase_(buy) {
   putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: 'purchase', late });
   if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${buy.at} 0 ${late ? 'paylate' : 'pay'}`);
   return store;
+}
+
+/* ========== WhatsApp ========== */
+
+// Missions WhatsApp sends { from, verdict, time } for a WhatsApp message: the sender or the group, the one line
+// that Apple's model on my iPhone wrote about it, and when it came. Never the message itself. The line is
+//   MISSION | type | when | where | title     or     NONE
+// type is plans, errand, payment or reply. when and where are free words, in English, French or Danish.
+// NONE is answered and forgotten. Only what makes the mission is kept, in "chat", like "mail". Never log it.
+const CHAT_KINDS = {
+  plans: { kind: 'plan', category: 'plans' },
+  plan: { kind: 'plan', category: 'plans' },
+  errand: { kind: 'action' },
+  payment: { kind: 'bill', category: 'bill' },
+  pay: { kind: 'bill', category: 'bill' },
+  reply: { kind: 'action', category: 'other' },
+};
+// The sender's home. A friend's home is never looked up, like in emails.
+const AT_THEIRS = /^(?:at |à |a )?(?:mine|my place|my house|my flat|my apartment|chez moi|à la maison|hos mig|hjemme hos mig|hjemme|hos os|chez nous|our place|ours)$/iu;
+// Their own name for a place, such as "Robin's" or "hos Robin": a home, never looked up.
+const SOMEBODYS = /^(?:\p{L}[\p{L}'’-]*['’]s(?: place| house)?|(?:hos|chez) \p{Lu}\p{L}*(?: \p{Lu}\p{L}*)?)$/u;
+const NO_WORDS = /^(?:-+|—|none|null|n\/a|na|nothing|unknown|\?+|ingen|intet|rien|aucun|anytime|whenever|når som helst|n'importe quand)?$/iu;
+const FRENCH = [
+  [/apr[eè]s[- ]demain/giu, 'i overmorgen'], [/aujourd['’]hui/giu, 'today'], [/ce soir/giu, 'tonight'], [/demain/giu, 'tomorrow'],
+  [/(?<!\p{L})(?:ce |cet )?(?:apr[eè]s[- ]midi)(?!\p{L})/giu, 'afternoon'], [/(?<!\p{L})(?:ce )?matin(?!\p{L})/giu, 'morning'],
+  [/(?<!\p{L})lundi(?!\p{L})/giu, 'monday'], [/(?<!\p{L})mardi(?!\p{L})/giu, 'tuesday'], [/(?<!\p{L})mercredi(?!\p{L})/giu, 'wednesday'],
+  [/(?<!\p{L})jeudi(?!\p{L})/giu, 'thursday'], [/(?<!\p{L})vendredi(?!\p{L})/giu, 'friday'], [/(?<!\p{L})samedi(?!\p{L})/giu, 'saturday'],
+  [/(?<!\p{L})dimanche(?!\p{L})/giu, 'sunday'], [/(?<!\p{L})janvier/giu, 'january'], [/(?<!\p{L})f[eé]vrier/giu, 'february'],
+  [/(?<!\p{L})mars(?!\p{L})/giu, 'march'], [/(?<!\p{L})avril/giu, 'april'], [/(?<!\p{L})mai(?!\p{L})/giu, 'may'], [/(?<!\p{L})juin/giu, 'june'],
+  [/(?<!\p{L})juillet/giu, 'july'], [/(?<!\p{L})ao[uû]t/giu, 'august'], [/(?<!\p{L})septembre/giu, 'september'],
+  [/(?<!\p{L})octobre/giu, 'october'], [/(?<!\p{L})novembre/giu, 'november'], [/(?<!\p{L})d[eé]cembre/giu, 'december'],
+  [/(?<!\p{L})(?:this |next |ce |på |i )?week-?end(?:en)?(?!\p{L})/giu, 'saturday'],
+  [/(?<!\p{L})(?:tmrw|tmr|tomorow|tommorow)(?!\p{L})/giu, 'tomorrow'], [/(?<!\p{L})imorgen(?!\p{L})/giu, 'i morgen'],
+];
+const CHAT_EVENING = /(?<!\p{L})(?:tonight|evening|soir(?:ée)?|aften|i aften|dinner|middag|aftensmad|dîner|diner|drinks|apéro|apero|party|fest)(?!\p{L})/iu;
+// "i morgen" is tomorrow, and "i morgen tidlig" tomorrow morning.
+const CHAT_MORNING = /(?<!\p{L})(?:morning|matin|(?<!(?<!\p{L})i )morgen(?:en)?|i morges|formiddag|breakfast|brunch|morgenmad|petit[- ]déjeuner)(?!\p{L})|(?<!\p{L})i morgen tidlig/iu;
+const IN_DAYS = /(?<!\p{L})(?:in|om|dans)\s+(\d{1,2})\s+(?:days|dage|jours)(?!\p{L})/iu;
+const CHAT_DAY_WORDS = /(?<!\p{L})(?:tonight|evening|aften|afternoon|eftermiddag|morning|formiddag)(?!\p{L})/iu;
+
+function saveChat_(body) {
+  if (JSON.stringify(body).length > CHAT_MAX) refuse_('The message is too big');
+  if (typeof body.verdict !== 'string') refuse_('There is no verdict');
+  if (body.verdict.trim().length > 300) refuse_('The verdict is too long');
+  const verdict = clean_(body.verdict, 300);
+  if (/^none(?![\p{L}\d])/iu.test(verdict)) return { mission: null };
+  if (!/^mission(?![\p{L}\d])/iu.test(verdict)) refuse_('The verdict must start with MISSION or NONE');
+  const from = typeof body.from === 'string' ? clean_(body.from, 80) : '';
+  if (!from) refuse_('There is no sender');
+  const item = itemFromChat_(from, verdict, purchasedAt_(body.time));
+  const saved = load_('chat', { items: [] });
+  const today = today_();
+  // Expired ones stay a week, so checkSetup can count them.
+  const items = (saved.items || []).filter((old) => !isExpired_(old, today) || old.received >= addDays_(today, -8));
+  const twin = items.find((old) => old.from === item.from && old.title.toLowerCase() === item.title.toLowerCase()
+    && (old.date || old.received) === (item.date || item.received) && Math.abs(Date.parse(old.at) - Date.parse(item.at)) <= 3600000);
+  if (twin) return { mission: twin.title, isNew: false };
+  if (items.filter((old) => old.received === item.received).length >= CHAT_PER_DAY) refuse_('Too many WhatsApp missions today');
+  save_('chat', { items: items.concat(item).slice(-CHAT_KEEP) });
+  return { mission: item.title, isNew: true };
+}
+
+// "MISSION | plans | Friday at 8 | mine | Dinner" to an item, see "Items to missions".
+function itemFromChat_(from, verdict, at) {
+  const [, type = '', when = '', where = '', ...rest] = verdict.split('|').map((part) => part.trim());
+  const sort = CHAT_KINDS[type.toLowerCase()];
+  if (!sort) refuse_('The type must be plans, errand, payment or reply');
+  const isReply = sort === CHAT_KINDS.reply;
+  const said = clean_(rest.join(' | '), 120);
+  if (!said && !isReply) refuse_('The verdict has no title');
+  const received = day_(new Date(at));
+  const time = chatWhen_(isReply ? '' : when, received, sort.kind === 'plan', said);
+  const home = AT_THEIRS.test(where);
+  const spot = isReply ? {} : home ? { place: `${from}’s place` } : chatPlace_(where);
+  const title = isReply ? `Reply to ${from}` : home ? `${said} at ${from}’s` : said;
+  const category = sort.category || BRAIN.reminder(title, `${where}`);
+  const item = Object.assign({
+    id: `chat-${hash_([from.toLowerCase(), title.toLowerCase(), time.date || received, at].join('|'))}`,
+    kind: sort.kind,
+    source: 'chat',
+    category,
+    title,
+    from,
+    via: `WhatsApp · ${from}`,
+    at,
+    received,
+    date: isReply ? received : time.date,
+    time: time.time,
+    tip: time.words ? `When: “${time.words}”` : TIPS[category] || null,
+  }, spot);
+  if (sort.kind === 'bill') {
+    const price = findPrice_(said);
+    if (price) item.cost = price.text;
+    if (spot.address) item.store = spot.place;
+  }
+  return item;
+}
+
+// Where it is. "mine" is the sender's home, which isn't looked up. A known place has its spot already; an address
+// or a public place goes to the app, which looks it up like the places in emails. A district only says where.
+function chatPlace_(where) {
+  const text = clean_(where, 120).replace(/^(?:at|à|på|i|in)\s+(?=\p{Lu}|\d)/u, '');
+  if (NO_WORDS.test(text)) return {};
+  if (SOMEBODYS.test(text)) return { place: text };
+  const known = knownPlace_(text);
+  if (known) return spotOf_(known);
+  const address = findAddress_(text);
+  if (address) return { place: text, address };
+  const isArea = /^(nørrebro|vesterbro|østerbro|amager|frederiksberg|valby|indre by|christianshavn|nordvest|sydhavnen|vanløse|brønshøj|nordhavn)$/i.test(text);
+  return isArea ? { place: text } : { place: text, address: text };
+}
+
+// The free words of "when" to { date, time, words }, counted from the day it came. `words` is kept when they
+// couldn't be read: then it's for that day, without a time. A plain 1 to 11 is in the evening for plans and
+// with an evening word, unless it says morning.
+function chatWhen_(when, received, isPlan, title) {
+  const raw = clean_(when, 120);
+  if (NO_WORDS.test(raw)) return { date: null, time: null };
+  let text = raw;
+  FRENCH.forEach(([pattern, word]) => { text = text.replace(pattern, word); });
+  const days = findDays_(text, received, true).filter((d) => d.day >= received);
+  // What is left after the dates: "20 Dec at 7" is 7, not 20.
+  let rest = text;
+  days.slice().reverse().forEach((d) => { rest = `${rest.slice(0, d.start)} ${rest.slice(d.end)}`; });
+  const later = rest.match(IN_DAYS);
+  if (later) {
+    days.push({ day: addDays_(received, Number(later[1])) });
+    rest = rest.replace(IN_DAYS, ' ');
+  }
+  const time = chatTime_(rest, isPlan, `${text} ${title}`);
+  const date = days.length ? days[0].day : (time || CHAT_DAY_WORDS.test(text) ? received : null);
+  if (!date && !time) return { date: received, time: null, words: raw };
+  return { date, time };
+}
+
+function chatTime_(text, isPlan, about) {
+  const french = text.match(/(?<![\d:.,])(\d{1,2})\s*h(?:\s*(\d{2}))?(?!\p{L})/iu);
+  const plain = findTime_(text) || (french && Number(french[1]) < 24 ? `${pad_(french[1])}:${french[2] || '00'}` : null);
+  const loose = !plain && text.match(/(?<![\d:.,/-])(\d{1,2})(?:[:.](\d{2}))?(?![\d/:.]|\s*(?:%|kr|st|nd|rd|th|people|personer|pers|min|h(?!\p{L})))/iu);
+  const time = plain || (loose && Number(loose[1]) < 24 && Number(loose[2] || 0) < 60 ? `${pad_(loose[1])}:${loose[2] || '00'}` : null);
+  if (!time || /\d\s*[ap]\.?m(?!\p{L})/iu.test(text) || /(?<!\d)0\d[:.h]/.test(text)) return time;
+  const hour = Number(time.slice(0, 2));
+  const isLate = hour >= 1 && hour <= 11 && (isPlan || CHAT_EVENING.test(about)) && !CHAT_MORNING.test(about);
+  return isLate ? `${pad_(hour + 12)}${time.slice(2)}` : time;
+}
+
+// For checkSetup: "4 missions this week, last at 14:05"
+function chatSummary_(today) {
+  const items = load_('chat', { items: [] }).items || [];
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  const monday = addDays_(today, -((weekday + 6) % 7));
+  const week = items.filter((item) => item.received >= monday);
+  const last = items.map((item) => item.at).sort().pop();
+  if (!last) return 'no missions yet. Make the Missions WhatsApp shortcut, see SETUP.md';
+  const clock = Utilities.formatDate(new Date(last), TZ, 'HH:mm');
+  const lastDay = day_(new Date(last));
+  return `${week.length} mission${week.length === 1 ? '' : 's'} this week, last at ${clock}${lastDay === today ? '' : ` on ${lastDay}`}`;
 }
 
 /* ========== Items to missions ========== */
@@ -1364,6 +1529,7 @@ function currentItems_(data, today) {
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
+    ...((data.chat && data.chat.items) || []), // from WhatsApp
   ].filter((item) => item && !isExpired_(item, today));
   return merge_(items);
 }
@@ -1428,6 +1594,7 @@ function missionFromItem_(item, today) {
     payment: isPaymentItem_(item), // finishing it raises Respect
     series: series_(item),
     source: item.source,
+    via: item.via || null, // "WhatsApp · Robin", the only source the card shows
   };
 }
 
