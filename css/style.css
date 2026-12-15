@@ -172,7 +172,7 @@ ul { list-style: none; padding: 0; }
 #app[data-tab="missions"] #hud-title [data-for="missions"],
 #app[data-tab="character"] #hud-title [data-for="character"] { display: block; }
 /* My own name, from settings or Google Drive */
-.name-image { display: block; width: auto; max-width: 100%; height: 110px; object-fit: contain; object-position: left bottom; }
+.name-image { display: block; width: auto; max-width: 100%; height: 78px; object-fit: contain; object-position: left bottom; }
 
 /* ---------- Map ---------- */
 #map { position: absolute; inset: 0; background: var(--bg); font: inherit; }
@@ -513,21 +513,19 @@ ul { list-style: none; padding: 0; }
 .who { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; height: 72px; }
 .who h2 {
   min-width: 0;
-  max-width: min(68vw, 326px);
+  max-width: min(48vw, 230px);
   margin-bottom: 2px; /* and the 2px above the stars */
   /* The text instead of the image: as wide as the image could be, on one line. An Anton capital is about
      half as wide as it is high. A very long name gets smaller, down to 30px, and then wraps */
-  font: 400 clamp(30px, min(68vw, 326px) / (var(--letters, 10) * .5), 88px)/.92 var(--display);
+  font: 400 clamp(30px, min(48vw, 230px) / (var(--letters, 10) * .5), 62px)/.92 var(--display);
   letter-spacing: .01em;
   text-transform: uppercase;
   overflow-wrap: anywhere;
   text-shadow: 0 6px 18px rgb(0 0 0 / .55);
-  transform: rotate(-3deg);
-  transform-origin: left bottom;
 }
 .who h2:has(.name-image) { text-shadow: none; filter: drop-shadow(0 6px 18px rgb(0 0 0 / .55)); }
 .who .streak { align-self: center; }
-@keyframes bob { 50% { transform: translateY(-3px) rotate(-3deg); } }
+@keyframes bob { 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: no-preference) {
   .who h2 { animation: bob 4s ease-in-out infinite; }
 }
