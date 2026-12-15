@@ -221,7 +221,7 @@ Everything here is optional, under **Missions → Settings**.
   Anything else stays as it is, and covers the skyline.
   A body without an image keeps its silhouette.
 - **Name image**: your name as lettering, shown on the Character tab instead of the text. A see-through PNG is
-  best. You can also put it in the **Missions images** folder of your Google Drive yourself, as `name.png`
+  best, at least 216 pixels high. You can also put it in the **Missions images** folder of your Google Drive yourself, as `name.png`
   (or `.jpg` or `.webp`): the script finds it when `checkSetup` runs, and otherwise within 30 minutes. It has
   to be the folder the script made, the one with your other images. To change it, replace the file there.
   Without it, the Character tab shows your character name.

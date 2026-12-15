@@ -2,7 +2,7 @@ import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, reset
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
-import { title } from './titles.js';
+import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
@@ -269,7 +269,7 @@ let shownStory = '';
 function renderStory() {
   const chapters = byChapter(state.missions).map((chapter) => html`
     <section class="chapter ${chapter.id}">
-      <h2>${chapter.label}</h2>
+      <h2>${TITLES[chapter.id] ? title(chapter.id, chapter.label, 'title-s') : chapter.label}</h2>
       <ul>${chapter.missions.map(row)}</ul>
     </section>`);
   const problem = isLive() && notice(situation());

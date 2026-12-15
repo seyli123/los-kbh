@@ -6,18 +6,23 @@ import { html } from './html.js';
 export const TITLE_HEIGHT = 335;
 // The width of each, for the space it takes before it has loaded
 export const TITLES = {
+  afternoon: 1332,
+  anytime: 1065,
   cash: 616,
   character: 1356,
   copenhagen: 1492,
+  evening: 984,
   'mission-complete': 2209,
   'mission-passed': 1905,
   missions: 1129,
+  morning: 1060,
   payday: 905,
   'payments-cleared': 2292,
   purchases: 1347,
   settings: 1139,
   'this-months-missions': 2798,
   'todays-moves': 1850,
+  upcoming: 1199,
   vault: 710,
 };
 

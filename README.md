@@ -64,7 +64,7 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `sounds/register.wav` | The cash register of PAYDAY, made for this app |
-| `images/titles/` | The fixed headings as lettering: white letters with a black outline, made by the owner. `mission-passed.png` isn't used yet |
+| `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner. `mission-passed.png` isn't used yet |
 | `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
 | `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |

@@ -172,7 +172,7 @@ ul { list-style: none; padding: 0; }
 #app[data-tab="missions"] #hud-title [data-for="missions"],
 #app[data-tab="character"] #hud-title [data-for="character"] { display: block; }
 /* My own name, from settings or Google Drive */
-.name-image { display: block; width: auto; max-width: 100%; height: 56px; object-fit: contain; object-position: left center; filter: drop-shadow(0 2px 12px rgb(0 0 0 / .6)); }
+.name-image { display: block; width: auto; max-width: 100%; height: 72px; object-fit: contain; object-position: left center; filter: drop-shadow(0 2px 12px rgb(0 0 0 / .6)); }
 
 /* ---------- Map ---------- */
 #map { position: absolute; inset: 0; background: var(--bg); font: inherit; }
@@ -297,6 +297,8 @@ ul { list-style: none; padding: 0; }
 .row-when:empty { display: none; }
 .row-day { font-weight: 600; }
 .chapter.heat h2 { color: var(--red); }
+/* The image has room under its letters, so the rows stay as close as under the text */
+.chapter h2:has(.title) { margin-bottom: 6px; }
 .chapter ul { display: grid; gap: 8px; }
 
 .row {
@@ -507,7 +509,7 @@ ul { list-style: none; padding: 0; }
 @keyframes glow { from { opacity: .4; } }
 #character { position: relative; z-index: 2; margin-top: -58px; padding: 0 var(--gutter); }
 .who { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.who h2 { min-width: 0; font: 400 38px/1.2 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgb(0 0 0 / .6); }
+.who h2 { min-width: 0; font: 400 46px/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgb(0 0 0 / .6); }
 .streak { --glow: #ffae6b; flex: none; display: flex; align-items: center; gap: 5px; padding: 5px 11px 5px 8px; border-radius: 16px; background: var(--glow); color: var(--bg); font-size: 12px; font-weight: 700; box-shadow: 0 0 18px color-mix(in srgb, var(--glow) 55%, transparent); }
 .streak[data-glow="2"] { --glow: #ff5c9d; }
 .streak[data-glow="3"] { --glow: #ffd23d; }
