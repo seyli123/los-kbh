@@ -55,3 +55,22 @@ export function cutOut(data, width, height) {
   }
   return true;
 }
+
+// Where something can be seen in `data` (RGBA): { left, top, width, height }, or null when it's all
+// see-through. For the name image, which often has a wide empty edge around the letters. Not the cut-out.
+export function alphaBox(data, width, height, least = 8) {
+  let top = height;
+  let bottom = -1;
+  let left = width;
+  let right = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] <= least) continue;
+      if (y < top) top = y;
+      bottom = y;
+      if (x < left) left = x;
+      if (x > right) right = x;
+    }
+  }
+  return bottom < 0 ? null : { left, top, width: right - left + 1, height: bottom - top + 1 };
+}

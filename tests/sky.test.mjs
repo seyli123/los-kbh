@@ -1,7 +1,7 @@
 // Tests for js/sun.js and js/cutout.js. Run: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cutOut } from '../js/cutout.js';
+import { alphaBox, cutOut } from '../js/cutout.js';
 import { skyNow, sunTimes } from '../js/sun.js';
 
 test('knows sunrise and sunset in Copenhagen', () => {
@@ -41,4 +41,19 @@ test('cuts out a plain dark background, and nothing inside the character', () =>
     assert.ok(!cutOut(other, size, size));
     assert.deepEqual([...other], before);
   }
+});
+
+test('finds the letters of the name inside its see-through edge', () => {
+  const width = 40;
+  const height = 20;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (x, y, alpha = 255) => { data[(y * width + x) * 4 + 3] = alpha; };
+  assert.equal(alphaBox(data, width, height), null);
+  paint(5, 3);
+  paint(30, 12);
+  paint(35, 18, 6); // a faint speck doesn't count
+  assert.deepEqual(alphaBox(data, width, height), { left: 5, top: 3, width: 26, height: 10 });
+  paint(0, 0);
+  paint(39, 19);
+  assert.deepEqual(alphaBox(data, width, height), { left: 0, top: 0, width: 40, height: 20 });
 });

@@ -172,7 +172,7 @@ ul { list-style: none; padding: 0; }
 #app[data-tab="missions"] #hud-title [data-for="missions"],
 #app[data-tab="character"] #hud-title [data-for="character"] { display: block; }
 /* My own name, from settings or Google Drive */
-.name-image { display: block; width: auto; max-width: 100%; height: 72px; object-fit: contain; object-position: left center; filter: drop-shadow(0 2px 12px rgb(0 0 0 / .6)); }
+.name-image { display: block; width: auto; max-width: 100%; height: 110px; object-fit: contain; object-position: left bottom; }
 
 /* ---------- Map ---------- */
 #map { position: absolute; inset: 0; background: var(--bg); font: inherit; }
@@ -508,8 +508,29 @@ ul { list-style: none; padding: 0; }
 #portrait[data-glow="3"]::before { --glow: #ffd23d; box-shadow: inset 0 0 100px 20px var(--glow); }
 @keyframes glow { from { opacity: .4; } }
 #character { position: relative; z-index: 2; margin-top: -58px; padding: 0 var(--gutter); }
-.who { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.who h2 { min-width: 0; font: 400 46px/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgb(0 0 0 / .6); }
+/* The name floats like a title card, standing on the stars: the row keeps its height, so the stars stay where
+   they were, and a bigger name grows up over the bottom of the portrait */
+.who { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; height: 72px; }
+.who h2 {
+  min-width: 0;
+  max-width: min(68vw, 326px);
+  margin-bottom: 2px; /* and the 2px above the stars */
+  /* The text instead of the image: as wide as the image could be, on one line. An Anton capital is about
+     half as wide as it is high. A very long name gets smaller, down to 30px, and then wraps */
+  font: 400 clamp(30px, min(68vw, 326px) / (var(--letters, 10) * .5), 88px)/.92 var(--display);
+  letter-spacing: .01em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  text-shadow: 0 6px 18px rgb(0 0 0 / .55);
+  transform: rotate(-3deg);
+  transform-origin: left bottom;
+}
+.who h2:has(.name-image) { text-shadow: none; filter: drop-shadow(0 6px 18px rgb(0 0 0 / .55)); }
+.who .streak { align-self: center; }
+@keyframes bob { 50% { transform: translateY(-3px) rotate(-3deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .who h2 { animation: bob 4s ease-in-out infinite; }
+}
 .streak { --glow: #ffae6b; flex: none; display: flex; align-items: center; gap: 5px; padding: 5px 11px 5px 8px; border-radius: 16px; background: var(--glow); color: var(--bg); font-size: 12px; font-weight: 700; box-shadow: 0 0 18px color-mix(in srgb, var(--glow) 55%, transparent); }
 .streak[data-glow="2"] { --glow: #ff5c9d; }
 .streak[data-glow="3"] { --glow: #ffd23d; }

@@ -202,7 +202,7 @@ export function renderCharacter({ level, missions }) {
   const nameImage = isLive() && imageOf('name'); // or the text
   const content = html`
     <div class="who">
-      <h2>${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : name}</h2>
+      <h2 style="--letters:${[...name].length}">${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : name}</h2>
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
     <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">

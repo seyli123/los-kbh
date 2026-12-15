@@ -1,7 +1,7 @@
 // The images of my character, the skyline and my name. The phone keeps them (IndexedDB), and my own script
 // keeps the same files in my Google Drive, exactly as I picked them. They are never in the repo.
 import { NAME_IMAGE, SKIES, STAGES } from './config.js';
-import { cutOut } from './cutout.js';
+import { alphaBox, cutOut } from './cutout.js';
 import { fetchImage, getSettings, sendImage } from './sync.js';
 
 const MAX_BYTES = 15 * 1024 * 1024; // Code.gs takes no more
@@ -11,6 +11,8 @@ const CUT_VERSION = 1;  // raise it after changing cutout.js, so they are made a
 const STORE = 'images';
 const ALL = [...STAGES, ...SKIES, NAME_IMAGE].map(({ id }) => id);
 const isCharacter = (id) => STAGES.some((stage) => stage.id === id);
+// What is shown instead of the file: the character cut out, the name without its empty edge
+const shownOf = (id, file) => (isCharacter(id) ? cutOutOf(file) : id === NAME_IMAGE.id ? trimmed(file) : undefined);
 
 // id -> { file, hash, sentTo, cut, url }. file is a Blob, or null when I deleted it here. cut is
 // { version, file }: the one without its background, with null when it doesn't need that. sentTo is
@@ -83,13 +85,13 @@ async function load() {
 let loading = null;
 export const loadImages = () => (loading ||= load());
 
-// Makes the cut-outs that are missing, for images from an earlier version of the app. Returns true if
-// one looks different now.
+// Makes the cut-outs and trimmed names that are missing, for images from an earlier version of the app.
+// Returns true if one looks different now.
 export async function cutOutImages() {
   let changed = false;
   for (const [id, image] of [...images]) {
-    if (!image.file || !isCharacter(id) || image.cut?.version === CUT_VERSION) continue;
-    const cut = await cutOutOf(image.file);
+    const cut = image.file && image.cut?.version !== CUT_VERSION && await shownOf(id, image.file);
+    if (!cut) continue;
     const now = images.get(id); // a sync can have marked it as sent meanwhile
     if (now?.file !== image.file) continue;
     await keep(id, { ...now, cut });
@@ -114,7 +116,7 @@ export async function forgetImages() {
 
 export async function setImage(id, picked) {
   const file = await usable(picked);
-  const cut = isCharacter(id) ? await cutOutOf(file) : undefined;
+  const cut = await shownOf(id, file);
   await keep(id, { file, hash: await hashOf(await toBase64(file)), sentTo: null, cut });
 }
 export const removeImage = (id) => keep(id, { file: null, hash: '', sentTo: null });
@@ -146,6 +148,25 @@ async function cutOutOf(file) {
     return { version: CUT_VERSION, file: await fileFrom(canvas, 'image/png') };
   } catch (error) {
     console.warn('Could not cut out the character', error);
+    return { version: CUT_VERSION, file: null };
+  }
+}
+
+// The name without the see-through edge around it, so it can stand right above the stars. A file from
+// font.gg has about 150 pixels of it on every side. The file itself stays as it is.
+async function trimmed(file) {
+  try {
+    const canvas = draw(await decode(file), CUT_SIDE);
+    const { width, height } = canvas;
+    const box = alphaBox(canvas.getContext('2d').getImageData(0, 0, width, height).data, width, height);
+    if (!box || (box.width === width && box.height === height)) return { version: CUT_VERSION, file: null };
+    const out = document.createElement('canvas');
+    out.width = box.width;
+    out.height = box.height;
+    out.getContext('2d').drawImage(canvas, box.left, box.top, box.width, box.height, 0, 0, box.width, box.height);
+    return { version: CUT_VERSION, file: await fileFrom(out, 'image/png') };
+  } catch (error) {
+    console.warn('Could not trim the name', error);
     return { version: CUT_VERSION, file: null };
   }
 }
@@ -244,7 +265,7 @@ async function syncOne(id, theirs) {
   if (!image || image.hash !== theirs || await hashOf(image.data) !== theirs) return false;
   const file = toBlob(image.data);
   if (!file) return false;
-  const cut = isCharacter(id) ? await cutOutOf(file) : undefined;
+  const cut = await shownOf(id, file);
   if (images.get(id) !== mine) return false; // changed here meanwhile
   await keep(id, { file, hash: theirs, sentTo: url, cut });
   return true;
