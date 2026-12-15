@@ -370,15 +370,17 @@ Where these differ from the original brief, these win.
 - **Only cut and re-saved without loss,** as grey with alpha: every visible pixel is the same. 3× an iPhone still
   has more pixels than needed. `sw.js` keeps them, so `tools/stamp.mjs` hashes them too.
 - **The glows are a `drop-shadow`** on the image, because `text-shadow` doesn't work on one.
-- **The name is a floating title card** standing on the stars: 78px high, at most 48% of the screen wide,
-  straight (a tilt didn't look right), with a shadow and a slow bob (not with Reduce Motion). The row under it keeps its 72px, so the stars,
-  the cash and the rings stay where they were, and the name grows up over the dark bottom of the portrait, below
-  the face. For 3× the image should be at least 234 pixels high.
+- **The name floats on the stars, exactly as wide as them,** as the owner asked after trying 110px and 78px: one
+  column (`.who-tag`) whose width comes from the stars, because the name's own width doesn't count (`container-type`).
+  Straight (a tilt didn't look right), 4px above the stars, with a shadow and a slow bob (not with Reduce Motion).
+  The stars, the cash, the rings and the streak stay where they were. For 3× the image should be at least 261 pixels
+  wide.
 - **The phone trims the see-through edge of the name** (`trimmed` in `js/images.js`, `alphaBox` in `js/cutout.js`),
   like the cut-out: an image from a lettering site often has a wide one, which would leave a gap above the stars. The
   file in Drive stays as it is. Not a change to the cut-out, so `CUT_VERSION` stays.
-- **The text instead of the name image is sized by its length** (`--letters`), so it stays on one line and is
-  about as wide as an image would be: 30 to 62px.
+- **The text instead of the name image is as wide as the stars too:** CSS guesses the size from `--letters`, and
+  `fitName` in `js/character-screen.js` measures it, also once Anton has loaded. Chromium on Linux draws text only at
+  whole sizes, so a small `scale` makes up the last pixels.
 - **The map's shade is softer** (.85 to 0 instead of .95), so blips under the header still show. It lets taps through.
 
 ### The character

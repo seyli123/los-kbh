@@ -202,11 +202,13 @@ export function renderCharacter({ level, missions }) {
   const nameImage = isLive() && imageOf('name'); // or the text
   const content = html`
     <div class="who">
-      <h2 style="--letters:${[...name].length}">${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : name}</h2>
+      <div class="who-tag">
+        <h2 style="--letters:${[...name].length}">${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : html`<span class="name-text">${name}</span>`}</h2>
+        <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
+          ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 15, 2)}${svg('star', 15, 2)}</span>`)}
+        </div>
+      </div>
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
-    </div>
-    <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
-      ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 15, 2)}${svg('star', 15, 2)}</span>`)}
     </div>
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
@@ -215,6 +217,7 @@ export function renderCharacter({ level, missions }) {
   if (content.value === shownInfo) return;
   shownInfo = content.value;
   render(info, content);
+  fitName();
   for (const key of Object.keys(STATS)) {
     const value = Math.round(s[key] ?? 0);
     const from = before[key] ?? 0;
@@ -223,6 +226,30 @@ export function renderCharacter({ level, missions }) {
     before[key] = value;
   }
 }
+
+// The name as text is exactly as wide as the stars, like the image. CSS guesses the size from the number of
+// letters; this measures it, once it has a width (the tab can be hidden) and again when Anton has loaded.
+// Twice, because text doesn't grow exactly with its size, and then a scale for the rest: some browsers draw text
+// only at whole sizes, so it would be up to a few pixels off.
+const nameSize = new ResizeObserver(() => fitName(false));
+function fitName(observe = true) {
+  const text = info.querySelector('.name-text');
+  if (observe) {
+    nameSize.disconnect();
+    if (text) nameSize.observe(text.parentElement);
+  }
+  const width = text?.parentElement.clientWidth;
+  if (!width) return;
+  text.style.fontSize = '';
+  text.style.scale = '';
+  for (let i = 0; i < 2; i++) {
+    const now = text.getBoundingClientRect().width;
+    if (now) text.style.fontSize = `${parseFloat(getComputedStyle(text).fontSize) * width / now}px`;
+  }
+  const now = text.getBoundingClientRect().width;
+  if (now && Math.abs(now - width) > 0.5) text.style.scale = `${width / now} 1`;
+}
+document.fonts?.load('16px Anton').then(() => fitName(false), () => {});
 
 export const stageLabel = () => STAGES.find((stage) => stage.id === getStats().stage).label;
 
