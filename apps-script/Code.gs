@@ -1149,13 +1149,21 @@ function paydays_(today) {
   const last = days.filter((day) => day <= today).length - 1;
   return days.slice(last, last + 4);
 }
+// The 25th, or the last business day before it. paydayIn in js/money.js is the same, and a test
+// compares them.
 function paydayIn_(year, month) {
-  const day = isoDay_(year, month, PAYDAY);
-  const isWeekend = (d) => [0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay());
-  if (!isWeekend(day)) return day;
-  let before = day;
-  while (isWeekend(before) || isHoliday_(before)) before = addDays_(before, -1);
-  return before;
+  let day = isoDay_(year, month, PAYDAY);
+  while (isBankClosed_(day)) day = addDays_(day, -1);
+  return day;
+}
+// Weekends and the Danish bank closing days. Not isHoliday_, which is about work and has my own
+// EXTRA_DAYS_OFF: these are fixed, and have the Friday after Ascension too.
+function isBankClosed_(day) {
+  if ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) return true;
+  if (['01-01', '06-05', '12-24', '12-25', '12-26', '12-31'].includes(day.slice(5))) return true;
+  // Maundy Thursday, Good Friday, Easter Monday, Ascension Day, the Friday after it, Whit Monday
+  const easter = easter_(Number(day.slice(0, 4)));
+  return [-3, -2, 1, 39, 40, 50].some((n) => addDays_(easter, n) === day);
 }
 // [year, month] of the months from `from` to `to`, where 0 is this one
 function monthsAround_(today, from, to) {

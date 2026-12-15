@@ -247,8 +247,10 @@ vault). The $ on the other tabs is still the game's. Tap the big number for the 
    - **Day 1** to **Day 31**: it comes off your cash by itself on that day. In a shorter month, that's the
      last day.
 
-**Payday** is the 25th, or the last business day before it when the 25th is in a weekend. Change `PAYDAY` at the
-top of the script, and `payday` in `js/config.js`. On payday, the app asks for your salary once. Your cash
+**Payday** is the 25th, or the last business day before it when banks are closed on the 25th: a weekend, or a
+Danish bank closing day (1 January, Maundy Thursday, Good Friday, Easter Monday, Ascension Day and the Friday
+after it, Whit Monday, 5 June, and 24, 25, 26 and 31 December). In December that is usually the 23rd. Change
+`PAYDAY` at the top of the script, and `payday` in `js/config.js`. On payday, the app asks for your salary once. Your cash
 starts again from there, minus what you spent since the start of that day. Did it come early? From 5 days
 before, the Cash screen has **Enter salary**.
 

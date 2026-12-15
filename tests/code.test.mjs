@@ -1727,14 +1727,52 @@ test('keeps what the app changed, and undoing only marks it', () => {
   assert.equal(s.props.get('KEY'), KEY);
 });
 
-test('payday is the 25th, or the last business day before it in a weekend', () => {
+test('payday is the 25th, or the last business day before it', () => {
   const { context } = server();
-  assert.deepEqual(plain(context.paydays_('2026-12-14')), ['2026-11-25', '2026-12-25', '2027-01-25', '2027-02-25']);
-  assert.deepEqual(plain(context.paydays_('2026-12-25')), ['2026-12-25', '2027-01-25', '2027-02-25', '2027-03-25']);
+  assert.deepEqual(plain(context.paydays_('2026-12-14')), ['2026-11-25', '2026-12-23', '2027-01-25', '2027-02-25']);
+  assert.deepEqual(plain(context.paydays_('2026-12-23')), ['2026-12-23', '2027-01-25', '2027-02-25', '2027-03-24']);
+  assert.deepEqual(plain(context.paydays_('2026-12-25')), ['2026-12-23', '2027-01-25', '2027-02-25', '2027-03-24'], 'the 25th of March 2027 is Maundy Thursday');
   assert.equal(context.paydayIn_(2026, 7), '2026-07-24', 'a Saturday');
   assert.equal(context.paydayIn_(2026, 10), '2026-10-23', 'a Sunday');
-  assert.equal(context.paydayIn_(2035, 3), '2035-03-21', 'Easter Sunday: not Good Friday or Maundy Thursday');
   assert.deepEqual(plain(context.paydays_('2026-07-24')).slice(0, 2), ['2026-07-24', '2026-08-25']);
+  // The bank closing days, and the ones that aren't
+  const cases = [
+    [2026, 12, '2026-12-23', '25 Dec is a Friday, and 24 Dec is closed too'],
+    [2025, 12, '2025-12-23', '25 Dec is a Thursday'],
+    [2027, 12, '2027-12-23', '25 Dec is a Saturday, 24 Dec a Friday'],
+    [2028, 12, '2028-12-22', '25 Dec is a Monday, and the weekend before it'],
+    [2027, 6, '2027-06-25', 'a normal Friday'],
+    [2035, 3, '2035-03-21', 'Easter Sunday: not Good Friday or Maundy Thursday'],
+    [2016, 3, '2016-03-23', 'Good Friday'],
+    [2027, 3, '2027-03-24', 'Maundy Thursday'],
+    [2011, 4, '2011-04-20', 'Easter Monday, with the whole Easter before it'],
+    [2022, 4, '2022-04-25', 'Easter Monday is the 18th'],
+    [2028, 5, '2028-05-24', 'Ascension Day'],
+    [2017, 5, '2017-05-24', 'Ascension Day, a Thursday'],
+    [2025, 5, '2025-05-23', 'a Sunday, and the Friday is normal'],
+    [2023, 5, '2023-05-25', 'the Friday after Ascension is the 19th'],
+    [2001, 5, '2001-05-23', 'the Friday after Ascension, and Ascension Day'],
+    [2007, 5, '2007-05-25', 'Whit Monday is the 28th'],
+    [2015, 5, '2015-05-22', 'Whit Monday'],
+    [2026, 5, '2026-05-22', 'Whit Monday'],
+  ];
+  for (const [year, month, day, why] of cases) assert.equal(context.paydayIn_(year, month), day, `${year}-${month}: ${why}`);
+  // Every bank closing day, in a year where none is in a weekend by chance
+  const closed = ['2026-01-01', '2026-04-02', '2026-04-03', '2026-04-06', '2026-05-14', '2026-05-15', '2026-05-25', '2026-06-05', '2026-12-24', '2026-12-25', '2026-12-31'];
+  for (const day of closed) assert.ok(context.isBankClosed_(day), day);
+  for (const day of ['2026-05-01', '2026-05-13', '2026-05-26', '2026-12-23', '2026-12-28', '2026-12-30', '2027-01-04']) assert.ok(!context.isBankClosed_(day), `${day} is open`);
+  assert.ok(context.isBankClosed_('2026-12-26'), 'a Saturday, and a bank closing day');
+  assert.ok(!context.isHoliday_('2026-05-15'), 'the Friday after Ascension is still a working day');
+});
+
+test('the script and the app always agree about payday', async () => {
+  const { context } = server();
+  const { isBankClosed, paydayIn, plainPaydays } = await import('../js/money.js');
+  for (let year = 1990; year <= 2200; year++) {
+    for (let month = 1; month <= 12; month++) assert.equal(paydayIn(year, month), context.paydayIn_(year, month), `${year}-${month}`);
+  }
+  for (let day = '2000-01-01'; day < '2101-01-01'; day = context.addDays_(day, 1)) assert.equal(isBankClosed(day), context.isBankClosed_(day), day);
+  for (let day = '2026-01-01'; day < '2029-01-01'; day = context.addDays_(day, 1)) assert.deepEqual(plainPaydays(day), plain(context.paydays_(day)), day);
 });
 
 test('a monthly payment goes by itself on its day, once', () => {
@@ -1757,11 +1795,11 @@ test('a monthly payment goes by itself on its day, once', () => {
 
 test('one that I pay myself is a mission, due before payday', () => {
   const s = server();
-  const id = 'pay-friend01-2026-12-25';
+  const id = 'pay-friend01-2026-12-23';
   has(s.get(withCosts(COSTS)), { missions: [] });
   s.later(86400000 * 4);
   const [soon] = s.get().upcoming;
-  has(soon, { id, title: 'Pay back Robin', category: 'bill', dueDate: '2026-12-24', activeFrom: '2026-12-21', cost: '500 kr' });
+  has(soon, { id, title: 'Pay back Robin', category: 'bill', dueDate: '2026-12-22', activeFrom: '2026-12-19', cost: '500 kr' });
   s.later(86400000 * 3);
   assert.equal(s.get().missions[0].id, id);
   s.later(86400000 * 5); // the day after payday
@@ -1801,6 +1839,6 @@ test('checkSetup tells about my cash without the amounts', () => {
   s.get(withCosts([{ ...COSTS[0], amount: 4321 }]));
   s.post({ store: 'Secret shop', amount: '8765 kr' });
   s.context.checkSetup();
-  assert.match(s.logged(), /Cash: the next payday is 2026-12-25, 1 monthly payments, 1 purchases, the last one on 2026-12-14 09:00/);
+  assert.match(s.logged(), /Cash: the next payday is 2026-12-23, 1 monthly payments, 1 purchases, the last one on 2026-12-14 09:00/);
   assert.doesNotMatch(s.logged(), /4\.?321|8\.?765|Secret shop/);
 });

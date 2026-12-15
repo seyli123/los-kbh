@@ -27,15 +27,40 @@ export function withChanges(entries, changes) {
   return [...all.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
-// The paydays around today when the script doesn't tell. It also knows the holidays.
+// The paydays around today when the script doesn't tell: the demo, and a script that is too old.
 export function plainPaydays(today) {
   const [year, month] = today.split('-').map(Number);
-  const days = [-1, 0, 1, 2, 3].map((n) => {
-    const day = new Date(Date.UTC(year, month - 1 + n, CASH.payday, 12));
-    while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() - 1);
-    return day.toISOString().slice(0, 10);
-  });
+  const days = [-1, 0, 1, 2, 3].map((n) => paydayIn(year + Math.floor((month - 1 + n) / 12), ((month - 1 + n + 12) % 12) + 1));
   return days.slice(days.findLastIndex((day) => day <= today)).slice(0, 4);
+}
+
+// The 25th, or the last business day before it. paydayIn_ in Code.gs is the same, and a test
+// compares them.
+export function paydayIn(year, month) {
+  let day = `${year}-${String(month).padStart(2, '0')}-${String(CASH.payday).padStart(2, '0')}`;
+  while (isBankClosed(day)) day = addDays(day, -1);
+  return day;
+}
+
+// Weekends and the Danish bank closing days, like isBankClosed_ in Code.gs.
+export function isBankClosed(day) {
+  if ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) return true;
+  if (['01-01', '06-05', '12-24', '12-25', '12-26', '12-31'].includes(day.slice(5))) return true;
+  // Maundy Thursday, Good Friday, Easter Monday, Ascension Day, the Friday after it, Whit Monday
+  const easter = easterIn(Number(day.slice(0, 4)));
+  return [-3, -2, 1, 39, 40, 50].some((n) => addDays(easter, n) === day);
+}
+
+// Easter Sunday, by the "anonymous Gregorian" method, like easter_ in Code.gs
+function easterIn(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return `${year}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`;
 }
 
 const effect = (entry) => (SPENT.includes(entry.kind) ? -entry.amount : 0);

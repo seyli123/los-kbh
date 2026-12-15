@@ -370,9 +370,14 @@ Where these differ from the original brief, these win.
   that came early counts from that moment. `set` ("Correct it") also counts from that moment.
 - **"Set your cash" and "Correct it"** weren't asked for. Without a first number there is nothing to subtract
   from before the first payday, and purchases in another currency need it.
-- **Payday only moves for a weekend,** as the owner said. Moving back skips holidays. On 25 December it stays the
-  25th, though banks are closed then; that's why the salary can be entered up to 5 days early.
-- **`plainPaydays` is for the demo and an older script.** It doesn't know the holidays.
+- **Payday moves back from a weekend and from a Danish bank closing day** (`isBankClosed_`), as the owner asked on
+  15 December 2026. That list isn't `isHoliday_`, which is about work and has `EXTRA_DAYS_OFF`: banks also close
+  the Friday after Ascension. December's payday is then the 23rd or earlier. The salary can still be entered up
+  to 5 days early, for when it lands before the rule says.
+- **The script and the app have the same payday rule,** in `paydayIn_` and `paydayIn` (`js/money.js`). Apps Script
+  can't import a module, so it's written twice, and a test compares them for every month from 1990 to 2200. The
+  app uses the script's `paydays` when the answer has them, because the ids of the monthly missions come from
+  there. `plainPaydays` is for the demo and an older script.
 - **A payment that I make myself is a normal `bill` mission.** `toggle` and `pay` in `js/app.js` do both: the game
   and the log. An unpaid one is overdue like any bill, with a star. The Cash screen can finish it early.
 - **The first amount in the text counts,** because the balance can come after it. Not in kroner: refused,
@@ -643,7 +648,7 @@ loading and a worker were checked. It also only starts with `headless: false` an
 CORS header to a faked answer, unless it already has one.
 
 Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
-no data, a live purchase, two browsers, offline, payday (with the clock on 25 December), an older script, HTML in a
+no data, a live purchase, two browsers, offline, payday (with the clock on 25 December; payday is now the 23rd there), an older script, HTML in a
 store and a payment, Reduce Motion, arriving, undoing and arriving again. The map and its circle only in Chromium.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the

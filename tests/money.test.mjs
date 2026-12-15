@@ -121,7 +121,7 @@ test('my own changes count before the script has them, and can be undone one by 
 
 test('without a script that knows about cash, everything still works here', () => {
   live(undefined);
-  assert.deepEqual([getWallet().spendable, getWallet().vault, getWallet().latest, getWallet().next], [null, null, null, '2026-12-25']);
+  assert.deepEqual([getWallet().spendable, getWallet().vault, getWallet().latest, getWallet().next], [null, null, null, '2026-12-23']);
   addSalary(100);
   assert.equal(getWallet().spendable, 100);
 });

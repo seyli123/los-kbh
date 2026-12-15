@@ -143,6 +143,8 @@ weeks in a row give a badge and a glow at 2, 4 and 8.
 My real money, in kroner, apart from the game's $. The script keeps a log, and `js/money.js` adds it up.
 
 - **Spendable** is the last salary or the last look at my account, minus every purchase and payment after it.
+- **Payday** is the 25th, or the last business day before it: not a weekend or a Danish bank closing day.
+  `paydayIn_` in `Code.gs` and `paydayIn` in `js/money.js` work it out the same way, and a test compares them.
 - A **salary** counts from the start of payday, so what I spent that day before entering it comes off too.
 - The **vault** is the last number I typed.
 - **A monthly payment** with a day comes off by itself. Without one it's a `bill` mission with the id
