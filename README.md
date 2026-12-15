@@ -42,7 +42,7 @@ node tools/stamp.mjs
 | `js/money.js` | My real cash: what is left until payday, the savings, the monthly payments. Only sums |
 | `js/wallet.js` | That cash in this browser: the script's log, with my own changes on top |
 | `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
-| `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the lock |
+| `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the dial of the safe |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |

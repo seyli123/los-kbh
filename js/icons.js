@@ -1,5 +1,5 @@
 // 24x24 stroke icons. From Lucide (ISC licence, lucide.dev), except `tooth`, `bike` and
-// `target`, which are drawn for this app. Add one here, then use its name in config.js.
+// `target`, which are drawn for this app, like `safe` below. Add one here, then use its name in config.js.
 const PATHS = {
   scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
   tooth: '<path d="M12 5.6C10.6 4.4 9 3.5 7.2 3.5 4.6 3.5 3 5.6 3 8.3c0 2.5 1 3.9 1.6 5.9.6 2.1.6 6.8 2.6 6.8 2.1 0 1.6-6 4.8-6s2.7 6 4.8 6c2 0 2-4.7 2.6-6.8.6-2 1.6-3.4 1.6-5.9 0-2.7-1.6-4.8-4.2-4.8-1.8 0-3.4.9-4.8 2.1z"/>',
@@ -36,6 +36,18 @@ const PATHS = {
   back: '<path d="m15 18-6-6 6-6"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };
+
+// The wall safe of the vault, drawn for this app on a 32x32 grid. The small one, next to the number
+// under my name, has fewer lines. `.dial` turns and `.handle` moves when I update my savings.
+export function safe(size, { small = false } = {}) {
+  const inside = small ? '' : '<rect x="6" y="7" width="20" height="17" rx="1.5" stroke-width="1.2"/>';
+  const ticks = small ? '' : '<path d="M15 10.5v1.4M15 19.1v1.4M10 15.5h1.4M18.6 15.5H20" stroke-width="1.2"/>';
+  const feet = small ? '' : '<path d="M7 27v2M25 27v2"/>';
+  return `<svg class="icon safe" width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="${small ? 2.4 : 1.8}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+    + `<rect x="3" y="4" width="26" height="23" rx="3"/>${inside}`
+    + `<g class="dial"><circle cx="15" cy="15.5" r="5"/><circle cx="15" cy="15.5" r="1.4" fill="currentColor"/>${ticks}</g>`
+    + `<path class="handle" d="M23 12.5v6"/>${feet}</svg>`;
+}
 
 export function icon(name, size = 16, strokeWidth = 2) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || PATHS.star}</svg>`;

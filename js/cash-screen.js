@@ -1,10 +1,10 @@
 // My real money on the screen: the number and the vault on the CHARACTER tab, the Cash screen, and the
 // prompt for an amount. The rules are in money.js, and what moves is in effects.js.
 import { addDays, dayOf } from './character.js';
-import { clickLock, counter, floatAmounts, showPayday, wakeSound } from './effects.js';
+import { counter, floatAmounts, showPayday, turnDial, wakeSound } from './effects.js';
 import { CASH } from './config.js';
 import { html, raw, render } from './html.js';
-import { icon } from './icons.js';
+import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, changesBetween, kr, nameOf } from './money.js';
 import { isLive } from './sync.js';
 import { getLog, getWallet, needsNewScript } from './wallet.js';
@@ -31,7 +31,7 @@ const vault = counter((value) => {
 export const cashRow = () => html`
   <div class="who-cash">
     <button type="button" class="spend" data-act="cash"><span data-spendable></span></button>
-    <p class="vault" aria-label="Savings"><span class="vault-icon" aria-hidden="true">${svg('lock', 17, 2.4)}</span><span data-vault></span></p>
+    <p class="vault" aria-label="Savings"><span class="vault-icon" aria-hidden="true">${raw(safe(28, { small: true }))}</span><span data-vault></span></p>
   </div>`;
 
 let seen = null;  // { log, vault, spendable }: what I have seen on the screen
@@ -76,7 +76,7 @@ export function refreshCash({ synced = null } = {}) {
   // Not for a late purchase from before I looked at my account.
   const isMoved = wallet.spendable !== seen.spendable;
   if (isMoved && seen.log.length) floatAmounts(where.querySelector('.spend'), changesBetween(seen.log, log).deltas, (n) => kr(n));
-  if (wallet.vault !== seen.vault && wallet.vault !== null) clickLock(document.querySelectorAll('.vault-icon .icon'));
+  if (wallet.vault !== seen.vault && wallet.vault !== null) turnDial(document.querySelectorAll('.vault-icon .safe'));
   seen = { log, vault: wallet.vault, spendable: wallet.spendable };
 }
 
@@ -143,7 +143,7 @@ function renderScreen(w, synced) {
         </div>
       </section>
       <section class="cash-card vault-card">
-        <span class="vault-icon" aria-hidden="true">${svg('lock', 24, 2.2)}</span>
+        <span class="vault-icon" aria-hidden="true">${raw(safe(40))}</span>
         <div><h2>Vault</h2><strong data-vault></strong></div>
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>

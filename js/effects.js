@@ -1,5 +1,5 @@
 // The GTA effects of my cash: the number that counts, what rises from it, PAYDAY with its sound, and the
-// lock of the vault. All of it is off with Reduce Motion.
+// safe of the vault. All of it is off with Reduce Motion.
 import { html, render } from './html.js';
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -53,15 +53,21 @@ export function floatAmounts(box, deltas, format) {
   });
 }
 
-// The shackle (the icon's path) drops into the lock.
-export function clickLock(icons) {
+// The dial of the safe turns a quarter, and then the handle is pulled down and lets go.
+// A quarter turn looks the same at the end, so nothing has to stay.
+const DIAL_TIME = 500;
+const HANDLE_TIME = 150;
+export function turnDial(safes) {
   if (reducedMotion.matches) return;
-  for (const icon of icons) {
-    icon.querySelector('path')?.animate(
-      { transform: ['translateY(-5px) rotate(-14deg)', 'translateY(-5px) rotate(0deg)', 'translateY(1px)', 'none'], transformOrigin: ['7px 11px', '7px 11px', '7px 11px', '7px 11px'] },
-      { duration: 620, easing: 'cubic-bezier(.4, 0, .3, 1)' },
+  for (const safe of safes) {
+    safe.querySelector('.dial')?.animate(
+      { transform: ['rotate(0deg)', 'rotate(90deg)'], transformOrigin: ['15px 15.5px', '15px 15.5px'] },
+      { duration: DIAL_TIME, easing: 'cubic-bezier(.45, 0, .25, 1)' },
     );
-    icon.animate({ scale: [1, 1, 1.18, 1] }, { duration: 620, easing: 'ease-out' });
+    safe.querySelector('.handle')?.animate(
+      { transform: ['none', 'translateY(2px)', 'none'] },
+      { duration: HANDLE_TIME, delay: DIAL_TIME, easing: 'ease-in-out' },
+    );
   }
 }
 

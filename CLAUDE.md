@@ -182,7 +182,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Purchase`** posts `{ store, amount, time }` (`savePurchase_`, `kroner_`).
 - **Monthly payments** in the settings (`COSTS`): by themselves on a day, or as a mission before payday.
 - **Effects** (`js/effects.js`): the counting number, "−86 kr", PAYDAY with `sounds/register.wav`, orange at
-  `CASH.low`, the lock. Off with Reduce Motion, except the colour.
+  `CASH.low`, the dial of the safe. Off with Reduce Motion, except the colour.
 - **Being there** (`js/arrival.js`, `noticeArrival`): within 100 m of a mission of today, it completes with
   10 seconds to undo. With a chip and a dashed circle on the map.
 - **Why the app wants the location** (`explainLocation`) comes before the iPhone asks, once.

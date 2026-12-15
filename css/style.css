@@ -529,6 +529,8 @@ button.spend:active { opacity: .75; }
 .float { position: absolute; left: 4px; top: -6px; z-index: 3; color: #ff6b6b; font: 400 24px/1.2 var(--display); text-shadow: 0 2px 8px var(--bg); pointer-events: none; opacity: 0; }
 .float.in { color: var(--money); }
 .vault { flex: none; display: flex; align-items: center; gap: 6px; color: var(--vault); font: 400 18px/1.2 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+/* The safe: its own green, a bit lighter than the number, with a glow */
+.vault-icon { flex: none; display: flex; color: #6fbf7c; filter: drop-shadow(0 0 6px rgba(111, 191, 124, .55)); }
 .vault-icon .icon { overflow: visible; }
 
 #cash-screen { position: absolute; inset: 0; z-index: 7; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); scrollbar-width: none; }
