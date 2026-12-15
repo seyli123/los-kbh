@@ -208,9 +208,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 - **The fixed headings are images** in `images/titles/`, made by the owner: Copenhagen, Missions and Character at
   the top (`#hud-title`, one shown per tab), Cash, Settings, Vault, This month's missions, Purchases, Today's
-  moves, the big Mission complete, PAYDAY and Payments cleared, and the chapters Morning, Afternoon, Evening,
-  Anytime and Upcoming. A chapter shows the image named after its id in `TITLES`, or else its label: "The heat is
-  on" and "Cold cases" are text. `title()` in `js/titles.js` makes the `<img>`.
+  moves, the big Mission complete, PAYDAY and Payments cleared, and every chapter on the Missions tab. A chapter
+  shows the image named after its id in `TITLES`, or else its label. "The heat is on" (red) and "Cold cases"
+  (grey-lilac) have their colour in the image; the red of `.chapter.heat h2` is only for the text. `title()` in `js/titles.js` makes the `<img>`.
 - **The name on the Character tab** can be an image too: `name` next to the character and skyline images, from
   the settings or as `name.png` in the script's Drive folder (`findNameImage_`). It's 72px high, and smaller when
   it doesn't fit. The text instead of it is 46px. For 3× it should be at least 216 pixels high.

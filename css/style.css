@@ -296,7 +296,7 @@ ul { list-style: none; padding: 0; }
 .row.upcoming .row-main { padding-right: 14px; }
 .row-when:empty { display: none; }
 .row-day { font-weight: 600; }
-.chapter.heat h2 { color: var(--red); }
+.chapter.heat h2 { color: var(--red); } /* only for the text: the image has its own colour */
 /* The image has room under its letters, so the rows stay as close as under the text */
 .chapter h2:has(.title) { margin-bottom: 6px; }
 .chapter ul { display: grid; gap: 8px; }
