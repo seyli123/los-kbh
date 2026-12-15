@@ -7,6 +7,7 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { kr } from './money.js';
 import { read, write } from './storage.js';
+import { title } from './titles.js';
 import { isLive } from './sync.js';
 import { getLog, getWallet } from './wallet.js';
 
@@ -51,7 +52,7 @@ export function showCleared(clears) {
   render(box, html`
     <div class="cleared-in" style="--respect:${STATS.respect.color}">
       <p class="cleared-away">While you were away</p>
-      <h2 id="cleared-title">Payments cleared</h2>
+      <h2 id="cleared-title">${title('payments-cleared', 'Payments cleared', 'title-xl')}</h2>
       <ul class="cleared-list">${clears.map(row)}</ul>
       <p class="cleared-total">${cost > 0 && html`<span class="minus">−${kr(cost)}</span> · `}<span class="respect">${respectText(gain)}</span></p>
       <div class="cleared-now">

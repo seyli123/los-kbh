@@ -12,6 +12,7 @@ import { skyline } from './skies.js';
 import { read, write } from './storage.js';
 import { allDone, isDone } from './store.js';
 import { skyNow } from './sun.js';
+import { title } from './titles.js';
 import { getMine, getSlept, isLive } from './sync.js';
 
 const STAGE_KEY = 'missions.stage.v1'; // the body I saw last, so a new one fades in
@@ -198,9 +199,10 @@ export function renderCharacter({ level, missions }) {
   const glow = streakLevel(s.streak);
   portrait.dataset.glow = glow;
   const name = (isLive() && getMine('name')) || 'Player One';
+  const nameImage = isLive() && imageOf('name'); // or the text
   const content = html`
     <div class="who">
-      <h2>${name}</h2>
+      <h2>${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : name}</h2>
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
     <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
@@ -208,7 +210,7 @@ export function renderCharacter({ level, missions }) {
     </div>
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
-    <div class="moves-top"><h3>Today’s moves</h3><span>${movesDone(s)} of 5 done</span></div>
+    <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>`;
   if (content.value === shownInfo) return;
   shownInfo = content.value;

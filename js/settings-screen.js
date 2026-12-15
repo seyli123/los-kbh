@@ -1,5 +1,5 @@
 // The screen where I connect my Apps Script, or choose the demo.
-import { SKIES, STAGES } from './config.js';
+import { NAME_IMAGE, SKIES, STAGES } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
@@ -7,6 +7,7 @@ import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
 import { amountFrom } from './money.js';
 import { isLooking, isMissing } from './places.js';
 import { ago } from './status.js';
+import { title } from './titles.js';
 import { getCosts } from './wallet.js';
 import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, parseConnection, setMine, useDemo } from './sync.js';
 
@@ -91,7 +92,7 @@ export function openSettings({ firstRun = false } = {}) {
   render(screen, html`
     <form class="settings-in" novalidate>
       <div class="settings-top">
-        <h1>${firstRun ? 'Get connected' : 'Settings'}</h1>
+        <h1>${firstRun ? 'Get connected' : title('settings', 'Settings')}</h1>
         ${!firstRun && html`<button type="button" class="card-close" data-do="close" aria-label="Close">${raw(icon('close', 18, 2.4))}</button>`}
       </div>
       <p class="settings-intro">Connect your own calendar, email and reminders, or play with made-up missions.</p>
@@ -138,6 +139,11 @@ export function openSettings({ firstRun = false } = {}) {
         <legend>Skyline images</legend>
         <div class="image-tiles skies" data-tiles="skies">${imageTiles(SKIES)}</div>
         <p class="settings-hint">Behind your character, by the real sun in Copenhagen.</p>
+      </fieldset>
+      <fieldset class="settings-images">
+        <legend>Name image</legend>
+        <div class="image-tiles name" data-tiles="name">${imageTiles([NAME_IMAGE])}</div>
+        <p class="settings-hint">Your name as lettering, on the Character tab instead of the text. A see-through PNG works best. You can also put it in the “Missions images” folder of your Google Drive as name.png.</p>
         <p class="settings-hint" data-images role="status">${driveStatus()}</p>
       </fieldset>`}
       <p class="settings-problem" role="alert"></p>
@@ -194,6 +200,7 @@ export function openSettings({ firstRun = false } = {}) {
       }
       render(form.querySelector('[data-tiles="stages"]'), html`${imageTiles(STAGES)}`);
       render(form.querySelector('[data-tiles="skies"]'), html`${imageTiles(SKIES)}`);
+      render(form.querySelector('[data-tiles="name"]'), html`${imageTiles([NAME_IMAGE])}`);
     };
     form.addEventListener('change', ({ target }) => {
       if (target.dataset.stage && target.files[0]) changeImage(() => setImage(target.dataset.stage, target.files[0]));

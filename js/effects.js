@@ -1,6 +1,7 @@
 // The GTA effects of my cash: the number that counts, what rises from it, PAYDAY with its sound, and the
 // safe of the vault. All of it is off with Reduce Motion.
 import { html, render } from './html.js';
+import { title } from './titles.js';
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const COUNT_TIME = 1000;
@@ -108,7 +109,7 @@ export function showPayday(amount) {
   if (reducedMotion.matches) return;
   const banner = document.querySelector('#payday');
   clearTimeout(paydayTimer);
-  render(banner, html`<div class="payday-in"><strong>Payday</strong><span>+${amount}</span></div>`);
+  render(banner, html`<div class="payday-in">${title('payday', 'Payday', 'title-xl')}<span>+${amount}</span></div>`);
   banner.classList.add('show');
   paydayTimer = setTimeout(() => banner.classList.remove('show'), PAYDAY_TIME);
   playSound();

@@ -91,6 +91,8 @@ export const SKIES = [
   { id: 'sunset',  label: 'Sunset' },
   { id: 'night',   label: 'Night' },
 ];
+// My name as lettering, instead of the text on the Character tab
+export const NAME_IMAGE = { id: 'name', label: 'Name' };
 export const STREAKS = [2, 4, 8]; // perfect weeks in a row, for a stronger glow each time
 // Points for hours of sleep, with a straight line in between
 export const SLEEP_SCORE = [[3, 20], [4.5, 35], [5.5, 50], [6.5, 72], [7, 100], [9, 100], [10, 85], [12, 60]];

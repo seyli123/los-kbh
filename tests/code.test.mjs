@@ -2,6 +2,7 @@
 // Run: node --test tests/*.test.mjs
 // Every email, name and code here is made up.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -70,6 +71,10 @@ function server({ mails = [], now = NOW, job = false, drive = true, cache = true
       getUuid: () => crypto.randomUUID(),
       base64Decode: (text) => Buffer.from(text, 'base64'),
       base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
+      // Java bytes are signed
+      computeDigest: (algorithm, text, charset) => [...createHash(algorithm).update(text, charset).digest()].map((b) => (b > 127 ? b - 256 : b)),
+      DigestAlgorithm: { SHA_256: 'sha256' },
+      Charset: { UTF_8: 'utf8' },
       newBlob: (bytes, type, name) => ({ bytes, type, name }),
       formatDate: (date, timeZone, pattern) => (pattern === 'HH:mm'
         ? date.toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' })
@@ -1489,6 +1494,42 @@ test('keeps the images in one Drive folder, as they were, and gives one at a tim
   assert.equal(s.get({ key: KEY, image: 'private-file' }).image, null);
 });
 
+test('finds name.png that I put in the folder myself, and notices when I replace it', () => {
+  const s = server();
+  s.post({ image: image('day') });
+  const [folder] = [...s.files].find(([, f]) => f.name === 'Missions images');
+  // One elsewhere in my Drive is none of its business: touching it fails the test
+  s.files.set('other-name', { name: 'name.png', parent: 'private-folder' });
+  s.context.checkSetup();
+  assert.match(s.logged(), /OK, in the folder "Missions images", 1 of 10 images$/m);
+  const bytes = Buffer.from(`${PNG}AAAA${'B'.repeat(400)}`, 'base64');
+  s.files.set('hand-made', { name: 'Name.PNG', blob: { bytes }, parent: folder, ours: true });
+  s.context.checkSetup();
+  assert.match(s.logged(), /2 of 10 images, the name from Name\.PNG/);
+  const data = bytes.toString('base64');
+  const hash = createHash('sha256').update(data).digest('hex').slice(0, 16); // as hashOf in js/images.js
+  assert.equal(s.get().images.name, hash);
+  assert.deepEqual(s.get({ key: KEY, image: 'name' }).image, { stage: 'name', hash, data });
+  // Replaced in Drive, with the same file
+  s.files.get('hand-made').blob = { bytes: Buffer.from(`${PNG}CCCC`, 'base64') };
+  s.context.refresh();
+  assert.notEqual(s.get().images.name, hash);
+  // Not an image: it's left alone
+  s.files.get('hand-made').blob = { bytes: Buffer.from('<svg onload=alert(1)>') };
+  const before = s.get().images.name;
+  s.context.refresh();
+  assert.equal(s.get().images.name, before);
+  // Deleted
+  s.files.get('hand-made').trashed = true;
+  s.context.refresh();
+  assert.equal(s.get().images.name, undefined);
+  // From the app, like the others
+  assert.equal(s.post({ image: image('name', 'D', PNG) }).images.name, 'd'.repeat(16));
+  assert.ok([...s.files.values()].some((f) => f.name === 'name.png' && f.parent === folder));
+  s.context.refresh();
+  assert.equal(s.get().images.name, createHash('sha256').update(image('name', 'D', PNG).data).digest('hex').slice(0, 16), 'the same file, read again');
+});
+
 test('never opens a file that is not in its own folder, whatever is saved', () => {
   const s = server();
   s.post({ image: image('fit') });
@@ -1526,7 +1567,7 @@ test('without the permission for Drive, everything but the images works', () => 
   // Then I allow it.
   s.allowDrive();
   s.context.checkSetup();
-  assert.match(s.logged(), /Images in Google Drive: OK, in the folder "Missions images", 1 of 9 images/);
+  assert.match(s.logged(), /Images in Google Drive: OK, in the folder "Missions images", 1 of 10 images/);
   assert.equal(s.get({ key: KEY, image: 'fit' }).image.data, data);
   assert.equal(s.get().images.fit, hash, 'the phone has nothing to send again');
   assert.equal(s.userProps.size, 0);

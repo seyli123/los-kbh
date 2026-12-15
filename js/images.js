@@ -1,6 +1,6 @@
-// The images of my character and the skyline. The phone keeps them (IndexedDB), and my own script
+// The images of my character, the skyline and my name. The phone keeps them (IndexedDB), and my own script
 // keeps the same files in my Google Drive, exactly as I picked them. They are never in the repo.
-import { SKIES, STAGES } from './config.js';
+import { NAME_IMAGE, SKIES, STAGES } from './config.js';
 import { cutOut } from './cutout.js';
 import { fetchImage, getSettings, sendImage } from './sync.js';
 
@@ -9,7 +9,7 @@ const MAX_SIDE = 4096;  // only for what has to be converted
 const CUT_SIDE = 2400;  // the cut-out on the screen. The file itself stays as it is
 const CUT_VERSION = 1;  // raise it after changing cutout.js, so they are made again
 const STORE = 'images';
-const ALL = [...STAGES, ...SKIES].map(({ id }) => id);
+const ALL = [...STAGES, ...SKIES, NAME_IMAGE].map(({ id }) => id);
 const isCharacter = (id) => STAGES.some((stage) => stage.id === id);
 
 // id -> { file, hash, sentTo, cut, url }. file is a Blob, or null when I deleted it here. cut is

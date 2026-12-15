@@ -2,6 +2,7 @@ import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, reset
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
+import { title } from './titles.js';
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
@@ -75,7 +76,6 @@ openCurrentGame();
 function renderHud() {
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const left = countLeft(state.missions);
-  $('#hud-title').textContent = { map: 'KØBENHAVN', missions: "TODAY'S STORY", character: 'CHARACTER' }[state.tab];
   render($('#hud-sub'), state.tab === 'map' ? date
     : state.tab === 'character' ? html`Body: ${stageLabel()}`
     : html`${date}<br><span class="left">${left} ${left === 1 ? 'mission' : 'missions'} left</span>`);
@@ -706,7 +706,7 @@ function showArrival(m, stat) {
   arrivalId = m.id;
   render(arrival, html`
     <div class="arrival-in">
-      <p class="arrival-head">Mission complete</p>
+      <h2 class="arrival-head">${title('mission-complete', 'Mission complete', 'title-xl')}</h2>
       <strong>${m.title}</strong>
       ${stat && html`<p class="arrival-reward" style="--color:${STATS[stat.name].color}">${stat.text}</p>`}
       <p class="arrival-why">Auto-completed because you’re here. <button type="button" data-act="arrival-undo">Undo</button></p>

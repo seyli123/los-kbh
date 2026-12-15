@@ -49,6 +49,8 @@ const EXTRA_DAYS_OFF = ['06-05', '12-24', '12-31'];
 const KINDS = ['gym', 'meal', 'work', 'shift', 'plans', 'pay', 'paylate'];
 const STAGES = ['skinny', 'lean', 'normal', 'fit', 'buff'];
 const SKIES = ['sunrise', 'day', 'sunset', 'night']; // the skyline behind it
+const NAME_IMAGE = 'name'; // my name as lettering, instead of the text
+const IMAGES = STAGES.concat(SKIES, [NAME_IMAGE]);
 const IMAGE_MAX = 21000000; // characters in base64, which is 15 MB
 const IMAGE_FOLDER = 'Missions images'; // in my Google Drive
 // What a request may be. The key is always checked first.
@@ -431,7 +433,7 @@ function refresh() {
     forgetOldDone_();
     chargeCosts_(today_());
     forgetOldMoney_(today_());
-    try { moveImages_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
+    try { moveImages_(); findNameImage_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
   } finally {
     lock.releaseLock();
   }
@@ -476,7 +478,8 @@ function checkSetup() {
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
     moveImages_();
-    return `OK, in the folder "${folder.getName()}", ${Object.keys(loadAll_().images).length} of ${STAGES.length + SKIES.length} images`;
+    const name = findNameImage_();
+    return `OK, in the folder "${folder.getName()}", ${Object.keys(loadAll_().images).length} of ${IMAGES.length} images${name ? `, the name from ${name}` : ''}`;
   });
 }
 
@@ -666,7 +669,7 @@ function loadAll_() {
     days: daysFrom_(all),
     costs: readCosts_(all[PRIVATE.costs]),
     money: moneyFrom_(all),
-    images: Object.fromEntries(STAGES.concat(SKIES).filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
+    images: Object.fromEntries(IMAGES.filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
 }
@@ -943,7 +946,7 @@ function ourFile_(id) {
 
 function saveImage_(image) {
   const { stage, hash, data } = image || {};
-  if (!STAGES.concat(SKIES).includes(stage)) refuse_('Unknown image');
+  if (!IMAGES.includes(stage)) refuse_('Unknown image');
   const [type, ending] = (data && typeof data === 'string' && IMAGE_TYPES.find(([, , start]) => start.test(data.slice(0, 20)))) || [];
   // Not one regular expression for all of it: 20 million characters are too many to match at once.
   const isImage = type && data.length <= IMAGE_MAX && !/[^A-Za-z0-9+/=]/.test(data) && /^[0-9a-f]{16}$/.test(String(hash));
@@ -954,7 +957,7 @@ function saveImage_(image) {
   try {
     const before = props.getProperty(IMAGE + stage);
     if (data) {
-      const file = imageFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(data), type, `${STAGES.includes(stage) ? 'character' : 'skyline'}-${stage}.${ending}`));
+      const file = imageFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(data), type, stage === NAME_IMAGE ? `name.${ending}` : `${STAGES.includes(stage) ? 'character' : 'skyline'}-${stage}.${ending}`));
       props.setProperty(IMAGE + stage, `${hash} ${file.getId()}`);
     } else {
       props.deleteProperty(IMAGE + stage);
@@ -979,12 +982,45 @@ function forgetImage_(stage, saved) {
 
 // { stage, hash, data }, or null
 function loadImage_(stage) {
-  const saved = STAGES.concat(SKIES).includes(stage) && PropertiesService.getScriptProperties().getProperty(IMAGE + stage);
+  const saved = IMAGES.includes(stage) && PropertiesService.getScriptProperties().getProperty(IMAGE + stage);
   if (!saved) return null;
   const [hash, where] = saved.split(' ');
   if (isInPieces_(where)) return { stage, hash, data: imageFromPieces_(stage, where) };
   const file = ourFile_(where);
   return file && { stage, hash, data: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+// My name can also be a file that I put in the folder myself: name.png, .jpg or .webp. Only files in our own
+// folder, by their name, the same as ourFile_. When I replace it in Drive, the hash changes and every app
+// gets the new one. Returns the file's name, or null.
+const NAME_FILE = /^name\.(png|jpe?g|webp)$/i;
+function findNameImage_() {
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty(IMAGE + NAME_IMAGE);
+  const [hash, where] = (saved || '').split(' ');
+  if (saved && isInPieces_(where)) return null; // never: names came after Drive
+  const folder = savedFolder_();
+  if (!folder) return null; // no folder yet, or Drive didn't answer: then it waits
+  let file = saved ? ourFile_(where) : null;
+  const files = file ? null : folder.getFiles();
+  while (files && files.hasNext()) {
+    const next = files.next();
+    if (!next.isTrashed() && NAME_FILE.test(next.getName())) { file = next; break; }
+  }
+  if (!file) {
+    if (saved) props.deleteProperty(IMAGE + NAME_IMAGE); // I deleted it
+    return null;
+  }
+  const data = Utilities.base64Encode(file.getBlob().getBytes());
+  if (data.length > IMAGE_MAX || !IMAGE_TYPES.some(([, , start]) => start.test(data.slice(0, 20)))) return null;
+  const now = hashOf_(data);
+  if (now !== hash || file.getId() !== where) props.setProperty(IMAGE + NAME_IMAGE, `${now} ${file.getId()}`);
+  return file.getName();
+}
+// The same as hashOf in js/images.js: SHA-256 of the base64, the first 8 bytes in hex
+function hashOf_(data) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, data, Utilities.Charset.UTF_8)
+    .slice(0, 8).map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0')).join('');
 }
 
 // An earlier version kept them in User Properties, in pieces of 8000 characters: "hash 12".

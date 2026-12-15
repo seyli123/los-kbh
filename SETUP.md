@@ -185,7 +185,7 @@ old version of the script at its own address.
   your home.
 - Your job (`JOB`) is in Script Properties too, and never in this repo. With it, the script also keeps
   which subjects your work email sent you, as codes that can't be read back.
-- Your character and skyline images are in your Google Drive, in the folder **Missions images**, exactly
+- Your character, skyline and name images are in your Google Drive, in the folder **Missions images**, exactly
   as you picked them. Nobody else can see that folder. An image you replace or remove goes to the bin.
 - Your cash is in Script Properties too, and never in this repo: your monthly payments (`COSTS`), and one
   `money:` entry for each purchase, salary and change of your savings. They are forgotten after about 70
@@ -220,6 +220,11 @@ Everything here is optional, under **Missions → Settings**.
   skyline shows behind it. The app cuts a plain, nearly black background (`#0d0a14`) away by itself.
   Anything else stays as it is, and covers the skyline.
   A body without an image keeps its silhouette.
+- **Name image**: your name as lettering, shown on the Character tab instead of the text. A see-through PNG is
+  best. You can also put it in the **Missions images** folder of your Google Drive yourself, as `name.png`
+  (or `.jpg` or `.webp`): the script finds it when `checkSetup` runs, and otherwise within 30 minutes. It has
+  to be the folder the script made, the one with your other images. To change it, replace the file there.
+  Without it, the Character tab shows your character name.
 
 Images are saved on your phone right away, at full quality (at most 15 MB each). They go to your Google
 Drive when the settings close, so keep the app open for a moment. You only do this once.

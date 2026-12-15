@@ -26,6 +26,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the stats as rings, and "Today's moves" | Built (14 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: real cash, the Cash screen, and missions that finish by being there | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, fill in their cash and monthly payments, and make `Missions Purchase`** |
 | Extra: no fake cash, payments that clear themselves, the "Payments cleared" card, Respect in violet | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
+| Extra: the headings as title images, and the name as an image | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -203,6 +204,14 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The "Payments cleared" card** (`js/cleared.js`) after a sync, once for all that cleared since the last time.
 - **`--minus`** (#ff3b47 with a glow, `.minus`) for every amount that goes out. **`STATS.respect.color`** is #b07cff.
 
+## What came after that: title images (15 December 2026)
+
+- **The fixed headings are images** in `images/titles/`, made by the owner: Copenhagen, Missions and Character at
+  the top (`#hud-title`, one shown per tab), Cash, Settings, Vault, This month's missions, Purchases, Today's
+  moves, and the big Mission complete, PAYDAY and Payments cleared. `title()` in `js/titles.js` makes the `<img>`.
+- **The name on the Character tab** can be an image too: `name` next to the character and skyline images, from
+  the settings or as `name.png` in the script's Drive folder (`findNameImage_`).
+
 ## Decisions
 
 Where these differ from the original brief, these win.
@@ -342,6 +351,24 @@ Where these differ from the original brief, these win.
   too; a PNG without a background is the fix.
 - **IndexedDB has plain bytes,** not Blobs: WebKit can't always keep those.
 - **The sun is always Copenhagen's,** also when the phone is somewhere else.
+- **`name.png` that the owner puts in the folder is found by its name,** only in the script's own folder
+  (`findNameImage_`, `NAME_FILE`). That is still "only its own folder". Every 30 minutes it reads the file again,
+  so a replaced one gets a new hash. It forgets the name only when the folder answered and the file is gone.
+
+### Title images
+
+- **The owner asked for them on 15 December 2026,** instead of Anton for headings that never change. Amounts,
+  dates, names and counts stay text. The brief said no Rockstar or GTA fonts: these are images of lettering the
+  owner made, and no font file is in the repo.
+- **One band for all:** each was cut to the same 335 pixels, with the letters on the same line (46 above them for
+  tall letters, 58 below for low ones). So one `--h` gives the same size of letters, and `.title.inline` stands on
+  the line of the text next to it. Sizes: 44px at the top of a screen, 28px for a section, 48 to 56px for a pop-up.
+- **Too wide, they get smaller** (`max-width`, `object-fit: contain`), instead of running over. At 320 px,
+  "Copenhagen" and "Payments cleared" are a bit smaller than the others.
+- **Only cut and re-saved without loss,** as grey with alpha: every visible pixel is the same. 3× an iPhone still
+  has more pixels than needed. `sw.js` keeps them, so `tools/stamp.mjs` hashes them too.
+- **The glows are a `drop-shadow`** on the image, because `text-shadow` doesn't work on one.
+- **The map's shade is softer** (.85 to 0 instead of .95), so blips under the header still show. It lets taps through.
 
 ### The character
 
@@ -695,6 +722,9 @@ an image, a new key, and everything that can go wrong with an answer. In Chromiu
 WebKit crashed on drawing the map in that Codespace, also with the version before, so there only the map library's
 loading and a worker were checked. It also only starts with `headless: false` and `xvfb-run` there. Playwright adds a
 CORS header to a faked answer, unless it already has one.
+
+The title images were checked in WebKit and Chromium at 390×844 (3×) and 320×568: every screen, the pop-ups, the name
+as an image in live mode, and that each image is loaded, sharp and inside the screen.
 
 Payments that clear themselves were checked in WebKit and Chromium at 390×844, with the real `Code.gs` behind a faked
 script.google.com: a purchase and a receipt in the background, the card, NICE, not again, Undo on the Cash screen, the

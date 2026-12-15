@@ -7,6 +7,7 @@ import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
 import { isLive } from './sync.js';
+import { title } from './titles.js';
 import { getLog, getWallet, needsNewScript } from './wallet.js';
 
 const svg = (...args) => raw(icon(...args));
@@ -149,7 +150,7 @@ function renderScreen(w, synced) {
     <div class="cash-in">
       <div class="cash-top">
         <button type="button" class="cash-back" data-act="cash-close" aria-label="Back">${svg('back', 24, 2.4)}</button>
-        <h1>Cash</h1>
+        <h1>${title('cash', 'Cash')}</h1>
       </div>
       ${needsNewScript() && html`<p class="cash-note">Your script doesn’t know about cash yet, so this is only on this phone. Paste the newest Code.gs and deploy it as a new version.</p>`}
       <section class="cash-card">
@@ -166,14 +167,14 @@ function renderScreen(w, synced) {
       </section>
       <section class="cash-card vault-card">
         <span class="vault-icon" aria-hidden="true">${raw(safe(40))}</span>
-        <div><h2>Vault</h2><strong data-vault></strong></div>
+        <div><h2>${title('vault', 'Vault', 'title-s')}</h2><strong data-vault></strong></div>
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>
       ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span></p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
-      <h2 class="cash-head">This month’s missions</h2>
+      <h2 class="cash-head">${title('this-months-missions', 'This month’s missions', 'title-s')}</h2>
       ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
-      <div class="cash-head"><h2>Purchases · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
+      <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
         <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong class="minus">${amountOf(entry)}</strong></li>`)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with the Missions Purchase shortcut.</p>`}

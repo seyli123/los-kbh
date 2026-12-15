@@ -45,7 +45,7 @@ node tools/stamp.mjs
 | `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the dial of the safe |
 | `js/cleared.js` | The "Payments cleared" card, once, for the payments that cleared while I was away |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
-| `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
+| `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
 | `js/silhouettes.js`, `js/skies.js` | The five bodies and the four skylines, until there are images |
 | `js/sun.js` | Sunrise and sunset in Copenhagen, and which skyline that makes it |
@@ -64,6 +64,8 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `sounds/register.wav` | The cash register of PAYDAY, made for this app |
+| `images/titles/` | The fixed headings as lettering: white letters with a black outline, made by the owner. `mission-passed.png` isn't used yet |
+| `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
 | `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
 
@@ -227,8 +229,8 @@ last day.
   - `shifts` is `{ from: "09:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
     holidays, trips and days off.
   - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
-  - `images` has a hash for each character and skyline image (`skinny` `lean` `normal` `fit` `buff`
-    `sunrise` `day` `sunset` `night`). `&image=fit` returns only `{ ok, image: { stage, hash, data } }`,
+  - `images` has a hash for each character, skyline and name image (`skinny` `lean` `normal` `fit` `buff`
+    `sunrise` `day` `sunset` `night` `name`). `&image=fit` returns only `{ ok, image: { stage, hash, data } }`,
     with the file in base64. `drive: true` says that the script keeps them in Google Drive.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
     time in seconds. A fourth part says what it counts for: `gym`, `meal`, `work`, `shift`,

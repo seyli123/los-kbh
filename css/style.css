@@ -126,7 +126,7 @@ ul { list-style: none; padding: 0; }
 /* ---------- A trip, and what can wait until after it ---------- */
 .trip { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 26px; }
 .trip b { font-weight: 700; letter-spacing: .08em; }
-#trip { position: absolute; inset: calc(env(safe-area-inset-top) + 74px) var(--gutter) auto; z-index: 3; pointer-events: none; }
+#trip { position: absolute; inset: calc(env(safe-area-inset-top) + 83px) var(--gutter) auto; z-index: 3; pointer-events: none; }
 #trip .trip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #app:not([data-tab="map"]) #trip { display: none; }
 #story .trip { margin-bottom: 16px; padding: 4px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
@@ -136,7 +136,7 @@ ul { list-style: none; padding: 0; }
 /* ---------- The pill under the header ---------- */
 #pill {
   position: absolute;
-  inset: calc(env(safe-area-inset-top) + 76px) 0 auto;
+  inset: calc(env(safe-area-inset-top) + 85px) 0 auto;
   z-index: 5;
   display: grid;
   justify-items: center;
@@ -146,8 +146,8 @@ ul { list-style: none; padding: 0; }
   translate: 0 -8px;
   transition: opacity .25s, translate .35s var(--ease), visibility 0s .25s;
 }
-#app.has-trip #pill { top: calc(env(safe-area-inset-top) + 98px); }
-#app[data-tab="missions"] #pill { top: calc(env(safe-area-inset-top) + 104px); }
+#app.has-trip #pill { top: calc(env(safe-area-inset-top) + 107px); }
+#app[data-tab="missions"] #pill { top: calc(env(safe-area-inset-top) + 113px); }
 #pill.show { opacity: 1; visibility: visible; translate: none; transition-delay: 0s; }
 #pill button { pointer-events: auto; }
 #pill button, #pill p { display: flex; align-items: center; min-height: 44px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -157,14 +157,31 @@ ul { list-style: none; padding: 0; }
 #pill b { padding: 0 14px 0 0; border-left: 0; border-radius: 0 16px 16px 0; color: var(--pink); font-weight: 700; }
 #pill button:active { opacity: .7; }
 
+/* ---------- Title images, see titles.js ---------- */
+
+/* The same --h gives the same size of letters: all images are as high, with the letters on one line. Too wide
+   for the screen, they get smaller instead of running over. */
+.title { display: block; width: auto; max-width: 100%; height: var(--h); object-fit: contain; object-position: left center; }
+.title-l { --h: 44px; }
+.title-s { --h: 28px; }
+.title-xl { --h: 52px; }
+/* Next to text, the letters stand on its line: 58 of the 335 pixels are below them */
+.title.inline { display: inline-block; vertical-align: calc(var(--h) * -58 / 335); }
+#hud-title .title { display: none; }
+#app[data-tab="map"] #hud-title [data-for="map"],
+#app[data-tab="missions"] #hud-title [data-for="missions"],
+#app[data-tab="character"] #hud-title [data-for="character"] { display: block; }
+/* My own name, from settings or Google Drive */
+.name-image { display: block; width: auto; max-width: 100%; height: 56px; object-fit: contain; object-position: left center; filter: drop-shadow(0 2px 12px rgb(0 0 0 / .6)); }
+
 /* ---------- Map ---------- */
 #map { position: absolute; inset: 0; background: var(--bg); font: inherit; }
 .map-shade {
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
-  height: calc(env(safe-area-inset-top) + 124px);
-  background: linear-gradient(rgb(13 10 20 / .95), rgb(13 10 20 / .8) 55%, rgb(13 10 20 / 0));
+  height: calc(env(safe-area-inset-top) + 132px);
+  background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / .6) 50%, rgb(13 10 20 / 0));
   pointer-events: none;
 }
 
@@ -256,7 +273,7 @@ ul { list-style: none; padding: 0; }
 #missions-view {
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(env(safe-area-inset-top) + 116px) var(--gutter) calc(var(--tabs) + 24px);
+  padding: calc(env(safe-area-inset-top) + 125px) var(--gutter) calc(var(--tabs) + 24px);
   scrollbar-width: none;
 }
 #missions-view::-webkit-scrollbar { display: none; }
@@ -595,7 +612,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .payday-in { display: grid; justify-items: center; gap: 4px; padding: 30px var(--gutter); background: linear-gradient(100deg, #1d5b2c, #2f9a48 50%, #1d5b2c); border-block: 3px solid var(--money); box-shadow: 0 0 60px rgb(138 245 143 / .35); transform: translateX(-110%); transition: transform .4s cubic-bezier(.6, 0, .9, .5); }
 #payday.show .payday-in { animation: payday-in .5s var(--ease); transform: none; }
 @keyframes payday-in { from { transform: translateX(110%) skewX(-12deg); } }
-.payday-in strong { font: 400 74px/1.05 var(--display); letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 4px 0 rgb(0 0 0 / .35); }
+.payday-in .title { --h: 56px; object-position: center; filter: drop-shadow(0 4px 0 rgb(0 0 0 / .35)); }
 .payday-in span { color: #d8ffda; font: 400 30px/1.2 var(--display); letter-spacing: .02em; }
 
 /* ---------- Being there ---------- */
@@ -607,7 +624,8 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 #arrival.show { opacity: 1; visibility: visible; transition-delay: 0s; }
 .arrival-in { position: relative; display: grid; justify-items: center; gap: 8px; width: 100%; max-width: 360px; padding: 24px 20px 16px; overflow: hidden; text-align: center; background: var(--card); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 16px 60px rgb(0 0 0 / .75); pointer-events: auto; }
 #arrival.show .arrival-in { animation: slam .4s var(--ease); }
-.arrival-head { color: var(--orange); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.arrival-head { width: 100%; }
+.arrival-head .title { --h: 48px; margin: 0 auto; object-position: center; filter: drop-shadow(0 0 14px rgb(255 174 107 / .35)); }
 .arrival-in strong { font: 400 34px/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase; }
 .arrival-reward { color: var(--color); font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
 .arrival-why { color: var(--muted); font-size: 14px; }
@@ -756,7 +774,8 @@ p.settings-hint { font-size: 13px; }
 #cleared::-webkit-scrollbar { display: none; }
 .cleared-in { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: calc(env(safe-area-inset-top) + 28px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px); }
 .cleared-away { color: var(--pink); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
-.cleared-in h2 { margin-top: 4px; font: 400 44px/1.05 var(--display); text-transform: uppercase; text-shadow: 0 0 22px rgb(255 92 157 / .45); }
+.cleared-in h2 { margin-top: 6px; }
+.cleared-in h2 .title { filter: drop-shadow(0 0 22px rgb(255 92 157 / .45)); }
 .cleared-list { margin-top: 20px; padding: 0; list-style: none; border-top: 1px solid var(--border); }
 .cleared-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .cleared-check { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--money); color: var(--bg); }
