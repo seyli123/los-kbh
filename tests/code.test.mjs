@@ -1842,3 +1842,148 @@ test('checkSetup tells about my cash without the amounts', () => {
   assert.match(s.logged(), /Cash: the next payday is 2026-12-23, 1 monthly payments, 1 purchases, the last one on 2026-12-14 09:00/);
   assert.doesNotMatch(s.logged(), /4\.?321|8\.?765|Secret shop/);
 });
+
+/* ---------- Payments that finish by themselves ---------- */
+
+const MUSIK = { from: 'Musik <no-reply@musik.example>' };
+const failedMail = (more) => ({ ...MUSIK, id: 'f', thread: 'one', day: '2026-12-12', subject: 'Payment failed', body: 'We could not charge 99 kr.', ...more });
+const clearsOf = (s) => s.get().money.entries.filter((e) => e.kind === 'clear');
+
+test('a store is the same with or without ApS, A/S, .com and the like', () => {
+  const { context } = server();
+  const same = [['SoundCloud', 'SOUNDCLOUD.COM'], ['SoundCloud', 'Sound Cloud'], ['Spotify AB', 'Spotify'], ['Netto', 'NETTO NØRREBRO 1234'],
+    ['Byens Strøm', 'BYENS STROM A/S'], ['Ørsted', 'ORSTED'], ['Musik ApS', 'musik.dk'], ['Filmstream', 'PAYPAL *FILMSTREAM'], ['Café Ø', 'CAFE O']];
+  for (const [a, b] of same) assert.ok(context.sameStore_(a, b), `${a} = ${b}`);
+  const different = [['Telia', 'Telenor'], ['Netto', 'Føtex'], ['Musik', 'Musikhuset'], ['A/S', 'Netto'], ['', 'Netto'], ['Musik', ''], ['AB', 'AB']];
+  for (const [a, b] of different) assert.ok(!context.sameStore_(a, b), `${a} ≠ ${b}`);
+});
+
+test('a purchase pays the payment mission of the same store, within 2 kr', () => {
+  const s = server({ mails: [failedMail()] });
+  s.context.refresh();
+  has(s.get().missions[0], { id: 'mail-f', title: 'Fix your Musik payment', payment: true });
+  has(s.get(), { left: 1 });
+  assert.equal(s.post({ store: 'Netto', amount: '99 kr' }).cleared, undefined, 'another store');
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '101,50 kr' }).cleared, undefined, '2.50 kr off');
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '101 kr' }).cleared, 'Musik');
+  const got = s.get();
+  has(got, { left: 0 });
+  assert.equal(got.done['mail-f'].kind, 'pay');
+  assert.equal(got.log.days[TODAY].pay, 1);
+  const [clear] = clearsOf(s);
+  has(clear, { id: 'clear-mail-f', kind: 'clear', amount: 101, name: 'Musik', mission: 'mail-f', via: 'purchase' });
+  assert.equal(clear.charge, undefined, 'the purchase took the money already');
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '99 kr' }).cleared, undefined, 'only once');
+  assert.equal(clearsOf(s).length, 1);
+});
+
+test('a mission without an amount takes any amount, but not when it could be two', () => {
+  const one = server({ mails: [failedMail({ body: 'We could not charge your card.' })] });
+  one.context.refresh();
+  assert.equal(one.post({ store: 'Musik', amount: '1.249 kr' }).cleared, 'Musik');
+  // Two emails from one company are one mission already (isSameMoney_), so two companies
+  const shop = failedMail({ from: 'Musik Shop <no-reply@musikshop.example>', id: 'g', thread: 'two', body: 'We could not charge your card.' });
+  const two = server({ mails: [failedMail({ body: 'We could not charge your card.' }), shop] });
+  two.context.refresh();
+  assert.equal(two.get().missions.length, 2);
+  assert.equal(two.post({ store: 'MUSIK SHOP', amount: '49 kr' }).cleared, undefined, 'it is not clear which one');
+  assert.equal(two.post({ store: 'Musik', amount: '49 kr' }).cleared, undefined, '"Musik" fits both too');
+  // With amounts, the one that fits wins
+  const amounts = server({ mails: [failedMail(), { ...shop, body: 'We could not charge 149 kr.' }] });
+  amounts.context.refresh();
+  assert.equal(amounts.post({ store: 'Musik', amount: '149 kr' }).cleared, 'Musik Shop');
+  assert.equal(clearsOf(amounts)[0].mission, 'mail-g');
+});
+
+test('an overdue payment that is cleared is worth more, and stops the stars', () => {
+  const bill = { from: 'Byens Strøm <faktura@stroem.example>', id: 'b', day: '2026-12-03', subject: 'Faktura', body: 'At betale: 642 kr. Forfald: 10. december 2026' };
+  const s = server({ mails: [bill] });
+  s.context.refresh();
+  has(s.get(), { stars: 1, left: 1 });
+  assert.equal(s.post({ store: 'BYENS STRØM A/S', amount: '642,00 kr' }).cleared, 'Byens Strøm');
+  has(s.get(), { stars: 0, left: 0 });
+  assert.equal(s.get().done['mail-b'].kind, 'paylate');
+  has(clearsOf(s)[0], { late: true, via: 'purchase' });
+});
+
+test('a receipt in my email clears the mission and takes its amount off once', () => {
+  const mails = [failedMail()];
+  const s = server({ mails });
+  s.context.refresh(); // receipts count from now on
+  s.later(2 * 3600000);
+  mails.push({ ...MUSIK, id: 'p', thread: 'two', day: TODAY, at: '09:30', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.' });
+  s.context.refresh();
+  s.context.refresh();
+  const [clear, ...more] = clearsOf(s);
+  assert.equal(more.length, 0, 'reading it again changes nothing');
+  has(clear, { id: 'clear-mail-f', amount: 99, name: 'Musik', mission: 'mail-f', via: 'receipt', charge: true, at: `${TODAY}T09:30:00.000Z` });
+  assert.equal(s.get().done['mail-f'].kind, 'pay');
+  has(s.get(), { left: 0 });
+  // Only what it needs: no subject, body or sender
+  assert.deepEqual(Object.keys(JSON.parse(s.props.get('money:clear-mail-f'))).sort(), ['amount', 'at', 'charge', 'kind', 'mission', 'name', 'via']);
+  // The same payment by Apple Pay, two days later, doesn't count twice
+  s.later(2 * 86400000);
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '99 kr' }).cleared, undefined);
+  assert.equal(clearsOf(s)[0].charge, undefined);
+  // But one after more than 3 days is another payment
+  s.later(2 * 86400000);
+  s.post({ store: 'MUSIK.COM', amount: '99 kr', time: new Date(Date.parse(`${TODAY}T09:30:00Z`) + 4 * 86400000).toISOString() });
+  assert.equal(s.get().money.entries.filter((e) => e.kind === 'buy').length, 2);
+});
+
+test('a receipt after the purchase does not count twice either', () => {
+  const mails = [failedMail()];
+  const s = server({ mails });
+  s.context.refresh();
+  s.get({ key: KEY, done: `mail-f.150.${Math.floor(NOW / 1000)}` }); // I finished it myself, so the purchase finishes nothing
+  assert.equal(s.post({ store: 'Musik', amount: '99 kr' }).cleared, undefined);
+  s.later(3600000);
+  mails.push({ ...MUSIK, id: 'p', thread: 'two', day: TODAY, at: '08:30', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.' });
+  s.context.refresh();
+  has(clearsOf(s)[0], { via: 'receipt', amount: 99 });
+  assert.equal(clearsOf(s)[0].charge, undefined, 'the purchase took it already');
+  assert.equal(s.get().done['mail-f'].reward, 150, 'what I finished myself stays');
+});
+
+test('a receipt for a monthly payment that goes by itself takes nothing off', () => {
+  const mails = [failedMail()];
+  const s = server({ mails });
+  s.get(withCosts([{ id: 'music001', name: 'Musik', amount: 99, day: 16 }]));
+  s.context.refresh();
+  s.later(3600000);
+  mails.push({ ...MUSIK, id: 'p', thread: 'two', day: TODAY, at: '08:30', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.' });
+  s.context.refresh();
+  has(clearsOf(s)[0], { via: 'receipt', mission: 'mail-f' });
+  assert.equal(clearsOf(s)[0].charge, undefined);
+});
+
+test('an undone clear stays undone, and the mission is open again', () => {
+  const mails = [failedMail()];
+  const s = server({ mails });
+  s.context.refresh();
+  s.post({ store: 'Musik', amount: '99 kr' });
+  has(s.get(), { left: 0 });
+  s.get({ key: KEY, undone: 'mail-f', money: JSON.stringify([{ id: 'clear-mail-f', undone: true }]) });
+  has(s.get(), { left: 1 });
+  assert.equal(clearsOf(s)[0].undone, true);
+  assert.equal(s.post({ store: 'Musik', amount: '99 kr', time: `${TODAY}T10:00` }).cleared, undefined, 'not by itself again');
+  s.later(3600000);
+  mails.push({ ...MUSIK, id: 'p', thread: 'two', day: TODAY, at: '08:30', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.' });
+  s.context.refresh();
+  has(s.get(), { left: 1 });
+  assert.equal(clearsOf(s).length, 1);
+  // The app can't make one up
+  s.get({ key: KEY, money: JSON.stringify([{ id: 'clear-mail-x', at: new Date(NOW).toISOString(), kind: 'clear', amount: 5 }]) });
+  assert.equal(clearsOf(s).length, 1);
+});
+
+test('what I pay myself, and reminders, are never cleared by a purchase', () => {
+  const s = server();
+  s.get(withCosts(COSTS));
+  s.post({ reminders: [{ title: 'Pay Musik', due: TODAY }] });
+  s.later(86400000 * 9); // the monthly payment is a mission now
+  assert.ok(s.get().missions.some((m) => m.title === 'Pay back Robin' && m.payment));
+  assert.equal(s.post({ store: 'Pay back Robin', amount: '500 kr' }).cleared, undefined);
+  assert.equal(s.post({ store: 'Musik', amount: '99 kr' }).cleared, undefined);
+  assert.equal(clearsOf(s).length, 0);
+});

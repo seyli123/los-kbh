@@ -32,8 +32,12 @@ export const isDropped = (id) => isDone(id) && Boolean(game.done[id].dropped);
 // Everything finished in the open game, for my character.
 export const allDone = () => game.done;
 
+// A payment: the script says so. The demo, and an older script, don't.
+export const isPayment = (mission) => mission.payment ?? ['bill', 'debt'].includes(mission.category);
 // What it counts for, if anything.
-const kindOf = (mission) => (mission.shift ? 'shift' : KINDS.find((kind) => kind === mission.category));
+export const kindOf = (mission) => (mission.shift ? 'shift'
+  : isPayment(mission) ? (mission.overdue ? 'paylate' : 'pay')
+  : KINDS.find((kind) => kind === mission.category));
 
 // My real game, also while the demo is open: { id: { reward, at, dropped, kind } }
 export const liveDone = () => readGame(GAME_KEYS.live).done;

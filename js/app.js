@@ -1,6 +1,7 @@
 import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
+import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
@@ -15,11 +16,11 @@ import { isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, write } from './storage.js';
-import { complete, drop, getCash, getLastPosition, isDone, openGame, saveLastPosition, undo } from './store.js';
+import { complete, drop, getLastPosition, isDone, kindOf, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
 import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
-import { addSalary, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } from './wallet.js';
+import { addSalary, getLog, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } from './wallet.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -54,7 +55,6 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 // For what CSS can't do: parts that stay on the screen, or that were just drawn again.
 const animate = (element, frames, options) => { if (element && !reducedMotion.matches) element.animate(frames, options); };
 
-const dollars = (n) => `$${n.toLocaleString('en-US')}`;
 const svg = (...args) => raw(icon(...args));
 // Grey on the map and in the list: not here yet, or a cold case that does no harm.
 const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
@@ -71,9 +71,6 @@ const LOCATION_KEY = 'missions.location.v1'; // 'yes' or 'no', once I've read wh
 
 const openCurrentGame = () => openGame(isLive() ? 'live' : 'demo');
 openCurrentGame();
-let shownCash = getCash();
-let cashTarget = shownCash;
-let cashFrame = 0;
 
 function renderHud() {
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -92,7 +89,6 @@ function renderHud() {
     const [sign, label] = { map: ['map', 'Map'], missions: ['list', 'Missions'], character: ['user', 'Character'] }[tab];
     render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
-  countCash();
   if (state.tab === 'character') renderCharacter({ level, missions: state.missions });
   refreshCash({ synced: lastSync() });
   renderTrip();
@@ -123,24 +119,6 @@ function showStars(level) {
     star.classList.toggle('on', i < level);
   });
   shownLevel = level;
-}
-
-// Roll the number towards the real total instead of snapping to it.
-function countCash() {
-  const to = getCash();
-  if (to === cashTarget && $('#cash').textContent) return; // there, or on its way
-  cancelAnimationFrame(cashFrame);
-  const from = shownCash;
-  const start = performance.now();
-  cashTarget = to;
-  if (from !== to) animate($('#cash'), { scale: [1, 1.16, 1] }, { duration: 800, easing: 'ease-out' });
-  const step = (now) => {
-    const t = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 800));
-    shownCash = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
-    $('#cash').textContent = dollars(shownCash);
-    if (t < 1 && from !== to) cashFrame = requestAnimationFrame(step);
-  };
-  step(start);
 }
 
 function setTab(tab) {
@@ -210,6 +188,7 @@ function act(action) {
   else if (action === 'cash-undo') undoCash();
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'arrival-undo') undoArrival();
+  else if (action === 'cleared-nice') { closeCleared(); askSalary(); }
 }
 
 /* ---------- My real cash, see cash-screen.js ---------- */
@@ -232,12 +211,13 @@ function pay(id) {
   if (!payment) return;
   if (payment.isDone) { unpay(id); return; }
   if (find(id) && !find(id).upcoming && !isDone(id)) { toggle(id); return; }
-  const { reward } = CATEGORIES.bill;
-  complete({ id, category: 'bill', reward });
+  const mission = { id, category: 'bill', reward: CATEGORIES.bill.reward, payment: true, overdue: payment.isLate };
+  const statsBefore = getStats();
+  complete(mission);
   notePaid(payment);
   afterChange([id]);
   showMissions();
-  showBanner('Mission passed', payment.name, `+${dollars(reward)}`);
+  showBanner('Mission passed', payment.name, raisedStat(mission, statsBefore));
 }
 function unpay(id) {
   undoEntry(id);
@@ -251,8 +231,28 @@ function undoCash() {
   const { latest } = getWallet();
   if (!latest) return;
   if (latest.kind === 'paid') { unpay(latest.id); return; }
+  if (latest.kind === 'clear') { unclear(latest.id); return; }
   undoEntry(latest.id);
   afterCash();
+}
+
+// A payment mission that finished by itself: it's open again, and its money comes back. The script doesn't
+// finish it by itself again.
+function unclear(id) {
+  const entry = getLog().find((e) => e.id === id);
+  if (!entry || entry.undone) return;
+  undoEntry(id);
+  undo(entry.mission);
+  afterChange([entry.mission]);
+  showMissions();
+}
+const clearOf = (m) => getLog().find((e) => e.kind === 'clear' && !e.undone && m.ids.includes(e.mission));
+
+// What finished by itself while I was away, after a sync. Once, and before other questions.
+function askCleared() {
+  if (!isFree() || isCashOpen() || state.syncing) return;
+  const clears = unseenClears();
+  if (clears.length) showCleared(clears);
 }
 
 // On payday, or the first time I open the app after it. Once; after that, it's on the Cash screen.
@@ -347,7 +347,6 @@ function row(m) {
           <span class="row-when">${whenWhere(m)}</span>
           ${canWait(m, state.trip) && html`<span class="row-wait">After your trip</span>`}
         </span>
-        ${!m.upcoming && html`<span class="row-reward">+${dollars(m.reward)}</span>`}
       </button>
       ${!m.upcoming && html`<button type="button" class="row-check" data-toggle="${m.id}" aria-pressed="${done}"
               aria-label="${done ? 'Undo' : 'Complete'}: ${m.title}" ${raw(isLocked(m) ? 'disabled' : '')}><span>${isLocked(m) ? svg('lock', 14, 2.4) : svg('check', 16, 3)}</span></button>`}
@@ -415,9 +414,9 @@ function openCard(id) {
       ${m.place && m.place !== whereIs(m) && html`<p class="card-place">${m.place}</p>`}
       ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
     </div>`}
-    ${isLocked(m) && html`<button type="button" class="card-action locked" disabled>Pays +${dollars(m.reward)} after ${m.shift.to}</button>`}
+    ${isLocked(m) && html`<button type="button" class="card-action locked" disabled>Can be completed after ${m.shift.to}</button>`}
     ${!m.upcoming && !isLocked(m) && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
-      ${done ? 'Undo mission' : 'Complete mission'} · ${done ? '−' : '+'}${dollars(m.reward)}
+      ${done ? 'Undo mission' : 'Complete mission'}
     </button>`}
     ${m.cold && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
   showCard(swapped);
@@ -532,7 +531,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -602,7 +601,8 @@ function toggle(id, { arrived = false } = {}) {
   // Two browsers can have finished it under different ids, so undo all of them.
   const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
   const payment = m.ids.map(paymentOf).find(Boolean);
-  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); }
+  const clear = wasDone && clearOf(m);
+  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); }
   else { if (payment) notePaid(payment); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
@@ -610,15 +610,16 @@ function toggle(id, { arrived = false } = {}) {
   }
   if (wasDone) { hideBanner(); hideArrival(); }
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
-  else showBanner('Mission passed', m.title, `+${dollars(m.reward)}`, raisedStat(m, statsBefore));
+  else showBanner('Mission passed', m.title, raisedStat(m, statsBefore));
 }
 
-// The stat that went up by finishing this, for the banner. A second gym mission on one day, or a
-// fourth meal, doesn't raise anything.
+// What finishing this did for my character: "+6 Respect". Missions don't pay cash any more. A second
+// gym mission on one day, or a fourth meal, doesn't raise anything.
 function raisedStat(m, statsBefore) {
-  const name = STAT_OF[m.category];
+  const name = STAT_OF[kindOf(m)];
   if (!name) return null;
-  if (getStats()[name] > statsBefore[name]) return { name, text: `+${STATS[name].label}` };
+  const gain = Math.round((getStats()[name] - statsBefore[name]) * 10) / 10;
+  if (gain > 0) return { name, text: `+${gain} ${STATS[name].label}` };
   return statsBefore[name] >= 100 ? { name, text: `${STATS[name].label} is full` } : null;
 }
 
@@ -632,7 +633,7 @@ function quickAdd(kind) {
   const statsBefore = getStats();
   complete(mission);
   afterChange([mission.id]);
-  showBanner(kind === 'gym' ? 'Good session' : 'Well fed', kind === 'gym' ? 'Gym' : 'A proper meal', `+${dollars(mission.reward)}`, raisedStat(mission, statsBefore));
+  showBanner(kind === 'gym' ? 'Good session' : 'Well fed', kind === 'gym' ? 'Gym' : 'A proper meal', raisedStat(mission, statsBefore));
 }
 
 // Only for cold cases: no cash, and it's gone.
@@ -707,7 +708,7 @@ function showArrival(m, stat) {
     <div class="arrival-in">
       <p class="arrival-head">Mission complete</p>
       <strong>${m.title}</strong>
-      <p class="arrival-reward">+${dollars(m.reward)}${stat && ` · ${stat.text}`}</p>
+      ${stat && html`<p class="arrival-reward" style="--color:${STATS[stat.name].color}">${stat.text}</p>`}
       <p class="arrival-why">Auto-completed because you’re here. <button type="button" data-act="arrival-undo">Undo</button></p>
       <span class="arrival-time" style="--time:${ARRIVAL.undoSeconds}s" aria-hidden="true"></span>
     </div>`);
@@ -728,13 +729,12 @@ function undoArrival() {
 }
 
 let bannerTimer = 0;
-function showBanner(headline, title, cash, stat) {
+function showBanner(headline, title, stat) {
   clearTimeout(bannerTimer);
   render(banner, html`
     <div class="banner-in">
       <strong>${headline}</strong>
       <span class="banner-title">${title}</span>
-      ${cash && html`<span class="banner-cash">${cash}</span>`}
       ${stat && html`<span class="banner-stat" style="--color:${STATS[stat.name].color}">${svg(STATS[stat.name].icon, 18, 2.4)}${stat.text}</span>`}
     </div>`);
   banner.classList.add('show');
@@ -796,6 +796,7 @@ async function syncNow() {
   state.syncing = false;
   state.slow = false;
   showMissions();
+  askCleared();
   askSalary();
   askSleep();
 }
@@ -865,22 +866,23 @@ function update(options) {
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-pay], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-close], [data-settings], #scrim');
   if (!target) return;
-  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, pay: payId, hours } = target.dataset;
+  const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, pay: payId, unclear: clearId, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (toggleId) toggle(toggleId);
   else if (dropId) dropCase(dropId);
   else if (action === 'slept') slept(Number(hours));
   else if (payId) pay(payId);
+  else if (clearId) unclear(clearId);
   else if (action) act(action);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
-  if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Past the portrait, the stats would run through the title.

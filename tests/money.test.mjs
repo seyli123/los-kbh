@@ -143,3 +143,15 @@ test('changes go on top of the log by id', () => {
   const list = [{ id: 'a', at: '2' }, { id: 'b', at: '1' }];
   assert.deepEqual(withChanges(list, { a: { at: '3', undone: true }, c: { at: '0' } }).map((e) => [e.id, e.undone]), [['c', undefined], ['b', undefined], ['a', true]]);
 });
+
+test('a payment that cleared by itself only takes something off with a receipt', () => {
+  const start = entry('set', 1000, '2026-12-02T10:00');
+  const byPurchase = [entry('buy', 99, '2026-12-03T10:00'), entry('clear', 99, '2026-12-03T10:00', { via: 'purchase', mission: 'mail-a', name: 'Musik' })];
+  assert.equal(look([start, ...byPurchase]).spendable, 901, 'the purchase took it');
+  const receipt = entry('clear', 450, '2026-12-04T10:00', { via: 'receipt', mission: 'mail-b', name: 'Strøm', charge: true });
+  assert.equal(look([start, ...byPurchase, receipt]).spendable, 451);
+  assert.equal(look([start, ...byPurchase, { ...receipt, charge: undefined }]).spendable, 901, 'one that a purchase paid already');
+  assert.equal(look([start, ...byPurchase, { ...receipt, undone: true }]).spendable, 901);
+  assert.deepEqual(look([start, ...byPurchase, receipt]).cleared.map((e) => e.mission), ['mail-b', 'mail-a']);
+  assert.deepEqual(changesBetween([start], [start, receipt]).deltas, [-450]);
+});

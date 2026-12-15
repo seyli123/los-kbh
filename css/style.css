@@ -7,6 +7,8 @@
   --cash: #6dff9a;
   --money: #8af58f; /* my real money */
   --money-low: #f4b27b;
+  --minus: #ff3b47; /* every amount of money that goes out */
+  --minus-glow: 0 0 10px rgba(255, 59, 71, .45);
   --vault: #5fbf74;
   --star: #ffd23d;
   --star-off: #4a3f5c;
@@ -92,8 +94,15 @@ ul { list-style: none; padding: 0; }
 .hud-sub .left { color: var(--muted); }
 .hud-left { min-width: 0; min-height: 60px; }
 .hud-right { flex: none; text-align: right; }
+/* My real spendable cash, also on the map and the missions. It opens the Cash screen. */
 .cash {
-  color: var(--cash);
+  display: block;
+  margin-left: auto;
+  min-width: 44px;
+  pointer-events: auto;
+  color: var(--money);
+  text-shadow: 0 0 14px color-mix(in srgb, currentColor 40%, transparent);
+  transition: color .4s;
   font: 400 28px/1.25 var(--display);
   letter-spacing: .02em;
   font-variant-numeric: tabular-nums;
@@ -306,7 +315,6 @@ ul { list-style: none; padding: 0; }
 .row-title, .row-when, .card-when, .card-place, .card-tip, .banner-title, .trip, .who h2, .move-text h4, .cash-last p, .arrival-in strong { overflow-wrap: anywhere; }
 .row-when { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
 .row.overdue .row-when { color: var(--red); }
-.row-reward { color: var(--cash); font: 400 16px/1 var(--display); letter-spacing: .02em; }
 .row-check { flex: none; width: 52px; height: 64px; display: grid; place-items: center; }
 .row-check span {
   width: 28px;
@@ -324,7 +332,6 @@ ul { list-style: none; padding: 0; }
 .row.done .disc { opacity: .4; }
 .row.done .row-title { color: var(--muted); text-decoration: line-through; }
 .row.done .row-when { color: var(--muted); }
-.row.done .row-reward { opacity: .55; }
 
 /* ---------- Detail card ---------- */
 #scrim {
@@ -526,8 +533,11 @@ button.spend:active { opacity: .75; }
 [data-spendable] { display: inline-block; transform-origin: 0 50%; text-shadow: 0 0 18px color-mix(in srgb, currentColor 45%, transparent); transition: color .4s; }
 [data-spendable].low { color: var(--money-low); animation: low 2.4s ease-in-out infinite; }
 @keyframes low { 50% { opacity: .72; scale: 1.025; } }
-.float { position: absolute; left: 4px; top: -6px; z-index: 3; color: #ff6b6b; font: 400 24px/1.2 var(--display); text-shadow: 0 2px 8px var(--bg); pointer-events: none; opacity: 0; }
-.float.in { color: var(--money); }
+.float { position: absolute; left: 4px; top: -6px; z-index: 3; color: var(--minus); font: 400 24px/1.2 var(--display); text-shadow: var(--minus-glow), 0 2px 8px var(--bg); pointer-events: none; opacity: 0; }
+.float.in { color: var(--money); text-shadow: 0 2px 8px var(--bg); }
+/* Money that goes out, everywhere */
+.minus { color: var(--minus); text-shadow: var(--minus-glow); }
+.cash.low { color: var(--money-low); }
 .vault { flex: none; display: flex; align-items: center; gap: 6px; color: var(--vault); font: 400 18px/1.2 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 /* The safe: its own green, a bit lighter than the number, with a glow */
 .vault-icon { flex: none; display: flex; color: #6fbf7c; filter: drop-shadow(0 0 6px rgba(111, 191, 124, .55)); }
@@ -565,7 +575,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .move-text .late { color: var(--red); }
 .buys li { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 0; }
 .buys li + li { border-top: 1px solid var(--border); }
-.buys strong { flex: none; color: var(--pink); font: 400 17px/1.2 var(--display); letter-spacing: .02em; }
+.buys strong { flex: none; font: 400 17px/1.2 var(--display); letter-spacing: .02em; }
 .cash-empty { color: var(--muted); font-size: 14px; }
 .cash-empty button { min-height: 44px; color: var(--pink); font-weight: 600; }
 
@@ -599,7 +609,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 #arrival.show .arrival-in { animation: slam .4s var(--ease); }
 .arrival-head { color: var(--orange); font-size: 13px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .arrival-in strong { font: 400 34px/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase; }
-.arrival-reward { color: var(--cash); font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.arrival-reward { color: var(--color); font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
 .arrival-why { color: var(--muted); font-size: 14px; }
 .arrival-why button { min-width: 44px; min-height: 44px; color: var(--pink); font-weight: 700; }
 .arrival-time { position: absolute; inset: auto 0 0; height: 3px; background: var(--orange); transform-origin: 0 50%; }
@@ -730,14 +740,38 @@ p.settings-hint { font-size: 13px; }
 }
 #banner.show strong { animation: slam .45s var(--ease); }
 #banner.show .banner-title { animation: rise .4s .22s var(--ease) backwards; }
-#banner.show .banner-cash { animation: slam .45s .42s var(--ease) backwards; }
 @keyframes slam { from { transform: scale(1.7); opacity: 0; } }
 @keyframes rise { from { transform: translateY(12px); opacity: 0; } }
 .banner-title { font-size: 16px; font-weight: 600; }
-.banner-stat { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--color); font-size: 17px; font-weight: 700; letter-spacing: .04em; }
-#banner.show .banner-stat { animation: rise .4s .62s var(--ease) backwards; }
-.banner-cash { color: var(--cash); font: 400 30px/1.2 var(--display); letter-spacing: .02em; }
+.banner-stat { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--color); font: 400 26px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+#banner.show .banner-stat { animation: slam .45s .42s var(--ease) backwards; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+}
+
+/* ---------- Payments cleared, see cleared.js ---------- */
+
+#cleared { position: absolute; inset: 0; z-index: 9; overflow-y: auto; overscroll-behavior: contain; background: rgb(13 10 20 / .97); scrollbar-width: none; }
+#cleared::-webkit-scrollbar { display: none; }
+.cleared-in { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: calc(env(safe-area-inset-top) + 28px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px); }
+.cleared-away { color: var(--pink); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.cleared-in h2 { margin-top: 4px; font: 400 44px/1.05 var(--display); text-transform: uppercase; text-shadow: 0 0 22px rgb(255 92 157 / .45); }
+.cleared-list { margin-top: 20px; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.cleared-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.cleared-check { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--money); color: var(--bg); }
+.cleared-text { flex: 1; min-width: 0; }
+.cleared-text strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.cleared-text span { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.cleared-side { flex: none; display: grid; justify-items: end; gap: 2px; font: 400 16px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+#cleared .respect { color: var(--respect); }
+.cleared-total { margin-top: 14px; font: 400 22px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; text-align: right; }
+.cleared-now { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; padding: 16px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; --color: var(--respect); }
+.cleared-cash span { display: block; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.cleared-cash strong { display: block; margin-top: 2px; color: var(--money); font: 400 34px/1.2 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; text-shadow: 0 0 18px color-mix(in srgb, currentColor 45%, transparent); }
+.cleared-cash strong.low { color: var(--money-low); }
+.cleared-now .ring { flex: none; width: 76px; max-width: none; margin: 0; }
+.cleared-nice { width: 100%; min-height: 58px; margin-top: 22px; font: 400 26px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+@media (prefers-reduced-motion: no-preference) {
+  #cleared:not([hidden]) .cleared-in { animation: rise .45s var(--ease) both; }
 }

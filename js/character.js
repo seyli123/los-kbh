@@ -70,6 +70,8 @@ export function stats({ since, days, known = '', today, trip = null }) {
     if (missed) hustle = limit(hustle - C.perMissedShift);
 
     if (facts.plans) { respect = limit(respect + facts.plans * C.perPlan); lastPlan = day; }
+    // Payments raise it too, but they aren't time with friends.
+    respect = limit(respect + (facts.pay || 0) * C.perPay + (facts.paylate || 0) * C.perLatePay);
     if (isOver && daysBetween(lastPlan || since, day) > C.quietDays) respect = limit(respect - C.perQuietDay);
 
     if (isOver && weekday === 6) {

@@ -100,7 +100,7 @@ bills and everything else without a place wait for you. You can do this later un
 The settings also have your **Office address**, **My job**, your **Character name** and the images, see
 "Your character" below.
 
-Your real game starts at $0. The demo keeps its own cash.
+Your real game starts fresh. The demo keeps its own.
 
 Use the app from your home screen, where it opens full screen: open its address in Safari, press
 **Share → Add to Home Screen**, and leave **Open as Web App** on if you see it.
@@ -233,7 +233,8 @@ For your sleep, make the **Missions Sleep** shortcut in section 3. Without it, t
 ### Your cash
 
 The **Character** tab shows your real money in kroner: what you can spend until payday, and your savings (the
-vault). The $ on the other tabs is still the game's. Tap the big number for the Cash screen.
+vault). The Map and Missions tabs show what you can spend at the top right. Tap the number for the Cash screen.
+There is no fake money any more: missions raise your stats, and your cash only changes with real money.
 
 1. Update the script first, see "Update the script later". Until then, the Cash screen says that your cash
    is only on this phone.
@@ -246,7 +247,7 @@ vault). The $ on the other tabs is still the game's. Tap the big number for the 
    - **I pay it**: a mission every month, due the day before payday. It's in the list from 3 days before, and
      always on the Cash screen. **Done** takes the amount off your cash.
    - **Day 1** to **Day 31**: it comes off your cash by itself on that day. In a shorter month, that's the
-     last day.
+     last day. A receipt for it only clears its mission, and never takes it off again.
 
 **Payday** is the 25th, or the last business day before it when banks are closed on the 25th: a weekend, or a
 Danish bank closing day (1 January, Maundy Thursday, Good Friday, Easter Monday, Ascension Day and the Friday
@@ -256,6 +257,22 @@ starts again from there, minus what you spent since the start of that day. Did i
 before, the Cash screen has **Enter salary**.
 
 **Undo** on the Cash screen takes back the last change, and then the one before it.
+
+**Payments clear themselves.** A mission from an email about a bill, a debt, a subscription or a failed payment
+("Fix your … payment", "Settle your … debt") finishes by itself:
+
+- **By Apple Pay:** a purchase at the same store, within 2 kr of the mission's amount (or any amount, when the
+  mission has none). "SOUNDCLOUD.COM" is the same as "SoundCloud", and ApS, A/S, AB and the like don't matter. The
+  purchase took the money already, so nothing comes off twice. When two missions could fit, neither clears.
+- **By a receipt in your email:** a payment confirmation or receipt from the same sender, from after you updated
+  the script. It takes the amount in the email off your cash once. When the same payment also comes through Apple
+  Pay within 3 days, it counts once.
+
+A payment that clears gives **+3 Respect**, or **+5** when it was overdue; then it stops giving a wanted star. The
+next time you open the app, a **Payments cleared** card shows what cleared while you were away. Each one has
+**Undo** on the Cash screen, under "This month's missions": the mission is open again, any money comes back, and it
+won't clear by itself again. A payment you make yourself, such as a bank transfer, stays a mission with **Done**.
+The script only keeps the store, the amount, the time and which mission, never the email.
 
 The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
 
@@ -271,7 +288,7 @@ You make five shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Sync Automation** | Runs Missions Sync, without showing anything | Every 15 minutes from 7:00 to 23:00, and when you close Reminders, Calendar or the Claude app |
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
-| **Missions Purchase** | Sends a purchase to the script, which takes it off your cash | When you pay with Apple Pay, with a Revolut or Danske card |
+| **Missions Purchase** | Sends a purchase to the script, which takes it off your cash and clears a payment mission for the same store | When you pay with Apple Pay, with a Revolut or Danske card |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -576,6 +593,8 @@ To test it, make a normal shortcut with only step 4, with `Test` as `store` and 
 ```
 {"ok":true,"store":"Test","amount":1,"isNew":true}
 ```
+
+After a purchase that cleared a payment mission, the answer also has `"cleared"` with its store.
 
 Open the app: the Cash screen has the purchase under "Purchases · live". Press **Undo** there, and delete the
 test shortcut, because it has your key in it.

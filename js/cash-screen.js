@@ -1,11 +1,11 @@
-// My real money on the screen: the number and the vault on the CHARACTER tab, the Cash screen, and the
-// prompt for an amount. The rules are in money.js, and what moves is in effects.js.
+// My real money on the screen: the number in the header, the number and the vault on the CHARACTER tab,
+// the Cash screen, and the prompt for an amount. The rules are in money.js, and what moves is in effects.js.
 import { addDays, dayOf } from './character.js';
 import { counter, floatAmounts, showPayday, turnDial, wakeSound } from './effects.js';
 import { CASH } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
-import { amountFrom, amountOf, changesBetween, kr, nameOf } from './money.js';
+import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
 import { isLive } from './sync.js';
 import { getLog, getWallet, needsNewScript } from './wallet.js';
 
@@ -23,6 +23,8 @@ const NONE = '– kr';
 const spendable = counter((value) => {
   for (const element of document.querySelectorAll('[data-spendable]')) element.textContent = value === null ? NONE : kr(value);
 });
+// In the header of the map and the missions, where the game's $ was. It always counts, because it's on the screen.
+const head = counter((value) => { document.querySelector('#cash').textContent = value === null ? NONE : kr(value); });
 const vault = counter((value) => {
   for (const element of document.querySelectorAll('[data-vault]')) element.textContent = value === null ? NONE : kr(value);
 });
@@ -49,7 +51,9 @@ export function refreshCash({ synced = null } = {}) {
   const log = getLog();
   if (!screen.hidden) renderScreen(wallet, synced);
 
-  for (const element of document.querySelectorAll('[data-spendable]')) element.classList.toggle('low', wallet.isLow);
+  for (const element of document.querySelectorAll('[data-spendable], #cash')) element.classList.toggle('low', wallet.isLow);
+  head.to(wallet.spendable, { jump: !seen });
+  document.querySelector('#cash').setAttribute('aria-label', wallet.spendable === null ? 'Cash' : `Spendable cash: ${kr(wallet.spendable)}`);
   const button = document.querySelector('.spend[data-act]');
   button?.setAttribute('aria-label', wallet.spendable === null ? 'Set your cash' : `Spendable cash: ${kr(wallet.spendable)}`);
 
@@ -105,6 +109,24 @@ function moment(at) {
 }
 
 const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
+const minus = (amount) => html`<span class="minus">−${kr(amount, { exact: true })}</span>`;
+
+// "Apple Pay match · yesterday", "Overdue · Receipt email · 08:12"
+export function howCleared(entry) {
+  const today = dayOf(new Date());
+  const day = dayOf(entry.at);
+  const when = day === today ? new Date(entry.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : day === addDays(today, -1) ? 'yesterday' : date(day);
+  return `${entry.late ? 'Overdue · ' : ''}${entry.via === 'receipt' ? 'Receipt email' : 'Apple Pay match'} · ${when}`;
+}
+// A payment mission from an email that finished by itself, see clearByPurchase_ and recordClears_ in Code.gs
+const cleared = (entry) => html`
+  <li class="move">
+    <span class="move-icon">${svg('banknote', 20, 2.2)}</span>
+    <div class="move-text"><h4>${entry.name}</h4><p>${entry.amount > 0 && html`${minus(entry.amount)} · `}${howCleared(entry)}</p></div>
+    <div class="move-side"><button type="button" class="move-quiet" data-unclear="${entry.id}" aria-label="Undo: ${entry.name}">Undo</button>${doneMark}</div>
+  </li>`;
+
 function payment(p) {
   const line = p.isAuto
     ? p.isDone ? `Taken ${date(p.due)}` : p.isSkipped ? 'Not this month' : `By itself on ${date(p.due)}`
@@ -112,7 +134,7 @@ function payment(p) {
   return html`
     <li class="move">
       <span class="move-icon">${svg(p.isAuto ? 'repeat' : 'banknote', 20, 2.2)}</span>
-      <div class="move-text"><h4>${p.name}</h4><p class="${p.isLate && 'late'}">${kr(p.amount, { exact: true })} · ${line}</p></div>
+      <div class="move-text"><h4>${p.name}</h4><p>${minus(p.amount)} · <span class="${p.isLate && 'late'}">${line}</span></p></div>
       <div class="move-side">${p.isAuto ? p.isDone && doneMark
         : p.isDone ? html`<button type="button" class="move-quiet" data-pay="${p.id}" aria-label="Undo: ${p.name}">Undo</button>${doneMark}`
         : html`<button type="button" class="move-pill" data-pay="${p.id}" aria-label="Done: ${p.name}"><span>Done</span></button>`}</div>
@@ -147,13 +169,13 @@ function renderScreen(w, synced) {
         <div><h2>Vault</h2><strong data-vault></strong></div>
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>
-      ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · ${amountOf(w.latest)}</p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
+      ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span></p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
       <h2 class="cash-head">This month’s missions</h2>
-      ${w.payments.length ? html`<ul class="moves">${w.payments.map(payment)}</ul>`
+      ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
       <div class="cash-head"><h2>Purchases · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
-        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong>${amountOf(entry)}</strong></li>`)}</ul>`
+        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong class="minus">${amountOf(entry)}</strong></li>`)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with the Missions Purchase shortcut.</p>`}
     </div>`;
   if (content.value === shownScreen) return;
@@ -210,5 +232,5 @@ export function closePrompt(amount = null) {
   answer?.(amount);
   answer = null;
 }
-const spentSince = (day) => getLog().filter((entry) => !entry.undone && ['buy', 'fix', 'paid'].includes(entry.kind) && dayOf(entry.at) >= day)
+const spentSince = (day) => getLog().filter((entry) => !entry.undone && (['buy', 'fix', 'paid'].includes(entry.kind) || (entry.kind === 'clear' && entry.charge)) && dayOf(entry.at) >= day)
   .reduce((sum, entry) => sum + entry.amount, 0);

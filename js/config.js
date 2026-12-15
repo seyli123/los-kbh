@@ -42,17 +42,19 @@ export const MAX_STARS = 5;
 
 /* ---------- My character, see character.js ---------- */
 
-// What counts for a stat when it's finished: these categories, and "Clock in". Code.gs has the same list.
-export const KINDS = ['gym', 'meal', 'work', 'shift', 'plans'];
+// What counts for a stat when it's finished: these categories, "Clock in", and payments (`pay`, or
+// `paylate` when it was overdue). Code.gs has the same list.
+export const KINDS = ['gym', 'meal', 'work', 'shift', 'plans', 'pay', 'paylate'];
 
 export const STATS = {
   fitness: { label: 'Fitness', icon: 'dumbbell',  color: '#2de2c9' },
   energy:  { label: 'Energy',  icon: 'bolt',      color: '#ffd23d' },
   sleep:   { label: 'Sleep',   icon: 'moon',      color: '#7aa7ff' },
   hustle:  { label: 'Hustle',  icon: 'briefcase', color: '#ffae6b' },
-  respect: { label: 'Respect', icon: 'users',     color: '#ff5c9d' },
+  respect: { label: 'Respect', icon: 'users',     color: '#b07cff' }, // the only place with its colour
 };
-export const STAT_OF = { gym: 'fitness', meal: 'energy', work: 'hustle', shift: 'hustle', plans: 'respect' };
+// The stat that each kind raises
+export const STAT_OF = { gym: 'fitness', meal: 'energy', work: 'hustle', shift: 'hustle', plans: 'respect', pay: 'respect', paylate: 'respect' };
 
 export const CHARACTER = {
   start: 50,
@@ -69,6 +71,8 @@ export const CHARACTER = {
   perMissedShift: 1,
   workdays: 5,     // Monday to Friday
   perPlan: 6,
+  perPay: 3,       // a payment mission finished on time
+  perLatePay: 5,   // one that was overdue already
   quietDays: 14,   // this long without friends is fine
   perQuietDay: 0.5,
 };
@@ -92,7 +96,7 @@ export const STREAKS = [2, 4, 8]; // perfect weeks in a row, for a stronger glow
 export const SLEEP_SCORE = [[3, 20], [4.5, 35], [5.5, 50], [6.5, 72], [7, 100], [9, 100], [10, 85], [12, 60]];
 export const SLEEP_OPTIONS = [[4.5, 'Under 5h'], [5.5, '5–6h'], [6.5, '6–7h'], [7.5, '7–8h'], [8.5, '8h+']];
 export const ASK_SLEEP_FROM = 10; // o'clock, when Apple Health hasn't told by then
-export const QUICK = { meal: 20, gym: 300 }; // what the quick buttons pay
+export const QUICK = { meal: 20, gym: 300 }; // the game's reward of the quick buttons. Not shown any more
 export const OFFICE = { nearKm: 0.3, from: '07:00', to: '18:00' }; // seen here then: an office day
 
 /* ---------- My real money, see money.js ---------- */

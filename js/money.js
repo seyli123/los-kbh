@@ -63,7 +63,8 @@ function easterIn(year) {
   return `${year}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String((n % 31) + 1).padStart(2, '0')}`;
 }
 
-const effect = (entry) => (SPENT.includes(entry.kind) ? -entry.amount : 0);
+// A payment that cleared by itself only takes something off when a receipt did it (`charge`), see Code.gs.
+const effect = (entry) => (SPENT.includes(entry.kind) || (entry.kind === 'clear' && entry.charge) ? -entry.amount : 0);
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
@@ -94,6 +95,8 @@ export function overview({ entries, costs = [], paydays }, today) {
     perDay: spendable === null ? null : Math.max(0, Math.floor(spendable / Math.max(1, daysLeft))),
     vault: active.findLast((entry) => entry.kind === 'vault')?.amount ?? null,
     purchases: active.filter((entry) => entry.kind === 'buy').reverse(),
+    // Payment missions that finished by themselves since the last payday, the newest first
+    cleared: active.filter((entry) => entry.kind === 'clear' && (!last || dayOf(entry.at) >= addDays(last, -CASH.earlyDays))).reverse(),
     latest: active.at(-1) || null,
     payments: payments({ active, costs, days, next, last, today }),
   };
@@ -138,4 +141,6 @@ export function changesBetween(before, now) {
 export function nameOf(entry) {
   return { salary: 'Salary', set: 'Balance', vault: 'Savings' }[entry.kind] || entry.name;
 }
-export const amountOf = (entry) => (effect(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+export const amountOf = (entry) => (effect(entry) || entry.kind === 'clear' ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+// Whether it's money going out, for the red
+export const isMinus = (entry) => Boolean(effect(entry)) || entry.kind === 'clear';

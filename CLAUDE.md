@@ -1,8 +1,8 @@
 # Missions
 
 A personal, GTA-inspired errands app for Copenhagen, opened on an iPhone. Calendar
-events, emails and reminders become missions on a dark city map. Finishing them earns
-fake cash; overdue chores raise a wanted level.
+events, emails and reminders become missions on a dark city map. Finishing them raises the
+character's stats; overdue chores raise a wanted level. The only cash is real kroner.
 
 - Live: https://seyli123.github.io/los-kbh/ (GitHub Pages, `main`, root folder)
 - File overview and the mission JSON shape: `README.md`
@@ -25,6 +25,7 @@ fake cash; overdue chores raise a wanted level.
 | Extra: the CHARACTER tab, "Clock in", meals and sleep | Done, `Code.gs` deployed and tested on the owner's iPhone. `Missions Sleep` is built, but its answer hasn't been seen yet |
 | Extra: the stats as rings, and "Today's moves" | Built (14 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: real cash, the Cash screen, and missions that finish by being there | Built (14 December 2026). **The owner has to paste `Code.gs`, deploy a new version, fill in their cash and monthly payments, and make `Missions Purchase`** |
+| Extra: no fake cash, payments that clear themselves, the "Payments cleared" card, Respect in violet | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -145,7 +146,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Portraits:** silhouettes drawn in `js/silhouettes.js`, or the owner's own images
   (`js/images.js`), with a crossfade when the body changes.
 - **"Clock in"** (`clockIn_` in `Code.gs`, `WORK` at its top): every working day, locked until 17:00.
-- **The `meal` category** (`isMeal_`), and two quick buttons in "Today's moves": "+$300" for the gym and "+$20" for a meal.
+- **The `meal` category** (`isMeal_`), and two quick buttons in "Today's moves" for the gym and a meal. Since
+  15 December 2026 they show what they raise ("+1.5", "+5"), not $.
 - **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
 - **Settings:** office address, character name and images.
 - **The banner** says which stat went up (`raisedStat`).
@@ -175,8 +177,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## What came after the rings: cash
 
-- **Real money on the CHARACTER tab,** in kroner: spendable and the vault, with the stars under the name. The
-  game's $ is on the other tabs. Tapping the number opens the Cash screen (`js/cash-screen.js`).
+- **Real money on the CHARACTER tab,** in kroner: spendable and the vault, with the stars under the name. Since
+  15 December 2026 the other tabs show spendable too. Tapping the number opens the Cash screen (`js/cash-screen.js`).
 - **The log** ("My cash" in `Code.gs`, `js/money.js`, `js/wallet.js`): salary, purchases, monthly payments,
   savings. Each can be undone, the last one first.
 - **`Missions Purchase`** posts `{ store, amount, time }` (`savePurchase_`, `kroner_`).
@@ -186,6 +188,20 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Being there** (`js/arrival.js`, `noticeArrival`): within 100 m of a mission of today, it completes with
   10 seconds to undo. With a chip and a dashed circle on the map.
 - **Why the app wants the location** (`explainLocation`) comes before the iPhone asks, once.
+
+## What came after cash: payments that clear themselves (15 December 2026)
+
+- **No fake cash.** Missions give stats only: the banner, the arrival card and the quick buttons say "+6 Respect".
+  The header of the map and the missions shows spendable kroner, and opens the Cash screen.
+- **Payment missions** (`payment` in the mission, `isPaymentItem_`): from emails about bills, debts, subscriptions
+  and failed payments. They finish by themselves:
+  - **By an Apple Pay purchase** (`clearByPurchase_`): the same store (`sameStore_`), within 2 kr (`CLEAR_KR`), or any
+    amount when the mission has none. Nothing comes off, because the purchase did that.
+  - **By a receipt email** (`recordClears_`, from the closers in `readThread_` and `settle_`): it comes off once
+    (`charge`). A purchase for the same store and amount within 3 days (`SAME_PAYMENT_DAYS`) is the same payment.
+- **Respect:** 3 for a payment (`pay`), 5 for an overdue one (`paylate`). `kindOf` in `js/store.js` decides.
+- **The "Payments cleared" card** (`js/cleared.js`) after a sync, once for all that cleared since the last time.
+- **`--minus`** (#ff3b47 with a glow, `.minus`) for every amount that goes out. **`STATS.respect.color`** is #b07cff.
 
 ## Decisions
 
@@ -244,9 +260,10 @@ Where these differ from the original brief, these win.
 - **The app trusts the `overdue` flag** in the data and doesn't work it out itself.
 - **Tab bar** is 84px including the iPhone's bottom safe area.
 - **Separate games:** the demo and real life each have their own cash and finished
-  missions, so real life starts at $0 and the demo's cash isn't lost.
+  missions, so the demo's progress isn't lost.
 - **Finished missions** stay crossed out for the rest of the day, then disappear.
-- **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events.
+- **Rewards** stay in `js/config.js`; the script only sends a `bonus` for long events. Since 15 December 2026 they
+  aren't shown anywhere, but `&done=` still sends them, so an older script and the `cash` property keep working.
 
 ### Offline and new versions
 
@@ -393,6 +410,28 @@ Where these differ from the original brief, these win.
   card. That replaced the idea of reading Revolut's notifications, because it covers both banks and gives the
   merchant and amount as fields. It only sees Apple Pay: MobilePay, cards typed in online and the plastic card are
   corrected by hand ("Correct it").
+
+### Payments that clear themselves
+
+- **The owner asked on 15 December 2026 for no fake cash:** missions only give stats, and the only money is real.
+  A mission without a stat (a haircut, a parcel) now gives nothing visible. That was accepted as part of the rule.
+- **The script matches,** not the app, so every browser agrees, and it works while the app is closed.
+- **Only missions from emails clear by themselves,** never a monthly payment that I make myself (`pay-`, a bank
+  transfer) or a reminder. Those stay a normal mission with Done.
+- **When two missions fit, none clears.** A wrong clear is worse than one I tap myself. Payment emails from one
+  company are one mission already (`isSameMoney_`).
+- **Receipts only count from `clearsSince`,** the first scan with this version. Otherwise the receipts of the last 14
+  days would all have come off the cash again.
+- **`clear-<mission id>` makes it once.** An undone one stays as a marker, so the mission doesn't clear again. The app
+  can only undo a `clear`, never make one.
+- **A receipt for a monthly payment with a day** only clears: the payment came off on its day already.
+- **Finishing an email bill by hand still doesn't take money off.** Nothing says what was paid then.
+- **Stores are compared without accents, legal forms, domains and numbers** (`storeWords_`): "NETTO NØRREBRO 1234" is
+  Netto. "Musik" also fits "Musik Shop", which is why ambiguity matters.
+- **Overdue and cleared** stops the star because the mission is done, like any finished one.
+- **The card is once per browser** (`missions.cleared.v1`). In a new browser, what cleared before counts as seen.
+- **The app's pink is #ff5c9d** (`--pink`), not the #ee6aa5 of the request. It stays, as asked. Only Respect changed.
+- **What is kept from an email:** store, amount, time and mission id. A test checks the keys of the entry.
 
 ### Being there
 
@@ -565,6 +604,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Payments that clear themselves:** the owner pastes `Code.gs`, runs `checkSetup` and deploys a new version. Not tried for
+real: a real receipt email and a real Apple Pay merchant name. If one doesn't clear, the words of the store go in
+`storeWords_`, with a test.
+
 **Cash and being there:** the owner tests it. Not tried for real: `Missions Purchase` with the Transaction automation
 (how its Amount looks; the script reads "86,00 kr.", "DKK 86.00" and "86"), the sound and the silent
 switch, and arriving somewhere with the phone.
@@ -652,6 +695,10 @@ an image, a new key, and everything that can go wrong with an answer. In Chromiu
 WebKit crashed on drawing the map in that Codespace, also with the version before, so there only the map library's
 loading and a worker were checked. It also only starts with `headless: false` and `xvfb-run` there. Playwright adds a
 CORS header to a faked answer, unless it already has one.
+
+Payments that clear themselves were checked in WebKit and Chromium at 390×844, with the real `Code.gs` behind a faked
+script.google.com: a purchase and a receipt in the background, the card, NICE, not again, Undo on the Cash screen, the
+banner, the demo, and no data.
 
 Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
 no data, a live purchase, two browsers, offline, payday (with the clock on 25 December; payday is now the 23rd there), an older script, HTML in a

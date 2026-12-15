@@ -188,6 +188,9 @@ export function sampleMoney() {
     entry('3', 'buy', 45, 'Coffee bar', at(39.7)),
     entry('4', 'buy', 164, 'Bookshop', at(8.3)),
     entry('5', 'buy', 86, 'Bakery', at(5.6)),
+    entry('6', 'buy', 79, 'FILMSTREAM.COM', at(30.2)),
+    // That purchase paid a payment mission from an email, see clearByPurchase_ in Code.gs
+    { id: `clear-sample-${today}-film`, kind: 'clear', amount: 79, name: 'Filmstream', mission: `mail-sample-${today}-film`, via: 'purchase', at: at(30.2) },
   ].filter((e) => e.kind !== 'buy' || e.at >= startOf(last));
   const costs = [
     { id: 'friend', name: 'Pay back Robin', amount: 500, day: null, since: last },

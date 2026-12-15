@@ -171,3 +171,13 @@ test('days begin at midnight in Copenhagen', () => {
   assert.equal(startOf('2026-12-14'), '2026-12-13T23:00:00.000Z');
   assert.equal(startOf('2026-07-14'), '2026-07-13T22:00:00.000Z');
 });
+
+test('a payment raises Respect by 3, or by 5 when it was overdue', () => {
+  const on = (facts) => stats({ since: MONDAY, days: { [MONDAY]: facts }, known: MONDAY, today: MONDAY }).respect;
+  assert.equal(on({ pay: 1 }), 53);
+  assert.equal(on({ paylate: 1 }), 55);
+  assert.equal(on({ pay: 1, paylate: 2, plans: 1 }), 50 + 3 + 10 + 6);
+  // It isn't time with friends, so the quiet days still count
+  const later = stats({ since: MONDAY, days: { [MONDAY]: { pay: 1 } }, known: addDays(MONDAY, 20), today: addDays(MONDAY, 20) });
+  assert.equal(later.quiet, null);
+});

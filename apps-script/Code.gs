@@ -45,7 +45,8 @@ const MAX_STARS = 5;
 const WORK = { days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00', bonus: 100 };
 const EXTRA_DAYS_OFF = ['06-05', '12-24', '12-31'];
 // What counts for the character in the app. js/config.js has the same list.
-const KINDS = ['gym', 'meal', 'work', 'shift', 'plans'];
+// pay and paylate are payments, finished on time or when they were overdue already.
+const KINDS = ['gym', 'meal', 'work', 'shift', 'plans', 'pay', 'paylate'];
 const STAGES = ['skinny', 'lean', 'normal', 'fit', 'buff'];
 const SKIES = ['sunrise', 'day', 'sunset', 'night']; // the skyline behind it
 const IMAGE_MAX = 21000000; // characters in base64, which is 15 MB
@@ -62,6 +63,8 @@ const PAYDAY = 25;
 const MONEY_DAYS = 70;            // keep the log of my cash at least this long
 const MONEY_ENTRIES = 1500;       // and no more than this, if a shortcut goes wild
 const MAX_COSTS = 12;             // monthly payments
+const CLEAR_KR = 2;               // a purchase pays a mission when the amounts are this close
+const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -203,7 +206,7 @@ function doGet(e) {
     const missions = buildMissions_(data, today);
     const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones on today's list, and what counted today.
-    const ids = new Set(missions.reduce((all, m) => all.concat(m.id, m.aliases), []));
+    const ids = new Set(missions.concat(upcoming).reduce((all, m) => all.concat(m.id, m.aliases), []));
     const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || id.startsWith('pay-') || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
     return Object.assign({
@@ -224,7 +227,8 @@ function doGet(e) {
 // for the 7:00 notification, and "completeReminders": the ones I finished or dropped in
 // the app, which the Shortcut then marks as completed on the phone.
 // Missions Purchase sends one purchase: { store, amount, time }. The amount may be a whole text, like "Paid
-// 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once.
+// 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once. The answer
+// has `cleared`, the store, when it paid a payment mission (clearByPurchase_).
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
 function doPost(e) {
@@ -465,8 +469,9 @@ function checkSetup() {
   check('Cash', () => {
     const { money, costs } = loadAll_();
     const bought = money.filter((m) => m.kind === 'buy').map((m) => m.at).sort();
+    const cleared = money.filter((m) => m.kind === 'clear' && !m.undone).length;
     const next = paydays_(today_()).find((day) => day > today_());
-    return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}`;
+    return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves`;
   });
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
@@ -480,8 +485,8 @@ function checkSetup() {
 function explainEmails() {
   const today = today_();
   const since = Date.now() - MAIL_DAYS * 86400000;
-  const { items, threads, isCut, hidden } = readInbox_(since, {});
-  const missions = emailMissions_(items, today);
+  const { items, threads, isCut, hidden } = readInbox_(since, {}, load_('mail', {}).clearsSince);
+  const missions = emailMissions_(items.filter((item) => !item.cleared), today);
   const count = { opened: 0, updated: 0, settled: 0, skipped: 0 };
   const lines = [];
   threads.forEach(({ id, mails, notes, item }) => mails.forEach((mail, i) => {
@@ -1010,6 +1015,9 @@ function moveImages_() {
 //   buy     a purchase from Missions Purchase
 //   fix     a monthly payment that goes by itself, on its day
 //   paid    one that I pay myself. Its id is the one of its mission
+//   clear   a payment mission that finished by itself: "clear-<mission id>", with { mission, via, late,
+//           charge }. via is "purchase" (Missions Purchase paid it, so it takes nothing off) or "receipt" (an
+//           email). Only a receipt with `charge` takes its amount off. See recordClears_
 // Undoing one only marks it, so a purchase that is sent again, or a monthly payment, doesn't come back.
 const MONEY = 'money:';
 function moneyFrom_(all) {
@@ -1020,8 +1028,11 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone } = entry;
-  PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({ at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined }));
+  const { at, kind, amount, name, from, undone, mission, via, late, charge } = entry;
+  PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
+    at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
+    mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined,
+  }));
 }
 
 // The app's changes. It sends them again until it gets an answer, so each has its own id. What isn't
@@ -1034,8 +1045,8 @@ function saveMoney_(text) {
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
     const { id, at, kind, amount, name, from, undone } = change || {};
-    const [, prefix] = String(id).match(/^(money|pay|buy|fix)-[\w-]{1,60}$/) || [];
-    if (!prefix) return;
+    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear)-[\w-]{1,70}$/) || [];
+    if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
       const saved = readMoney_(id, props.getProperty(MONEY + id));
       if (saved) putMoney_(id, Object.assign(saved, { undone: true }));
@@ -1061,7 +1072,8 @@ function savePurchase_(body) {
     if (props.getKeys().filter((k) => k.startsWith(MONEY)).length >= MONEY_ENTRIES) refuse_('Too many purchases');
     putMoney_(id, { at, kind: 'buy', amount, name: store });
   }
-  return { store, amount, isNew };
+  const cleared = isNew ? clearByPurchase_({ id, at, amount, name: store }) : null;
+  return Object.assign({ store, amount, isNew }, cleared ? { cleared } : {});
 }
 
 // "86", "kr 1.249,00", "-86.50 DKK" or "Paid 86,00 kr. at Netto" to a number. The first amount in the
@@ -1182,6 +1194,93 @@ function forgetOldMoney_(today) {
   entries.filter((m) => day_(new Date(m.at)) < oldest && m !== vault).forEach((m) => props.deleteProperty(MONEY + m.id));
 }
 
+/* ---------- Payments that finish by themselves ---------- */
+
+// A bill, a debt or a failed payment. Finishing one raises Respect: by 3, or by 5 when it was overdue.
+const isPaymentItem_ = (item) => FAMILY[item.kind] === 'payment' || ['bill', 'debt'].includes(item.category);
+const clearId_ = (missionId) => `clear-${missionId}`;
+
+// Who wants the money. Older items don't have `store`, but their title does.
+function storeOf_(item) {
+  if (item.store) return item.store;
+  const [, name] = String(item.title || '').match(/^(?:Settle your|Fix your|Pay) (.+?)(?: debt| payment)?$/) || [];
+  return name && !/^(the bill|a debt)$/i.test(name) ? name : '';
+}
+
+// "SOUNDCLOUD.COM", "SoundCloud Ltd" and "Sound Cloud" are one store. So are "Netto" and "Netto Nørrebro 1234".
+const LEGAL = /(?<![\p{L}\d])(aps|a\/s|as|i\/s|ivs|k\/s|p\/s|amba|inc|ltd|llc|gmbh|ab|oy|bv|sa|plc|corp|co|limited)(?![\p{L}\d])\.?/giu;
+function storeWords_(text) {
+  return String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/aa/g, 'a')
+    .replace(/^\s*[a-z]{2,8}\s*\*\s*/, '') // "PAYPAL *SPOTIFY", "SumUp *Kaffebar": the one in between
+    .replace(/(?<![\p{L}\d])www\./gu, '')
+    .replace(/\.(com|dk|net|org|io|co|app|eu|se|no|de|uk)(?![\p{L}\d])/gu, ' ')
+    .replace(LEGAL, ' ')
+    .split(/[^\p{L}\d&]+/u).filter((w) => w && !/^\d+$/.test(w));
+}
+function sameStore_(a, b) {
+  const [x, y] = [storeWords_(a), storeWords_(b)];
+  if (!x.length || !y.length) return false;
+  if (x.join('') === y.join('')) return x.join('').length >= 3;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.join('').length >= 3 && short.every((w) => long.includes(w));
+}
+// A purchase and a receipt of one payment: the same store, about the same amount, a few days apart.
+const samePayment_ = (entry, store, amount, at) => sameStore_(entry.name, store) && Math.abs(entry.amount - amount) <= CLEAR_KR
+  && Math.abs(Date.parse(entry.at) - Date.parse(at)) <= SAME_PAYMENT_DAYS * 86400000;
+
+function kronerOrNull_(text) {
+  if (!text) return null;
+  try { return kroner_(text); } catch (error) { return null; } // another currency, or no amount
+}
+
+// A receipt in my email settled a payment mission: it's finished, and its amount comes off my cash once.
+// Not when it was taken already: by a purchase of the same store and amount, or as a monthly payment that
+// goes by itself. Only the store, amount, date and mission are kept, never the email.
+function recordClears_(items) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const buys = moneyFrom_(all).filter((m) => m.kind === 'buy' && !m.undone);
+  const fixed = readCosts_(all[PRIVATE.costs]).filter((cost) => cost.day);
+  const oldest = Date.now() - MONEY_DAYS * 86400000;
+  items.filter((item) => item.cleared && item.cleared.at > oldest && !all[MONEY + clearId_(item.id)]).forEach((item) => {
+    const at = new Date(item.cleared.at).toISOString();
+    const store = storeOf_(item);
+    const amount = kronerOrNull_(item.cleared.cost) || kronerOrNull_(item.cost);
+    const isTaken = !amount || fixed.some((cost) => sameStore_(cost.name, store)) || buys.some((buy) => samePayment_(buy, store, amount, at));
+    const late = isOverdue_(item, day_(new Date(item.cleared.at)));
+    putMoney_(clearId_(item.id), { at, kind: 'clear', amount: amount || 0, name: store || item.title, mission: item.id, via: 'receipt', late, charge: !isTaken });
+    if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${at} 0 ${late ? 'paylate' : 'pay'}`);
+  });
+}
+
+// A purchase from Missions Purchase pays the payment mission of the same store, when the amounts are within
+// 2 kr, or when the mission has no amount in kroner. It took the money already, so the clear takes nothing.
+// When more than one mission fits, none is finished. Returns the store of the one it finished.
+function clearByPurchase_(buy) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  // A receipt came first: this is the same payment, so that one takes nothing off any more.
+  const receipt = moneyFrom_(all).find((m) => m.kind === 'clear' && m.via === 'receipt' && m.charge && !m.undone
+    && samePayment_(m, buy.name, buy.amount, buy.at));
+  if (receipt) { putMoney_(receipt.id, Object.assign(receipt, { charge: false })); return null; }
+  const data = loadAll_();
+  const ids = (item) => [item.id].concat(item.aliases || []);
+  const open = currentItems_(data, today_()).filter((item) => !item.cleared && isPaymentItem_(item)
+    && ids(item).some((id) => id.startsWith('mail-')) && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)])
+    && sameStore_(storeOf_(item), buy.name));
+  const near = open.filter((item) => kronerOrNull_(item.cost) === null || Math.abs(kronerOrNull_(item.cost) - buy.amount) <= CLEAR_KR);
+  const exact = near.filter((item) => kronerOrNull_(item.cost) !== null);
+  const list = exact.length ? exact : near;
+  if (list.length !== 1) return null;
+  const item = list[0];
+  const late = isOverdue_(item, day_(new Date(buy.at)));
+  const store = storeOf_(item) || buy.name;
+  putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: 'purchase', late });
+  if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${buy.at} 0 ${late ? 'paylate' : 'pay'}`);
+  return store;
+}
+
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
@@ -1290,6 +1389,7 @@ function missionFromItem_(item, today) {
     cold,
     dueDate: item.date || null,
     activeFrom: activeFrom_(item), // until then, it's upcoming
+    payment: isPaymentItem_(item), // finishing it raises Respect
     series: series_(item),
     source: item.source,
   };
@@ -1752,9 +1852,12 @@ function scanMail_() {
   // Overlap with the last scan by 6 hours. Reading a conversation twice changes nothing.
   const oldest = now - MAIL_DAYS * 86400000;
   const since = fresh ? oldest : Math.max(oldest, (saved.scannedAt || 0) - 6 * 3600000);
-  const inbox = readInbox_(since, fresh ? {} : saved);
+  const clearsSince = saved.clearsSince || now;
+  const inbox = readInbox_(since, fresh ? {} : saved, clearsSince);
+  recordClears_(inbox.items);
   save_('mail', {
     rules: RULES_VERSION,
+    clearsSince,
     scannedAt: now,
     items: inbox.items.slice(-MAX_ITEMS),
     closers: inbox.closers.slice(-MAX_ITEMS),
@@ -1764,7 +1867,8 @@ function scanMail_() {
 
 // Everything the scan and explainEmails have in common:
 // { items, closers, invites, threads: [{ mails, notes, item }], isCut, hidden }
-function readInbox_(since, saved) {
+// `clearsSince`: receipts from before then only settle, as before cash. See recordClears_.
+function readInbox_(since, saved, clearsSince) {
   const today = today_();
   const { threads, isCut, hidden } = recentThreads_(since);
   const { words } = jobOf_({ mine: { job: PropertiesService.getScriptProperties().getProperty(PRIVATE.job) } });
@@ -1774,8 +1878,9 @@ function readInbox_(since, saved) {
   const byTime = (a, b) => a.at - b.at;
   const longAgo = Date.now() - DEBT_DAYS * 86400000;
   const closers = old(saved.closers).concat(...read.map((t) => t.closers)).filter((c) => c.at > longAgo).sort(byTime);
-  const open = old(saved.items).concat(read.map((t) => t.item).filter(Boolean)).sort(byTime);
-  const items = settle_(open, closers).filter((item) => !isExpired_(item, today));
+  const open = old(saved.items).concat(read.map((t) => t.item).filter(Boolean), ...read.map((t) => t.cleared)).sort(byTime);
+  const items = settle_(open, closers)
+    .filter((item) => !isExpired_(item, today) && (!item.cleared || item.cleared.at >= (clearsSince || Infinity)));
   // What my work sent me, to recognise it in the calendar. See jobOf_.
   const fromWork = [].concat(...threads.map((t) => t.mails)).filter((m) => words && words.test(addressOf_(m.from)))
     .map((m) => ({ title: hash_(inviteTitle_(m.subject)), at: m.at }));
@@ -1846,6 +1951,7 @@ function readThread_(mails, id, job) {
   };
   let item = null;
   const closers = [];
+  const cleared = []; // payments that a receipt in this conversation settled
   const notes = mails.map((mail) => {
     let found;
     try {
@@ -1858,7 +1964,10 @@ function readThread_(mails, id, job) {
     const stamp = { org: org_(mail.from), thread: context.thread, at: mail.at, received: mail.day };
     if (found.closes) {
       closers.push(Object.assign(stamp, found));
-      if (item && found.closes.includes(FAMILY[item.kind])) item = null;
+      if (item && found.closes.includes(FAMILY[item.kind])) {
+        if (FAMILY[item.kind] === 'payment') cleared.push(clearedBy_(item, stamp));
+        item = null;
+      }
       return found;
     }
     const fresh = Object.assign({ id: `mail-${mail.id}`, source: 'email' }, stamp, found);
@@ -1866,8 +1975,12 @@ function readThread_(mails, id, job) {
     item = updates ? updated_(item, fresh) : fresh;
     return Object.assign({ updates }, item);
   });
-  return { item, closers, notes };
+  return { item, closers, notes, cleared };
 }
+
+// A payment that a receipt settled stays, as `cleared`, so it can be finished and its money counted
+// once (recordClears_). Only what it needs: when, and the amount in the receipt.
+const clearedBy_ = (item, closer) => Object.assign({}, item, { cleared: { at: closer.at, cost: closer.cost || null } });
 
 // The newer email wins where it says something, but a debt stays a debt.
 function updated_(old, newer) {
@@ -1898,13 +2011,14 @@ const FAMILY = {
 function settle_(items, closers) {
   let left = items;
   closers.forEach((c) => {
-    const about = left.filter((i) => i.thread !== c.thread && i.org === c.org && i.at <= c.at
+    const about = left.filter((i) => !i.cleared && i.thread !== c.thread && i.org === c.org && i.at <= c.at
       && c.closes.includes(FAMILY[i.kind]) && (!c.category || c.category === i.category)
       && (!c.date || !i.date || c.date === i.date) && (!c.cost || !i.cost || c.cost === i.cost));
     const first = about[about.length - 1];
     if (about.length && about.every((i) => i === first || isSameMoney_(i, first))) {
-      // A bill and its reminder are the same debt, even with a fee on top.
-      left = left.filter((i) => !about.includes(i) && !(i.org === c.org && i.at <= c.at && isSameMoney_(i, first)));
+      // A bill and its reminder are the same debt, even with a fee on top. The last one stays, as cleared.
+      left = left.filter((i) => !about.includes(i) && !(!i.cleared && i.org === c.org && i.at <= c.at && isSameMoney_(i, first)));
+      if (c.closes.includes('payment') && FAMILY[first.kind] === 'payment') left.push(clearedBy_(first, c));
     }
   });
   // A booking with a new time replaces the old one.
@@ -2035,6 +2149,7 @@ function itemFromEmail_(mail, context) {
       kind: 'debt',
       category: 'debt',
       title: brand ? `Settle your ${brand} debt` : 'Settle a debt',
+      store: brand || null,
       // The new deadline if there is one, or else the date it was due.
       date: findLabelledDay_(text, DEADLINE, mail.day) || dayIn_(text, mail.day)
         || findLabelledDay_(text, DEADLINE, addDays_(mail.day, -120)),
@@ -2048,6 +2163,7 @@ function itemFromEmail_(mail, context) {
       kind: 'payment',
       category: isBike ? 'bike' : 'subscription',
       title: brand ? `Fix your ${brand} payment` : 'Fix a failed payment',
+      store: brand || null,
       date: findLabelledDay_(text, /senest|inden|frist|deadline|before|until|(?<!\p{L})by(?!\p{L})/iu, mail.day) || dayIn_(text, mail.day),
       cost: amount ? amount.text : null,
       value: amount ? amount.value : null,
@@ -2107,6 +2223,7 @@ function itemFromEmail_(mail, context) {
         kind: 'bill',
         category: 'bill',
         title: name ? `Pay ${name}` : 'Pay the bill',
+        store: brand || name || null,
         date: findLabelledDay_(text, DEADLINE, addDays_(mail.day, -60)),
         cost: amount.text,
         value: amount.value,

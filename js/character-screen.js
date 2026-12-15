@@ -2,7 +2,7 @@
 // today's moves.
 import { cashRow } from './cash-screen.js';
 import { advice, collect, dayOf, movesDone, stats, streakLevel, streakText } from './character.js';
-import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js';
+import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js'; // QUICK: the game's reward, not shown
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { imageOf, imagesReady } from './images.js';
@@ -144,7 +144,9 @@ function ring(name, s) {
 /* ---------- Today's moves ---------- */
 
 const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
-const pillButton = (kind, label) => html`<button type="button" class="move-pill" data-act="quick-${kind}" aria-label="${label}, +$${QUICK[kind]}"><span>+$${QUICK[kind]}</span></button>`;
+// What it raises: "+5" next to Energy. Past the week's goal, the gym raises nothing.
+const pillButton = (kind, label, gain) => html`<button type="button" class="move-pill" data-act="quick-${kind}"
+  aria-label="${label}${gain > 0 && `, +${gain} ${STATS[kind === 'gym' ? 'fitness' : 'energy'].label}`}"><span>${gain > 0 ? `+${gain}` : 'Log it'}</span></button>`;
 const quietButton = (action, text, label) => html`<button type="button" class="move-quiet" data-act="${action}" aria-label="${label}">${text}</button>`;
 
 export const sleepOptions = () => html`<div class="sleep-options">
@@ -172,9 +174,10 @@ function moves(s, missions) {
   const plan = nextPlan(missions);
   return [
     move('fitness', 'Gym session', html`${lines.fitness}${streak && html` <span class="move-streak">${svg('flame', 13, 2.4)}${streak}</span>`}`,
-      s.today.gym ? html`${quickAdded('gym') && quietButton('undo-gym', 'Undo', 'Undo gym session')}${doneMark}` : pillButton('gym', 'Hit the gym')),
+      s.today.gym ? html`${quickAdded('gym') && quietButton('undo-gym', 'Undo', 'Undo gym session')}${doneMark}`
+        : pillButton('gym', 'Hit the gym', s.week.count < CHARACTER.gymGoal ? CHARACTER.perGym : 0)),
     move('energy', 'Proper meal', lines.energy,
-      html`${quickAdded('meal') && quietButton('undo-meal', 'Undo', 'Undo proper meal')}${canEat ? pillButton('meal', 'Ate a proper meal') : doneMark}`),
+      html`${quickAdded('meal') && quietButton('undo-meal', 'Undo', 'Undo proper meal')}${canEat ? pillButton('meal', 'Ate a proper meal', CHARACTER.perMeal) : doneMark}`),
     move('sleep', 'Sleep', lines.sleep,
       html`${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
       isAsking && sleepOptions()),

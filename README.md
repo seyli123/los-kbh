@@ -34,7 +34,7 @@ node tools/stamp.mjs
 
 | File | What it does |
 | --- | --- |
-| `js/config.js` | Categories, colours, rewards, chapters, map colours. **Tweak things here.** |
+| `js/config.js` | Categories, colours, stats, chapters, map colours. **Tweak things here.** |
 | `js/app.js` | The screens: header, tabs, mission list, detail card, banner |
 | `js/missions.js` | Loads missions and works out chapters, wanted level and time text |
 | `js/character.js` | From what happened each day to the five stats, and the line under each of today's moves |
@@ -43,6 +43,7 @@ node tools/stamp.mjs
 | `js/wallet.js` | That cash in this browser: the script's log, with my own changes on top |
 | `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
 | `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the dial of the safe |
+| `js/cleared.js` | The "Payments cleared" card, once, for the payments that cleared while I was away |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character and skyline images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
@@ -53,7 +54,7 @@ node tools/stamp.mjs
 | `js/geo.js` | My position and travel time estimates |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
-| `js/store.js` | Cash and finished missions in this browser, separate for the demo and real life |
+| `js/store.js` | Finished missions in this browser, separate for the demo and real life, and what each counts for |
 | `js/status.js` | What the pill under the header and the notice above the list say |
 | `js/update.js`, `sw.js` | Opening without internet, and switching to a new version |
 | `js/swipe.js` | Pulling the card down to close it |
@@ -86,8 +87,9 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `travel` | object or null | Only for a flight, train or bus, see below |
 | `cost` | string or null | `"≈ 350 kr"`, `"Already paid"`, `"Free"` |
 | `tip` | string or null | One short, useful sentence |
-| `reward` | number or null | Whole dollars, about 150–800. Null means the category's default plus `bonus`. The Apps Script always sends null, so rewards are set in `js/config.js` |
-| `bonus` | number | Optional. Extra dollars for effort, e.g. a long appointment |
+| `reward` | number or null | The game's old $, no longer shown. Still sent with `&done=`, so an older script keeps working |
+| `bonus` | number | Optional. Extra for effort, e.g. a long appointment. Not shown either |
+| `payment` | boolean | A bill, debt, subscription or failed payment that can clear by itself. Finishing it counts as `pay`, or `paylate` when it was overdue |
 | `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
@@ -130,7 +132,7 @@ all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
 | Energy | 5 for each proper meal, up to 3 a day | Drifts back to 50. Never below it |
 | Sleep | 7 to 9 hours is 100 | It's only about last night |
 | Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
-| Respect | 6 for each finished plan | 0.5 a day, after 14 days without one |
+| Respect | 6 for each finished plan, 3 for each payment, 5 for an overdue one | 0.5 a day, after 14 days without a plan |
 
 Behind the character is the skyline of the moment, by the real sun in Copenhagen: sunrise and sunset
 from an hour before to an hour after, day in between, and night.
@@ -140,7 +142,8 @@ weeks in a row give a badge and a glow at 2, 4 and 8.
 
 ## Cash
 
-My real money, in kroner, apart from the game's $. The script keeps a log, and `js/money.js` adds it up.
+My real money, in kroner. It's the only cash in the app: missions give stats, not money. The script keeps a log,
+and `js/money.js` adds it up.
 
 - **Spendable** is the last salary or the last look at my account, minus every purchase and payment after it.
 - **Payday** is the 25th, or the last business day before it: not a weekend or a Danish bank closing day.
@@ -148,7 +151,10 @@ My real money, in kroner, apart from the game's $. The script keeps a log, and `
 - A **salary** counts from the start of payday, so what I spent that day before entering it comes off too.
 - The **vault** is the last number I typed.
 - **A monthly payment** with a day comes off by itself. Without one it's a `bill` mission with the id
-  `pay-<payment>-<payday>`, and finishing it does both: the reward in the game, and the amount off my cash.
+  `pay-<payment>-<payday>`, and finishing it does both: Respect, and the amount off my cash.
+- **A payment that clears itself** (`clear-<mission id>`): a mission from an email about money, cleared by an Apple
+  Pay purchase at the same store (`clearByPurchase_`) or a receipt (`recordClears_`). Only a receipt that no
+  purchase paid has `charge`, and only then does it come off. The script makes these; the app can only undo them.
 - **Undo** marks an entry and doesn't delete it.
 
 ## Which emails become missions
@@ -211,10 +217,10 @@ last day.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
     for `office`, `name` and `job` (my employer and the domain of my work email, with a comma).
   - `log` is `{ since, date, days }`, with what counts for the character:
-    `{ "2026-12-14": { gym, meal, work, shift, plans, sleep, off } }`. The first five are how many,
+    `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, sleep, off } }`. The first seven are how many,
     `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
   - `money` is `{ entries, paydays }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
-    in `Code.gs` for the kinds. `paydays` has the last one and the next three.
+    in `Code.gs` for the kinds. A `clear` also has `mission`, `via` (`purchase` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
@@ -225,8 +231,8 @@ last day.
     `sunrise` `day` `sunset` `night`). `&image=fit` returns only `{ ok, image: { stage, hash, data } }`,
     with the file in base64. `drive: true` says that the script keeps them in Google Drive.
   - `&done=mail-1a.350.1765500000` says a mission was finished: its id, the reward and the
-    time in seconds. A fourth part says what it counts for: `gym`, `meal`, `work`, `shift` or
-    `plans`. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
+    time in seconds. A fourth part says what it counts for: `gym`, `meal`, `work`, `shift`,
+    `plans`, `pay` or `paylate`. `&undone=mail-1a` says it was undone. Both take up to 100, with commas
     in between. Sending them twice is fine. `drop` as the reward (`reminder-1a.drop.1765500000`)
     drops a cold case: it pays nothing, and it's left out of `missions` from then on.
   - `cash` is the total of everything finished. `done` is `{ id: { at, reward, kind } }`, only for
@@ -249,7 +255,7 @@ last day.
   - `{ "store": "Netto", "amount": "86,00 kr.", "time": "2026-12-14T12:30" }` is a purchase, at most 2,000
     characters. `amount` can be a whole text; the first amount counts, and it has to be in kroner. Without a
     time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`. `isNew` is false when the same
-    store, amount and minute was there already.
+    store, amount and minute was there already. `cleared` is the store of the payment mission it finished, if any.
   - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 
