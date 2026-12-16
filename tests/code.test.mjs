@@ -2029,11 +2029,145 @@ test('what I pay myself, and reminders, are never cleared by a purchase', () => 
   assert.equal(clearsOf(s).length, 0);
 });
 
-/* ---------- WhatsApp ---------- */
+/* ---------- Revolut ---------- */
+
+// Made-up stores and amounts. It's 09:00 in Copenhagen.
+const at = (time) => `${TODAY}T${time}:00+01:00`;
+const revolut = (s, body, time = at('08:50'), title = 'Musikbox') => s.post({ title, body, time });
+const wallet = (s, store, amount, time = at('08:50')) => s.post({ store, amount, time });
+const buysOf = (s) => s.get().money.entries.filter((e) => e.kind === 'buy');
+
+test('a Revolut payment is a purchase, with Danish numbers, and its balance is kept', () => {
+  const s = server();
+  has(revolut(s, '⚒ Paid 1.234,56 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr.'), { ok: true, store: 'Musikbox', amount: 1234.56, isNew: true });
+  has(revolut(s, '⚒ Paid 1.234,56 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr.'), { isNew: false }, 'sent twice');
+  has(buysOf(s)[0], { kind: 'buy', amount: 1234.56, name: 'Musikbox', via: 'revolut', at: `${TODAY}T07:50:00.000Z` });
+  assert.deepEqual(s.get().money.revolut, { balance: 345.67, at: `${TODAY}T07:50:00.000Z` });
+  // On one line, with the line break as text, and with the store only in the title
+  has(revolut(s, '⚒ Paid 3,25 kr. at Kaffebar Nord ⚠️ DKK Balance: 343,17 kr.', at('08:52')), { store: 'Kaffebar Nord', amount: 3.25 });
+  has(revolut(s, '⚒ Paid 8,15 kr. at Bager Syd\\n⚠️ DKK Balance: 335,21 kr.', at('08:53')), { store: 'Bager Syd', amount: 8.15 });
+  has(revolut(s, 'Paid 1.000 kr. at', at('08:54'), 'Cykelsmed'), { store: 'Cykelsmed', amount: 1000 });
+  assert.deepEqual(s.get().money.revolut, { balance: 335.21, at: `${TODAY}T07:53:00.000Z` });
+  // An older notification doesn't replace a newer balance
+  revolut(s, 'Paid 5 kr. at Kiosk\nDKK Balance: 999,00 kr.', at('08:10'));
+  assert.equal(s.get().money.revolut.balance, 335.21);
+  // Only the balance and when are kept, never the text
+  assert.deepEqual(Object.keys(s.context.load_('bank', {})).sort(), ['at', 'balance', 'ignored']);
+  assert.doesNotMatch(JSON.stringify([...s.props]), /⚒|Paid|Balance/);
+});
+
+test('a Revolut notification that is not a payment is ignored and counted', () => {
+  const s = server();
+  for (const body of ['💸 You received 500,00 kr. from Alex\nDKK Balance: 800,00 kr.', 'Top-up of 200 kr. was successful', 'Get 3 months of Premium for free',
+    'Your card ending in 1234 was frozen', '']) assert.deepEqual(revolut(s, body, at('08:30'), 'Revolut'), { ok: true, ignored: true }, body);
+  assert.deepEqual(buysOf(s), []);
+  has(s.get().money.revolut, { balance: 800 }, 'a balance counts from any notification');
+  revolut(s, 'Paid 4,75 kr. at Kiosk\nDKK Balance: 0,00 kr.', at('08:40'));
+  has(s.get().money.revolut, { balance: 0 });
+  s.context.checkSetup();
+  assert.match(s.logged(), /Revolut: 1 payment this week, 5 notifications ignored, last at 08:40\. The balance is from 08:40/);
+  assert.doesNotMatch(s.logged(), /Kiosk|Alex|Premium|800|4[.,]75/);
+});
+
+test('a Revolut payment in another currency, or a notification that is wrong, is refused and changes nothing', () => {
+  const s = server();
+  for (const [body, reason] of [
+    [{ title: 'Café', body: '⚒ Paid €4.50 at Secret Café\nEUR Balance: €10.00', time: at('08:50') }, /not in kroner/],
+    [{ title: 'Café', body: 'Paid 4,50 EUR at Secret Café', time: at('08:50') }, /not in kroner/],
+    [{ title: 'Shop', body: 'Paid $9.99 at Secret Shop. DKK Balance: 900 kr' }, /not in kroner/],
+    [{ title: 'Shop', body: ['Paid 10 kr. at Secret Shop'] }, /no body/],
+    [{ title: 'Shop', body: `Paid 10 kr. at ${'Secret '.repeat(300)}` }, /too big/],
+  ]) {
+    const answer = s.post(body);
+    has(answer, { ok: false, error: 'refused' });
+    assert.match(answer.reason, reason);
+  }
+  assert.deepEqual(buysOf(s), []);
+  assert.equal(s.props.has('bank'), false);
+  assert.doesNotMatch(s.logged(), /Secret/);
+  has(revolut(s, 'Paid 10 kr. at Kiosk'), { ok: true, isNew: true });
+  assert.deepEqual(s.post({ title: 'Kiosk', body: 'Paid 10 kr. at Kiosk' }, { key: 'wrong' }), { ok: false, error: 'unauthorized' });
+});
+
+test('Wallet and Revolut about the same purchase are one, in either order, with Revolut’s name', () => {
+  // Wallet first, with its own spelling of the name
+  const a = server();
+  has(wallet(a, 'Musikbox Eu', '3,40 kr.', at('08:50')), { isNew: true });
+  has(revolut(a, '⚒ Paid 3,40 kr. at Musikbox\n⚠️ DKK Balance: 41,00 kr.', at('09:02')), { store: 'Musikbox', isNew: false, merged: true });
+  has(buysOf(a)[0], { amount: 3.4, name: 'Musikbox', via: 'both', at: `${TODAY}T07:50:00.000Z` });
+  assert.equal(buysOf(a).length, 1);
+  has(wallet(a, 'Musikbox Eu', '3,40 kr.', at('08:50')), { isNew: false }, 'Wallet again');
+  has(revolut(a, '⚒ Paid 3,40 kr. at Musikbox', at('09:02')), { isNew: false }, 'Revolut again');
+  assert.equal(buysOf(a).length, 1);
+  // Revolut first
+  const b = server();
+  revolut(b, 'Paid 6,30 kr. at Lydbog.com', at('08:40'));
+  has(wallet(b, 'LYDBOG APS', '6,29 kr', at('08:52')), { store: 'Lydbog.com', merged: true }, 'within 1 øre and 12 minutes');
+  has(buysOf(b)[0], { name: 'Lydbog.com', via: 'both' });
+  assert.equal(buysOf(b).length, 1);
+  // Names that don't fit: one only within 3 minutes
+  const c = server();
+  revolut(c, 'Paid 49 kr. at Kaffebar Nord', at('08:30'));
+  has(wallet(c, 'SUMUP *KBN 1234', '49,00 kr.', at('08:32')), { merged: true });
+  revolut(c, 'Paid 49 kr. at Kaffebar Nord', at('08:40'));
+  has(wallet(c, 'SUMUP *KBN 1234', '49,00 kr.', at('08:45')), { isNew: true }, '5 minutes, and another name');
+  assert.equal(buysOf(c).length, 3);
+  // Too far apart, another amount, or both from Wallet: two purchases
+  const d = server();
+  revolut(d, 'Paid 30 kr. at Bager Syd', at('08:00'));
+  has(wallet(d, 'Bager Syd', '30 kr', at('08:20')), { isNew: true }, '20 minutes');
+  has(wallet(d, 'Bager Syd', '30,05 kr', at('08:01')), { isNew: true }, '5 øre off');
+  has(wallet(d, 'Bager Syd', '30 kr', at('08:21')), { isNew: true }, 'two coffees from Wallet');
+  assert.equal(buysOf(d).length, 4);
+});
+
+test('undoing a purchase from both undoes it once, also when the second comes later', () => {
+  const s = server();
+  wallet(s, 'Musikbox Eu', '12 kr', at('08:50'));
+  const [buy] = buysOf(s);
+  s.get({ key: KEY, money: JSON.stringify([{ id: buy.id, undone: true }]) });
+  has(revolut(s, 'Paid 12,00 kr. at Musikbox', at('08:55')), { merged: true });
+  has(buysOf(s)[0], { id: buy.id, undone: true, name: 'Musikbox', via: 'both' });
+  assert.equal(buysOf(s).length, 1);
+  // And the other way: merged first, then undone
+  const t = server();
+  revolut(t, 'Paid 12,00 kr. at Musikbox', at('08:50'));
+  wallet(t, 'Musikbox Eu', '12 kr', at('08:51'));
+  const [both] = buysOf(t);
+  t.get({ key: KEY, money: JSON.stringify([{ id: both.id, undone: true }]) });
+  has(buysOf(t)[0], { undone: true, via: 'both' });
+  has(wallet(t, 'Musikbox Eu', '12 kr', at('08:51')), { isNew: false });
+  assert.equal(buysOf(t).length, 1);
+});
+
+test('a Revolut payment clears a payment mission, like one from Wallet', () => {
+  const s = server({ mails: [failedMail()] });
+  s.context.refresh();
+  has(s.get().missions[0], { title: 'Fix your Musik payment', payment: true });
+  has(revolut(s, '⚒ Paid 99,00 kr. at Musik\n⚠️ DKK Balance: 1.000,00 kr.', at('08:55'), 'Musik'), { cleared: 'Musik' });
+  has(clearsOf(s)[0], { mission: 'mail-f', via: 'revolut', amount: 99 });
+  has(s.get(), { left: 0 });
+  assert.equal(s.get().done['mail-f'].kind, 'pay');
+  // Wallet's name didn't fit, but Revolut's does when they are one
+  const t = server({ mails: [failedMail()] });
+  t.context.refresh();
+  assert.equal(wallet(t, 'MSK DIGITAL 4411', '99 kr', at('08:50')).cleared, undefined);
+  has(revolut(t, 'Paid 99,00 kr. at Musik', at('08:51')), { merged: true, cleared: 'Musik' });
+  assert.equal(clearsOf(t).length, 1);
+  // A Wallet purchase that cleared it already doesn't clear again when Revolut comes
+  const u = server({ mails: [failedMail()] });
+  u.context.refresh();
+  assert.equal(wallet(u, 'MUSIK.COM', '99 kr', at('08:50')).cleared, 'Musik');
+  has(revolut(u, 'Paid 99,00 kr. at Musik', at('08:52')), { merged: true });
+  assert.equal(clearsOf(u).length, 1);
+  has(clearsOf(u)[0], { via: 'purchase' });
+});
+
+/* ---------- Messages: WhatsApp and other apps ---------- */
 
 // TODAY is a Monday, and it's 09:00 in Copenhagen.
 const ARRIVED = `${TODAY}T09:00:00+01:00`;
-const chat = (s, verdict, from = 'Robin', time = ARRIVED) => s.post({ from, verdict, time });
+const chat = (s, verdict, from = 'Robin', time = ARRIVED, app = 'WhatsApp') => s.post({ from, verdict, time, ...(app && { app }) });
 const chatItems = (s) => s.context.load_('chat', { items: [] }).items;
 const everything = (s) => { const got = s.get(); return got.missions.concat(got.upcoming); };
 
@@ -2118,11 +2252,11 @@ test('where it is: an address, a known place, a district, somebody’s home', ()
 
 test('a reply, an errand and words nobody can read', () => {
   const s = server();
-  chat(s, 'MISSION | reply | | | ', 'Book club');
+  chat(s, 'MISSION | reply | | | ', 'Book club', ARRIVED, null); // from an older shortcut, without the app
   chat(s, 'MISSION | errand | after the match | | Bring the ladder back');
   chat(s, 'MISSION | errand | | | Buy milk');
   const missions = s.get().missions;
-  has(missions.find((m) => m.title === 'Reply to Book club'), { dueDate: TODAY, chapter: 'anytime', via: 'WhatsApp · Book club' });
+  has(missions.find((m) => m.title === 'Reply to Book club'), { dueDate: TODAY, chapter: 'anytime', via: 'Message · Book club' });
   has(missions.find((m) => m.title === 'Bring the ladder back'), { dueDate: TODAY, time: null, chapter: 'anytime', tip: 'When: “after the match”' });
   has(missions.find((m) => m.title === 'Buy milk'), { dueDate: null, category: 'groceries' });
   // Tomorrow the reply and the errand for today are over. Neither is overdue.
@@ -2142,7 +2276,7 @@ test('the same message within an hour is one mission, and 30 a day at most', () 
   has(chat(s, verdict, 'Robin', `${TODAY}T10:30:00+01:00`), { isNew: true }, 'an hour and a half later');
   assert.equal(chatItems(s).length, 4);
   for (let i = 0; chatItems(s).length < 30; i++) chat(s, `MISSION | errand | | | Errand ${i}`);
-  has(chat(s, 'MISSION | errand | | | One too many'), { ok: false, error: 'refused', reason: 'Too many WhatsApp missions today' });
+  has(chat(s, 'MISSION | errand | | | One too many'), { ok: false, error: 'refused', reason: 'Too many missions from messages today' });
   has(chat(s, 'MISSION | errand | | | Still today', 'Robin', '2026-12-15T09:00:00+01:00'), { ok: false }, 'a time ahead is now');
   s.later(86400000);
   has(chat(s, 'MISSION | errand | | | Tomorrow is fine', 'Robin', '2026-12-15T10:30:00+01:00'), { ok: true, isNew: true });
@@ -2201,12 +2335,24 @@ test('a WhatsApp payment clears by itself with a purchase, like one from an emai
 test('checkSetup tells how many came this week, and when the last one did', () => {
   const s = server();
   s.context.checkSetup();
-  assert.match(s.logged(), /WhatsApp: no missions yet/);
+  assert.match(s.logged(), /Messages: no missions yet/);
   chat(s, 'MISSION | plans | Friday | | Dinner', 'Robin', '2026-12-13T21:15:00+01:00'); // Sunday: last week
   chat(s, 'MISSION | errand | | | Buy milk');
   chat(s, 'MISSION | reply | | | ', 'Alex');
   s.later(3600000);
   s.context.checkSetup();
-  assert.match(s.logged(), /WhatsApp: 2 missions this week, last at 09:00\n/);
+  assert.match(s.logged(), /Messages: 2 missions this week, last at 09:00\n/);
   assert.doesNotMatch(s.logged(), /Robin|Alex|milk/);
+});
+
+test('a message from any app says the app on the card, and "Message" without one', () => {
+  const s = server();
+  chat(s, 'MISSION | errand | | | Water the plants', 'Robin', ARRIVED, 'Instagram');
+  chat(s, 'MISSION | errand | | | Return the drill', 'Alex', ARRIVED, null);
+  chat(s, 'MISSION | errand | | | Buy stamps', 'Kim', ARRIVED, `Messages${' and more'.repeat(10)}`);
+  s.post({ from: 'Sam', verdict: 'MISSION | errand | | | Feed the cat', time: ARRIVED, app: { name: 'Messenger' } });
+  const via = Object.fromEntries(s.get().missions.map((m) => [m.title, m.via]));
+  assert.deepEqual(via, {
+    'Water the plants': 'Instagram · Robin', 'Return the drill': 'Message · Alex', 'Buy stamps': `Messages${' and more'.repeat(10)}`.slice(0, 30).trim() + ' · Kim', 'Feed the cat': 'Message · Sam',
+  });
 });

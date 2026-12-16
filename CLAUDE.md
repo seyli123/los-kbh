@@ -28,6 +28,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: no fake cash, payments that clear themselves, the "Payments cleared" card, Respect in violet | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 | Extra: the headings as title images, and the name as an image | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 | Extra: missions from WhatsApp | Built (15 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions WhatsApp`** |
+| Extra: Revolut notifications, one purchase from Wallet and Revolut, the Revolut balance, messages from any app | Built (16 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions Revolut` and the `Missions Messages` automations** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -43,8 +44,10 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   apps. It runs silently.
 - **`Missions Purchase`** will post each Apple Pay purchase with the Revolut and Danske cards, from the Wallet
   **Transaction** automation. Not made yet.
-- **`Missions WhatsApp`** will post the one-line verdict of Apple's Cloud model on each WhatsApp notification, with the
-  sender and the time, only when it begins with MISSION. Not made yet. The prompt is the owner's own.
+- **`Missions Revolut`** will post each notification of the Revolut app (`title`, `body`, `time`). Not made yet.
+- **`Missions Messages`** (it was `Missions WhatsApp`) will post the one-line verdict of Apple's Cloud model on each
+  notification of WhatsApp, Messages, Instagram or Messenger, with the sender, the time and the app, only when it begins
+  with MISSION. One automation per app. Not made yet. The prompt is the owner's own.
 - All shortcuts were made with "Describe a shortcut" in iOS 27. `SETUP.md` starts with that, and
   keeps the manual steps as a fallback.
 
@@ -68,6 +71,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   `sw.js` with it. Otherwise phones keep the old version. A test fails if it's forgotten.
 - Use relative URLs. The site is served from `/los-kbh/`, not the domain root.
 - `source` is stored but never shown in the UI. The one exception is `via`, "WhatsApp · Robin", which the owner asked for.
+  It's the app the message came in, or "Message" without one.
 
 ## What phase 1 built
 
@@ -231,6 +235,18 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   the title. A known place has its spot, a district only says where, and the rest goes to the app's lookup.
 - **The card** shows `via` under the time.
 - **`checkSetup`** says "WhatsApp: N missions this week, last at HH:MM".
+
+## What came after that: Revolut and messages from any app (16 December 2026)
+
+- **`Missions Revolut`** posts `{ title, body, time }` (`saveBank_`): a Revolut notification. A line with "Paid <amount> at
+  <store>" is a purchase (`PAID_AT`); the store is the title when the line has none. Anything else is answered with
+  `{ ok, ignored: true }` and counted for `checkSetup` ("Revolut: ..."). Another currency is refused, like a purchase.
+- **The Revolut balance** ("DKK Balance: ...", `balanceIn_`) is kept in `bank` with its time, from any notification, and
+  shown under the spendable card on the Cash screen (`revolutLine` in `js/cash-screen.js`). Nothing is corrected by it.
+- **One purchase from Wallet and Revolut** (`saveBuy_`, `twinOf_`, `sameMerchant_`): see "Revolut" under Decisions.
+- **A clear by a Revolut payment** has `via: "revolut"`, and the app says "Revolut match".
+- **Messages from any app:** `Missions Messages` sends `app` too (at most 30 characters), and `via` is "<app> · <from>",
+  or "Message · <from>" without it. `checkSetup` says "Messages: ...".
 
 ## Decisions
 
@@ -465,9 +481,9 @@ Where these differ from the original brief, these win.
 - **Spendable is the Revolut and Danske balances together,** as the owner said on 15 December 2026. Only the words
   changed; the sums are the same.
 - **Purchases come from the Wallet Transaction automation,** with the Revolut and Danske debit cards, never a credit
-  card. That replaced the idea of reading Revolut's notifications, because it covers both banks and gives the
-  merchant and amount as fields. It only sees Apple Pay: MobilePay, cards typed in online and the plastic card are
-  corrected by hand ("Correct it").
+  card, because it covers both banks and gives the merchant and amount as fields. It only sees Apple Pay. Since
+  16 December 2026 Revolut's notifications are a second source (see "Revolut"), which also sees the Revolut card
+  online and in shops. MobilePay and Danske without Apple Pay are still corrected by hand ("Correct it").
 
 ### Payments that clear themselves
 
@@ -504,6 +520,25 @@ Where these differ from the original brief, these win.
   says morning. A written "08:00" or "7am" stays.
 - **A weekday is the next one,** never today, like in emails. "This weekend" is the Saturday.
 - **An `errand` gets its category from the reminder rules,** because there is no "errand" category in the app.
+
+### Revolut
+
+- **The owner asked for it on 16 December 2026,** with real notifications as examples. Those stores and amounts don't
+  belong in this repo; the tests use made-up ones ("Musikbox", "Musik").
+- **The body is never kept or logged,** only the store, amount and time of a payment, and the balance and its time. Of
+  an ignored one only the time, to count it. A test checks the keys of `bank`.
+- **Only English, "Paid … at".** A notification in another language is ignored, not guessed.
+- **Wallet and Revolut about one purchase are one entry,** as the owner asked: the same amount (±1 øre), in either
+  order, within 15 minutes (`SAME_BUY_MINUTES`) when the names fit (`sameMerchant_`: `sameStore_`, or one contains the
+  other without "Eu" and the like), or within 3 minutes (`SAME_BUY_ANY_NAME`) with any name. The closest one wins.
+- **It stays the first entry, with Revolut's name** (`via: "both"`, `twin` is the other's id). So a retry of either is
+  known, the app needs nothing new, and one Undo undoes both, also when the second came after the undo.
+- **A merge can still clear a payment mission** with Revolut's name, unless that purchase cleared one already.
+- **The user lock, not the script lock,** around a purchase: both come at the same moment, and the email scan holds
+  the script lock for a while. Without the lock after 10 seconds, it goes on.
+- **The balance is only shown, never used.** Spendable is Revolut and Danske together. It's in the app's format
+  ("345.67 kr"), like every other amount, not in the notification's.
+- **A negative balance is ignored,** and 0 is kept.
 
 ### Being there
 
@@ -676,7 +711,13 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**WhatsApp:** the owner pastes `Code.gs`, deploys a new version and makes `Missions WhatsApp`. Not tried for real: the
+**Revolut and messages from any app:** the owner pastes `Code.gs`, deploys a new version, and makes `Missions Revolut`
+and one `Missions Messages` automation per app. Not tried for real: the Notification trigger and what its Title and Body
+are (for Revolut, and for a group in each app), whether one automation can cover several apps, a Revolut notification
+in another language, and a merge with a real Wallet purchase. A notification that is read wrong goes in
+`tests/code.test.mjs` with made-up stores and amounts.
+
+**WhatsApp:** the owner pastes `Code.gs`, deploys a new version and makes `Missions WhatsApp` (now `Missions Messages`). Not tried for real: the
 Notification trigger, what its Title and Body are for a group, and the model's lines. A line that becomes the wrong
 mission goes in `tests/code.test.mjs` with made-up names, and the fix in `chatWhen_` or `chatPlace_`.
 
@@ -782,6 +823,9 @@ banner, the demo, and no data.
 Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
 no data, a live purchase, two browsers, offline, payday (with the clock on 25 December; payday is now the 23rd there), an older script, HTML in a
 store and a payment, Reduce Motion, arriving, undoing and arriving again. The map and its circle only in Chromium.
+
+Revolut and messages from any app were checked with the tests in `tests/code.test.mjs`, with the real `Code.gs`, and the
+Revolut balance line on the Cash screen in the demo, in Chromium at 390×844. Not with a real notification.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

@@ -23,6 +23,10 @@ export const getWallet = () => overview({
   entries: getLog(), costs: getCosts(), paydays: isLive() ? getCached()?.money?.paydays : sampleMoney().paydays,
 }, today());
 
+// Revolut's balance from its last notification: { balance, at }, or null. Only to compare: spendable is
+// Revolut and Danske together, so nothing is corrected by it.
+export const getRevolut = () => (isLive() ? getCached()?.money?.revolut : sampleMoney().revolut) || null;
+
 // The script is from before all this, so nothing is saved there yet.
 export const needsNewScript = () => isLive() && Boolean(getCached()) && !getCached().money;
 

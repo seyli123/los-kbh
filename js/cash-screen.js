@@ -8,7 +8,7 @@ import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
 import { isLive } from './sync.js';
 import { title } from './titles.js';
-import { getLog, getWallet, needsNewScript } from './wallet.js';
+import { getLog, getRevolut, getWallet, needsNewScript } from './wallet.js';
 
 const svg = (...args) => raw(icon(...args));
 const app = document.querySelector('#app');
@@ -112,13 +112,21 @@ function moment(at) {
 const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
 const minus = (amount) => html`<span class="minus">−${kr(amount, { exact: true })}</span>`;
 
+// "19:40", "yesterday" or "Sat 13 Dec"
+function shortly(at) {
+  const today = dayOf(new Date());
+  const day = dayOf(at);
+  return day === today ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : day === addDays(today, -1) ? 'yesterday' : date(day);
+}
+const HOW = { receipt: 'Receipt email', revolut: 'Revolut match' };
 // "Apple Pay match · yesterday", "Overdue · Receipt email · 08:12"
 export function howCleared(entry) {
-  const today = dayOf(new Date());
-  const day = dayOf(entry.at);
-  const when = day === today ? new Date(entry.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-    : day === addDays(today, -1) ? 'yesterday' : date(day);
-  return `${entry.late ? 'Overdue · ' : ''}${entry.via === 'receipt' ? 'Receipt email' : 'Apple Pay match'} · ${when}`;
+  return `${entry.late ? 'Overdue · ' : ''}${HOW[entry.via] || 'Apple Pay match'} · ${shortly(entry.at)}`;
+}
+// "Revolut balance 345.67 kr · 19:40", from its last notification
+export function revolutLine(revolut) {
+  return revolut && typeof revolut.balance === 'number' ? `Revolut balance ${kr(revolut.balance, { exact: true })} · ${shortly(revolut.at)}` : '';
 }
 // A payment mission from an email that finished by itself, see clearByPurchase_ and recordClears_ in Code.gs
 const cleared = (entry) => html`
@@ -165,6 +173,7 @@ function renderScreen(w, synced) {
           <button type="button" class="button ${!isKnown && 'primary'}" data-act="cash-balance">${isKnown ? 'Correct it' : 'Set your cash'}</button>
         </div>
       </section>
+      ${revolutLine(getRevolut()) && html`<p class="cash-bank">${revolutLine(getRevolut())}</p>`}
       <section class="cash-card vault-card">
         <span class="vault-icon" aria-hidden="true">${raw(safe(40))}</span>
         <div><h2>${title('vault', 'Vault', 'title-s')}</h2><strong data-vault></strong></div>
@@ -177,7 +186,7 @@ function renderScreen(w, synced) {
       <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
         <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong class="minus">${amountOf(entry)}</strong></li>`)}</ul>`
-        : html`<p class="cash-empty">No purchases yet. They come in with the Missions Purchase shortcut.</p>`}
+        : html`<p class="cash-empty">No purchases yet. They come in with Missions Purchase and Missions Revolut.</p>`}
     </div>`;
   if (content.value === shownScreen) return;
   shownScreen = content.value;

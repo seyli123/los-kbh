@@ -99,7 +99,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
 | `source` | string | `calendar` `email` `reminder` `work` `money` `chat`. Stored, never shown |
-| `via` | string or null | "WhatsApp · Robin" for a mission from WhatsApp, shown under the time on the card |
+| `via` | string or null | "WhatsApp · Robin" for a mission from a message, the app and the sender ("Message · Robin" without the app), shown under the time on the card |
 
 `travel` is `{ mode, departs, number, to }`:
 
@@ -158,6 +158,9 @@ and `js/money.js` adds it up.
 - **A payment that clears itself** (`clear-<mission id>`): a mission from an email about money, cleared by an Apple
   Pay purchase at the same store (`clearByPurchase_`) or a receipt (`recordClears_`). Only a receipt that no
   purchase paid has `charge`, and only then does it come off. The script makes these; the app can only undo them.
+- **A purchase** comes from Wallet (Missions Purchase) or a Revolut notification (Missions Revolut). When both tell
+  about one, it's one entry with Revolut's name, `via: "both"` and the other's id in `twin` (`saveBuy_`).
+- **The Revolut balance** from its last notification is a line on the Cash screen, only to compare.
 - **Undo** marks an entry and doesn't delete it.
 
 ## Which emails become missions
@@ -222,8 +225,10 @@ last day.
   - `log` is `{ since, date, days }`, with what counts for the character:
     `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, sleep, off } }`. The first seven are how many,
     `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
-  - `money` is `{ entries, paydays }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
-    in `Code.gs` for the kinds. A `clear` also has `mission`, `via` (`purchase` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
+  - `money` is `{ entries, paydays, revolut }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
+    in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `clear` also has `mission`,
+    `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
+    `revolut` is `{ balance, at }` from the last Revolut notification, or null.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
@@ -259,8 +264,14 @@ last day.
     characters. `amount` can be a whole text; the first amount counts, and it has to be in kroner. Without a
     time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`. `isNew` is false when the same
     store, amount and minute was there already. `cleared` is the store of the payment mission it finished, if any.
-  - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30" }` is a
-    WhatsApp message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300).
+  - `{ "title": "Shop", "body": "⚒ Paid 12,50 kr. at Shop\n⚠️ DKK Balance: 345,67 kr.", "time": "2026-12-14T12:30" }` is a
+    Revolut notification, at most 2,000 characters. A line with "Paid <amount> at <store>" is a purchase, with the
+    title as the store when the line has none. It returns what a purchase does, and `merged: true` when it's the same
+    one as a Wallet purchase (the same amount within 15 minutes with a name that fits, or within 3 minutes). Anything
+    else returns `{ ok, ignored: true }`. Another currency is `refused`. "DKK Balance" is kept with its time, and the
+    GET has it in `money.revolut` as `{ balance, at }`. The body is never kept.
+  - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30", "app": "WhatsApp" }` is a
+    message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300, `app` 30 and optional).
     `verdict` is `MISSION | type | when | where | title` with type `plans`, `errand`, `payment` or `reply`, or `NONE`,
     which is answered and forgotten. It returns `{ ok, mission, isNew }`: the title, or null for NONE. The same sender,
     title and day within an hour is one mission. Anything else is `refused`.

@@ -59,8 +59,9 @@ const MAX_PER_MINUTE = 60;        // requests with the right key, so a loop can'
 const BODY_MAX = 2000000;         // characters in a POST, if it isn't an image
 const SHORTCUT_MAX = 400000;      // characters of reminders and events; Script Properties hold 500 KB in all
 const PURCHASE_MAX = 2000;        // characters of one purchase
-const CHAT_MAX = 1000;            // characters of one WhatsApp message from Missions WhatsApp
-const CHAT_PER_DAY = 30;          // WhatsApp missions a day, if the model gets chatty
+const BANK_MAX = 2000;            // characters of one Revolut notification from Missions Revolut
+const CHAT_MAX = 1000;            // characters of one message from Missions Messages
+const CHAT_PER_DAY = 30;          // missions from messages a day, if the model gets chatty
 const CHAT_KEEP = 100;            // and how many are kept
 // My real money, see "My cash". The salary comes on this day, or on the last business day before it
 // when that is in a weekend.
@@ -70,6 +71,8 @@ const MONEY_ENTRIES = 1500;       // and no more than this, if a shortcut goes w
 const MAX_COSTS = 12;             // monthly payments
 const CLEAR_KR = 2;               // a purchase pays a mission when the amounts are this close
 const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
+const SAME_BUY_MINUTES = 15;      // a Wallet purchase and a Revolut payment of the same amount and store, this close, are one
+const SAME_BUY_ANY_NAME = 3;      // and this close, also when the names don't fit
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -217,7 +220,7 @@ function doGet(e) {
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today) },
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) },
     }, data.mine, count_(missions, data.done));
   });
 }
@@ -234,7 +237,8 @@ function doGet(e) {
 // Missions Purchase sends one purchase: { store, amount, time }. The amount may be a whole text, like "Paid
 // 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once. The answer
 // has `cleared`, the store, when it paid a payment mission (clearByPurchase_).
-// Missions WhatsApp sends { from, verdict, time }, see saveChat_.
+// Missions Revolut sends a Revolut notification: { title, body, time }, see saveBank_.
+// Missions Messages sends { from, verdict, time, app }, see saveChat_.
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
 function doPost(e) {
@@ -243,9 +247,11 @@ function doPost(e) {
     const body = readBody_(e);
     const isPurchase = 'amount' in body || 'store' in body;
     const isChat = 'verdict' in body;
-    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isChat ? 'Missions WhatsApp' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
+    const isBank = !isChat && 'body' in body;
+    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isChat ? 'Missions Messages' : isBank ? 'Missions Revolut' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
     if ('image' in body) return { images: saveImage_(body.image) };
     if (isChat) return saveChat_(body);
+    if (isBank) return saveBank_(body);
     if (isPurchase) return savePurchase_(body);
     if ('reminders' in body || 'events' in body) saveShortcut_(body);
     if ('sleep' in body) {
@@ -369,7 +375,7 @@ function newKey() {
   if (before) props.setProperties({ OLD_KEY: before, OLD_KEY_UNTIL: ends });
   props.setProperty('KEY', randomKey_());
   console.log('There is a new key. Copy it from %s.\n%s', WHERE_KEY, before
-    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync, Missions Sleep, Missions Purchase and Missions WhatsApp. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
+    ? `The old one works until ${when_(ends)}. Put the new one in the app, Missions Sync, Missions Sleep, Missions Purchase, Missions Revolut and Missions Messages. checkSetup tells what still uses the old one. Did it leak? Then run removeOldKey now.`
     : 'There was no old one.');
 }
 
@@ -481,7 +487,8 @@ function checkSetup() {
     const next = paydays_(today_()).find((day) => day > today_());
     return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves`;
   });
-  check('WhatsApp', () => chatSummary_(today_()));
+  check('Revolut', () => bankSummary_(today_()));
+  check('Messages', () => chatSummary_(today_()));
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
     moveImages_();
@@ -672,6 +679,7 @@ function loadAll_() {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
     chat: load_('chat', { items: [] }, all),
+    bank: load_('bank', {}, all),
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
     days: daysFrom_(all),
@@ -1056,12 +1064,13 @@ function moveImages_() {
 //           that day it came early, and it counts from this moment
 //   set     the same, from this moment: I looked at my account
 //   vault   my savings are this much now
-//   buy     a purchase from Missions Purchase
+//   buy     a purchase from Missions Purchase (Apple Pay in Wallet) or Missions Revolut. `via` is "revolut"
+//           for one from Revolut, and "both" when both told about it: then `twin` is the other one's id. See saveBuy_
 //   fix     a monthly payment that goes by itself, on its day
 //   paid    one that I pay myself. Its id is the one of its mission
 //   clear   a payment mission that finished by itself: "clear-<mission id>", with { mission, via, late,
-//           charge }. via is "purchase" (Missions Purchase paid it, so it takes nothing off) or "receipt" (an
-//           email). Only a receipt with `charge` takes its amount off. See recordClears_
+//           charge }. via is "purchase" or "revolut" (a purchase paid it, so it takes nothing off) or "receipt"
+//           (an email). Only a receipt with `charge` takes its amount off. See recordClears_
 // Undoing one only marks it, so a purchase that is sent again, or a monthly payment, doesn't come back.
 const MONEY = 'money:';
 function moneyFrom_(all) {
@@ -1072,10 +1081,10 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
-    mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined,
+    mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
   }));
 }
 
@@ -1109,15 +1118,134 @@ function savePurchase_(body) {
   const amount = kroner_(body.amount);
   const at = purchasedAt_(body.time);
   const store = (typeof body.store !== 'object' && clean_(body.store, 40)) || 'Purchase';
-  const id = `buy-${hash_([store.toLowerCase(), amount, at.slice(0, 16)].join('|'))}`;
-  const props = PropertiesService.getScriptProperties();
-  const isNew = !props.getProperty(MONEY + id);
-  if (isNew) {
-    if (props.getKeys().filter((k) => k.startsWith(MONEY)).length >= MONEY_ENTRIES) refuse_('Too many purchases');
-    putMoney_(id, { at, kind: 'buy', amount, name: store });
+  return saveBuy_({ store, amount, at, isRevolut: false });
+}
+
+// One purchase, from Wallet or from Revolut. Both tell about the same Apple Pay purchase with a Revolut card,
+// with another name ("Musikbox Eu" and "Musikbox"), and in either order. So a purchase from the other one with the
+// same amount, within 15 minutes and with a name that fits, or within 3 minutes with any name, is the same one:
+// it gets Revolut's name, and `twin` remembers the other id, so a retry of either counts once. It stays one entry,
+// so Undo undoes both, also when the second comes after it.
+function saveBuy_({ store, amount, at, isRevolut }) {
+  const id = `buy-${hash_((isRevolut ? ['revolut'] : []).concat(store.toLowerCase(), amount, at.slice(0, 16)).join('|'))}`;
+  // They come at the same moment. Not the script lock: the email scan holds that one for a while.
+  const lock = LockService.getUserLock();
+  const isLocked = lock.tryLock(10000);
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const entries = moneyFrom_(props.getProperties());
+    const known = entries.find((m) => m.id === id || m.twin === id);
+    if (known) return { store: known.name, amount, isNew: false };
+    const twin = twinOf_(entries, { amount, at, name: store, isRevolut });
+    if (twin) {
+      const name = isRevolut ? store : twin.name;
+      putMoney_(twin.id, Object.assign(twin, { name, via: 'both', twin: id }));
+      // Revolut's name can fit a payment mission that the other one didn't.
+      const hasCleared = entries.some((m) => m.kind === 'clear' && m.via !== 'receipt' && m.at === twin.at && m.amount === twin.amount);
+      const cleared = !twin.undone && !hasCleared ? clearByPurchase_({ id: twin.id, at: twin.at, amount: twin.amount, name }, 'revolut') : null;
+      return Object.assign({ store: name, amount, isNew: false, merged: true }, cleared ? { cleared } : {});
+    }
+    if (entries.length >= MONEY_ENTRIES) refuse_('Too many purchases');
+    putMoney_(id, { at, kind: 'buy', amount, name: store, via: isRevolut ? 'revolut' : null });
+    const cleared = clearByPurchase_({ id, at, amount, name: store }, isRevolut ? 'revolut' : 'purchase');
+    return Object.assign({ store, amount, isNew: true }, cleared ? { cleared } : {});
+  } finally {
+    if (isLocked) lock.releaseLock();
   }
-  const cleared = isNew ? clearByPurchase_({ id, at, amount, name: store }) : null;
-  return Object.assign({ store, amount, isNew }, cleared ? { cleared } : {});
+}
+
+// The purchase from the other source that is this one, or null. The closest one, when there are more.
+function twinOf_(entries, buy) {
+  const at = Date.parse(buy.at);
+  const ore = (n) => Math.round(n * 100);
+  return entries
+    .filter((m) => m.kind === 'buy' && !m.twin && (m.via === 'revolut') !== buy.isRevolut && Math.abs(ore(m.amount) - ore(buy.amount)) <= 1)
+    .map((m) => ({ m, apart: Math.abs(Date.parse(m.at) - at) }))
+    .filter(({ m, apart }) => apart <= SAME_BUY_ANY_NAME * 60000 || (apart <= SAME_BUY_MINUTES * 60000 && sameMerchant_(m.name, buy.name)))
+    .sort((a, b) => a.apart - b.apart)
+    .map(({ m }) => m)[0] || null;
+}
+
+// Looser than sameStore_, because the amount and the time say a lot already: "Musikbox Eu" is "Musikbox", and
+// "LYDBOGPAY" is "Lydbog", because one contains the other.
+const REGION = ['eu', 'dk', 'com', 'int', 'intl', 'europe'];
+function sameMerchant_(a, b) {
+  if (sameStore_(a, b)) return true;
+  const [x, y] = [a, b].map((name) => storeWords_(name).filter((w) => !REGION.includes(w)).join(''));
+  return x.length >= 3 && y.length >= 3 && (x.includes(y) || y.includes(x));
+}
+
+/* ---------- Revolut ---------- */
+
+// Missions Revolut sends each notification of the Revolut app: { title, body, time }. Only a payment counts:
+//   title "Musikbox", body "⚒ Paid 12,50 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr."
+// It is a purchase, like one from Wallet (saveBuy_). The rest (money in, top-ups, offers) is ignored, and only
+// counted for checkSetup. "DKK Balance" is kept as Revolut's latest balance, for the Cash screen. The body
+// itself is never kept, and nothing of it is logged.
+const PAID_AT = /(?<!\p{L})paid\s+(.+?)\s+at(?:\s+(.*))?$/iu;
+const BALANCE = /(?<!\p{L})(?:dkk\s+)?balance\s*:?\s*([^\n]{0,40})/iu;
+function saveBank_(body) {
+  if (JSON.stringify(body).length > BANK_MAX) refuse_('The notification is too big');
+  if (typeof body.body !== 'string') refuse_('There is no body');
+  // Shortcuts can send the line breaks as \n
+  const text = body.body.replace(/\\n/g, '\n');
+  const at = purchasedAt_(body.time);
+  const balance = balanceIn_(text);
+  const paid = text.split(/\r?\n|\u2028/).map((line) => clean_(line, 300).match(PAID_AT)).find(Boolean);
+  if (!paid) {
+    noteBank_({ at, balance, isIgnored: true });
+    return { ignored: true };
+  }
+  const amount = kroner_(paid[1]); // another currency is refused, like a purchase
+  const title = typeof body.title === 'string' ? body.title : '';
+  // On one line, the balance can come right after the store.
+  const store = clean_((paid[2] || '').replace(/\s*(?:\p{Extended_Pictographic}|(?<!\p{L})(?:[a-z]{3}\s+)?balance(?!\p{L})).*$/iu, '')
+    .replace(/[\s.,;:!·•-]+$/u, ''), 40) || clean_(title, 40) || 'Revolut';
+  noteBank_({ at, balance });
+  return saveBuy_({ store, amount, at, isRevolut: true });
+}
+
+// "DKK Balance: 345,67 kr." to 345.67, or null. Only in kroner: a pocket in euros is something else.
+function balanceIn_(text) {
+  const [, rest] = String(text).match(BALANCE) || [];
+  if (!rest || /^\s*[-−]/.test(rest)) return null;
+  if (/^0+(?:[.,]0{1,2})?\s*(?:kr|dkk)/i.test(rest.trim())) return 0;
+  return kronerOrNull_(rest);
+}
+
+// Only the balance and when, and the times of what was ignored, never any text.
+function noteBank_({ at, balance, isIgnored }) {
+  const bank = load_('bank', {});
+  const week = Date.now() - 8 * 86400000;
+  const ignored = (bank.ignored || []).filter((time) => Date.parse(time) > week).concat(isIgnored ? [at] : []).slice(-200);
+  const isLatest = balance !== null && (!bank.at || at >= bank.at);
+  save_('bank', { balance: isLatest ? balance : bank.balance, at: isLatest ? at : bank.at, ignored });
+}
+const revolutBalance_ = (bank) => (bank && bank.at && typeof bank.balance === 'number' ? { balance: bank.balance, at: bank.at } : null);
+
+// For checkSetup, without amounts: "2 payments this week (1 also from Wallet), 3 notifications ignored, last at 19:40"
+function bankSummary_(today) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const bank = load_('bank', {}, all);
+  const monday = mondayOf_(today);
+  const paid = moneyFrom_(all).filter((m) => m.kind === 'buy' && ['revolut', 'both'].includes(m.via));
+  const week = paid.filter((m) => day_(new Date(m.at)) >= monday);
+  const ignored = (bank.ignored || []).filter((time) => day_(new Date(time)) >= monday);
+  const last = paid.map((m) => m.at).concat(bank.ignored || []).sort().pop();
+  if (!last) return 'nothing yet. Make the Missions Revolut automation, see SETUP.md';
+  const both = week.filter((m) => m.via === 'both').length;
+  const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return `${some(week.length, 'payment')} this week${both ? ` (${both} also from Wallet)` : ''}, ${some(ignored.length, 'notification')} ignored, last at ${clockOf_(last, today)}`
+    + `${revolutBalance_(bank) ? `. The balance is from ${clockOf_(bank.at, today)}` : ''}`;
+}
+// "14:05", or "14:05 on 2026-12-13"
+function clockOf_(at, today) {
+  const day = day_(new Date(at));
+  return `${Utilities.formatDate(new Date(at), TZ, 'HH:mm')}${day === today ? '' : ` on ${day}`}`;
+}
+function mondayOf_(today) {
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return addDays_(today, -((weekday + 6) % 7));
 }
 
 // "86", "kr 1.249,00", "-86.50 DKK" or "Paid 86,00 kr. at Netto" to a number. The first amount in the
@@ -1298,10 +1426,10 @@ function recordClears_(items) {
   });
 }
 
-// A purchase from Missions Purchase pays the payment mission of the same store, when the amounts are within
+// A purchase from Missions Purchase or Missions Revolut pays the payment mission of the same store, when the amounts are within
 // 2 kr, or when the mission has no amount in kroner. It took the money already, so the clear takes nothing.
 // When more than one mission fits, none is finished. Returns the store of the one it finished.
-function clearByPurchase_(buy) {
+function clearByPurchase_(buy, via) {
   const props = PropertiesService.getScriptProperties();
   const all = props.getProperties();
   // A receipt came first: this is the same payment, so that one takes nothing off any more.
@@ -1320,15 +1448,16 @@ function clearByPurchase_(buy) {
   const item = list[0];
   const late = isOverdue_(item, day_(new Date(buy.at)));
   const store = storeOf_(item) || buy.name;
-  putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: 'purchase', late });
+  putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: via || 'purchase', late });
   if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${buy.at} 0 ${late ? 'paylate' : 'pay'}`);
   return store;
 }
 
-/* ========== WhatsApp ========== */
+/* ========== Messages ========== */
 
-// Missions WhatsApp sends { from, verdict, time } for a WhatsApp message: the sender or the group, the one line
-// that Apple's model on my iPhone wrote about it, and when it came. Never the message itself. The line is
+// Missions Messages sends { from, verdict, time, app } for a message in WhatsApp, Messages, Instagram or another
+// app: the sender or the group, the one line that Apple's model on my iPhone wrote about it, when it came, and
+// the app, which is optional. Never the message itself. The line is
 //   MISSION | type | when | where | title     or     NONE
 // type is plans, errand, payment or reply. when and where are free words, in English, French or Danish.
 // NONE is answered and forgotten. Only what makes the mission is kept, in "chat", like "mail". Never log it.
@@ -1372,7 +1501,8 @@ function saveChat_(body) {
   if (!/^mission(?![\p{L}\d])/iu.test(verdict)) refuse_('The verdict must start with MISSION or NONE');
   const from = typeof body.from === 'string' ? clean_(body.from, 80) : '';
   if (!from) refuse_('There is no sender');
-  const item = itemFromChat_(from, verdict, purchasedAt_(body.time));
+  const app = typeof body.app === 'string' ? clean_(body.app, 30) : '';
+  const item = itemFromChat_(from, verdict, purchasedAt_(body.time), app);
   const saved = load_('chat', { items: [] });
   const today = today_();
   // Expired ones stay a week, so checkSetup can count them.
@@ -1380,13 +1510,13 @@ function saveChat_(body) {
   const twin = items.find((old) => old.from === item.from && old.title.toLowerCase() === item.title.toLowerCase()
     && (old.date || old.received) === (item.date || item.received) && Math.abs(Date.parse(old.at) - Date.parse(item.at)) <= 3600000);
   if (twin) return { mission: twin.title, isNew: false };
-  if (items.filter((old) => old.received === item.received).length >= CHAT_PER_DAY) refuse_('Too many WhatsApp missions today');
+  if (items.filter((old) => old.received === item.received).length >= CHAT_PER_DAY) refuse_('Too many missions from messages today');
   save_('chat', { items: items.concat(item).slice(-CHAT_KEEP) });
   return { mission: item.title, isNew: true };
 }
 
 // "MISSION | plans | Friday at 8 | mine | Dinner" to an item, see "Items to missions".
-function itemFromChat_(from, verdict, at) {
+function itemFromChat_(from, verdict, at, app) {
   const [, type = '', when = '', where = '', ...rest] = verdict.split('|').map((part) => part.trim());
   const sort = CHAT_KINDS[type.toLowerCase()];
   if (!sort) refuse_('The type must be plans, errand, payment or reply');
@@ -1406,7 +1536,7 @@ function itemFromChat_(from, verdict, at) {
     category,
     title,
     from,
-    via: `WhatsApp · ${from}`,
+    via: `${app || 'Message'} · ${from}`,
     at,
     received,
     date: isReply ? received : time.date,
@@ -1472,14 +1602,11 @@ function chatTime_(text, isPlan, about) {
 // For checkSetup: "4 missions this week, last at 14:05"
 function chatSummary_(today) {
   const items = load_('chat', { items: [] }).items || [];
-  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-  const monday = addDays_(today, -((weekday + 6) % 7));
+  const monday = mondayOf_(today);
   const week = items.filter((item) => item.received >= monday);
   const last = items.map((item) => item.at).sort().pop();
-  if (!last) return 'no missions yet. Make the Missions WhatsApp shortcut, see SETUP.md';
-  const clock = Utilities.formatDate(new Date(last), TZ, 'HH:mm');
-  const lastDay = day_(new Date(last));
-  return `${week.length} mission${week.length === 1 ? '' : 's'} this week, last at ${clock}${lastDay === today ? '' : ` on ${lastDay}`}`;
+  if (!last) return 'no missions yet. Make the Missions Messages automation, see SETUP.md';
+  return `${week.length} mission${week.length === 1 ? '' : 's'} this week, last at ${clockOf_(last, today)}`;
 }
 
 /* ========== Items to missions ========== */
@@ -1529,7 +1656,7 @@ function currentItems_(data, today) {
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
-    ...((data.chat && data.chat.items) || []), // from WhatsApp
+    ...((data.chat && data.chat.items) || []), // from WhatsApp and other messages
   ].filter((item) => item && !isExpired_(item, today));
   return merge_(items);
 }

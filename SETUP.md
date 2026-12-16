@@ -139,11 +139,12 @@ Do this once in a while, or when somebody may have seen the key.
 3. Put it in all of these:
    - **The app**, in each browser you use: **Missions → Settings → Secret key**, then **Save**. You can
      also paste the whole address with `?key=` in the first field.
-   - **Missions Sync**, **Missions Sleep**, **Missions Purchase** and **Missions WhatsApp**: tap the URL and replace what comes after `?key=`. Do this
+   - **Missions Sync**, **Missions Sleep**, **Missions Purchase**, **Missions Revolut** and **Missions Messages** (each
+     app's automation): tap the URL and replace what comes after `?key=`. Do this
      by hand, not with **Describe a change**.
    - **Missions Morning**, only if you put the address in there yourself.
 4. Run Missions Sync and Missions Sleep once, and open the app. Missions Purchase shows up after your next
-   purchase, and Missions WhatsApp after the next WhatsApp message.
+   purchase, Missions Revolut after the next Revolut notification, and Missions Messages after the next message.
 5. Run `checkSetup`. Under **Old key** it says what used the old one, and when. If something used it after
    step 3, it still needs the new one.
 6. Run `removeOldKey`, or wait: the old one stops by itself.
@@ -281,11 +282,11 @@ The script only keeps the store, the amount, the time and which mission, never t
 
 The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
 
-For your purchases, make the **Missions Purchase** shortcut in section 3.
+For your purchases, make **Missions Purchase** and **Missions Revolut** in section 3.
 
-## 3. Reminders, calendar, sleep, purchases, WhatsApp and the 7:00 notification
+## 3. Reminders, calendar, sleep, purchases, Revolut, messages and the 7:00 notification
 
-You make six shortcuts in the **Shortcuts** app on your iPhone.
+You make seven shortcuts in the **Shortcuts** app on your iPhone.
 
 | Shortcut | What it does | Runs |
 | --- | --- | --- |
@@ -294,7 +295,8 @@ You make six shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Morning** | Runs Missions Sync and shows "4 missions today · 2 wanted stars" | At 7:00 |
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
 | **Missions Purchase** | Sends a purchase to the script, which takes it off your cash and clears a payment mission for the same store | When you pay with Apple Pay, with a Revolut or Danske card |
-| **Missions WhatsApp** | Lets Apple's model read a WhatsApp message on your iPhone, and sends only its one-line verdict and the sender to the script | When a WhatsApp notification comes in |
+| **Missions Revolut** | Sends a Revolut notification to the script. A payment comes off your cash like a purchase, the rest is ignored | When a Revolut notification comes in |
+| **Missions Messages** | Lets Apple's model read a message on your iPhone, and sends only its one-line verdict, the sender and the app to the script | When a notification of WhatsApp, Messages, Instagram or Messenger comes in |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
 newest missions from the script every time you open it. So a new reminder is in the app after
@@ -409,7 +411,7 @@ Compare it with the manual steps below, then see "Test Missions Sleep".
 It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
 the moment you fell asleep. The script only counts last night.
 
-Press play once in each of these four, and allow everything it asks for. Missions Purchase and Missions WhatsApp have their own steps below.
+Press play once in each of these four, and allow everything it asks for. Missions Purchase, Missions Revolut and Missions Messages have their own steps below.
 
 ### The manual way
 
@@ -607,16 +609,63 @@ test shortcut, because it has your key in it.
 
 Good to know:
 
-- **Only Apple Pay counts.** The automation doesn't see **MobilePay**, a card typed in online, the plastic card,
-  transfers or direct debits. After those, press **Correct it** on the Cash screen and type both balances
-  together again.
+- **Only Apple Pay counts here.** The automation doesn't see **MobilePay**, a card typed in online, the plastic card,
+  transfers or direct debits. Missions Revolut (below) sees every payment with the Revolut card, also those. After
+  the rest, press **Correct it** on the Cash screen and type both balances together again.
+- **A Revolut purchase comes twice,** from Wallet and from Revolut's notification, often with another name ("Shop Eu"
+  and "Shop"). The script makes them one: the same amount, within 15 minutes and with a name that fits, or within
+  3 minutes with any name. It keeps Revolut's name. Undo on the Cash screen undoes it once.
 - The amount has to be in kroner. In another currency, the answer is `refused`, and you use **Correct it**.
 - The same store, amount and minute counts once, so it doesn't matter if iOS sends it twice.
 - A purchase you don't see in the app wasn't sent. The phone has to be online at that moment.
 
-#### Missions WhatsApp, step by step
+#### Missions Revolut, step by step
 
-A WhatsApp message that asks you to do something becomes a mission. Apple's model reads the message on your
+Every notification of the Revolut app goes to the script. "Paid 12,50 kr. at Shop" is a purchase: it comes off your
+spendable cash and can clear a payment mission, like one from Wallet. Everything else (money in, top-ups, offers,
+card notices) is answered with `{"ok":true,"ignored":true}` and only counted. The script never keeps the text, only
+the store, the amount, the time, and the "DKK Balance" with its time. Nobody has tried this one on a real iPhone yet.
+
+1. In Revolut, turn on notifications for payments, if they're off.
+2. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose **Revolut**.
+3. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
+4. Add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key after it.
+   Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add three **Text** fields:
+
+   | Key | Value |
+   | --- | --- |
+   | `title` | **Shortcut Input → Title** |
+   | `body` | **Shortcut Input → Body**, or what your iPhone calls the notification's text |
+   | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
+
+5. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
+
+To test it, make a normal shortcut with only step 4, with `Test` as `title` and `Paid 1,00 kr. at Test` as `body`,
+and add **Show Result** below it. The answer should look like this:
+
+```
+{"ok":true,"store":"Test","amount":1,"isNew":true}
+```
+
+Open the app: the Cash screen has the purchase under "Purchases · live". Press **Undo** there, and delete the test
+shortcut, because it has your key in it. With `Hello` as `body`, the answer is `{"ok":true,"ignored":true}`.
+
+Good to know:
+
+- **The Revolut balance** from the last notification is under the spendable card on the Cash screen, like "Revolut
+  balance 345.67 kr · 19:40". It's only there to compare: spendable is Revolut and Danske together, so nothing is
+  corrected by it.
+- **Another currency** is `refused`, like in Missions Purchase. Use **Correct it**.
+- The answer has `"merged":true` when Wallet sent the same purchase already, and `"cleared"` with the store when it
+  finished a payment mission.
+- In `checkSetup`: "Revolut: 2 payments this week (1 also from Wallet), 3 notifications ignored, last at 19:40".
+- The script reads Revolut's English notifications. If yours are in another language, nothing counts: every one is
+  ignored. Tell Claude what they say.
+
+#### Missions Messages, step by step
+
+A message in WhatsApp, Messages, Instagram, Messenger or another app that asks you to do something becomes a
+mission. Apple's model reads the message on your
 iPhone and writes one line about it. Only that line, the sender's name and the time go to the script, never the
 message itself. Nobody has tried this one on a real iPhone yet.
 
@@ -635,13 +684,16 @@ NONE
   the title becomes "Dinner at Robin's", and it isn't looked up on the map.
 - **title** is short, like "Dinner with Robin" or "Pay Alex back 150 kr".
 
-1. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose **WhatsApp**.
+Make one automation for each app. They're the same, except for the app.
+
+1. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose the app, such as
+   **WhatsApp**.
 2. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
 3. Add **Use Model**, set it to **Cloud** (Private Cloud Compute), and paste your prompt. Put the notification's
    message (**Shortcut Input → Body**, or what your iPhone calls it) where the prompt asks for the message.
 4. Add **If**: **Response** **begins with** `MISSION`.
 5. Inside the If, add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key
-   after it. Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add three **Text**
+   after it. Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add four **Text**
    fields:
 
    | Key | Value |
@@ -649,6 +701,7 @@ NONE
    | `from` | **Shortcut Input → Title**: the sender or the group |
    | `verdict` | **Response** of Use Model |
    | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
+   | `app` | The app's name, typed: `WhatsApp`, `Messages`, `Instagram` or `Messenger`. At most 30 characters |
 
 6. Leave **Otherwise** empty. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
 
@@ -662,17 +715,21 @@ To test it, make a normal shortcut with only step 5, with `Test` as `from` and
 ```
 
 The app then has "Reply to Test" for today. Finish it, and delete the test shortcut, because it has your key in it.
-In the script editor, `checkSetup` says "WhatsApp: 1 mission this week, last at 14:05".
+In the script editor, `checkSetup` says "Messages: 1 mission this week, last at 14:05".
+
+For the next app, duplicate the automation if your iPhone lets you, and change the **App** and `app`.
 
 Good to know:
 
-- **The same message twice within an hour is one mission,** so it doesn't matter if WhatsApp notifies twice. At
+- **The card says the app and the sender,** like "Instagram · Robin". Without `app` it says "Message · Robin".
+- **The same message twice within an hour is one mission,** so it doesn't matter if an app notifies twice. At
   most 30 a day come in; after that the answer is `refused`.
 - **Plans** count for Respect like other plans. Those on a later day are greyed out as upcoming until their day.
 - **A `payment`** is a bill: it's overdue after its day, and an Apple Pay purchase at the same store clears it,
   like a bill from an email. Put the store in **where** for that.
 - The answer is `refused` for a line that doesn't start with MISSION or NONE, or has another type, or no title.
-- WhatsApp only notifies while the chat isn't open, and muted chats don't notify at all.
+- An app only notifies while the chat isn't open, and muted chats don't notify at all. In some apps the title of a
+  group's notification is the group, in others the person. Nobody has tried them yet.
 
 ### Test Missions Sleep
 

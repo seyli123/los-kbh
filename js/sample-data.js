@@ -201,5 +201,7 @@ export function sampleMoney() {
     const due = `${today.slice(0, 8)}${String(n).padStart(2, '0')}`;
     if (due >= last && due <= today) entries.push({ id: `fix-${id}-${today.slice(0, 7)}`, kind: 'fix', amount, name, at: startOf(due) });
   }
-  return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)), costs, paydays: plainPaydays(today) };
+  // Made up, like everything here. Spendable is Revolut and Danske together, so it's less.
+  const revolut = { balance: 2841.5, at: at(5.6) };
+  return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)), costs, paydays: plainPaydays(today), revolut };
 }
