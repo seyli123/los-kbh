@@ -10,8 +10,8 @@
     script-src 'self' https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js;
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com/css2 https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css;
     font-src https://fonts.gstatic.com;
-    img-src 'self' blob: data:;
-    connect-src 'self' https://script.google.com https://script.googleusercontent.com https://photon.komoot.io https://nominatim.openstreetmap.org https://tiles.openfreemap.org;
+    img-src 'self' blob: data: https://*.scdn.co https://*.spotifycdn.com;
+    connect-src 'self' https://script.google.com https://script.googleusercontent.com https://photon.komoot.io https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://accounts.spotify.com https://api.spotify.com;
     worker-src 'self' blob:;
     base-uri 'none';
     form-action 'none'">
@@ -48,6 +48,7 @@
       <section id="character-view" class="view" aria-label="Character">
         <div id="portrait" role="img" aria-label="Your character"><div id="sky"></div><div id="figure"></div></div>
         <div id="character"></div>
+        <section id="radio" aria-label="Radio"></section>
       </section>
     </main>
 
@@ -85,6 +86,7 @@
     <div id="prompt" role="dialog" aria-modal="true" aria-labelledby="prompt-title" hidden></div>
     <div id="cleared" role="dialog" aria-modal="true" aria-labelledby="cleared-title" hidden></div>
     <div id="recap" role="dialog" aria-modal="true" aria-labelledby="recap-title" tabindex="-1" hidden></div>
+    <div id="radio-wheel" role="dialog" aria-modal="true" aria-labelledby="wheel-title" tabindex="-1" hidden></div>
     <div id="offers" role="dialog" aria-modal="true" aria-labelledby="offers-title" tabindex="-1" hidden></div>
     <div id="offer-undo" role="status" aria-live="polite" inert></div>
 

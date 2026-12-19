@@ -152,3 +152,43 @@ export function playJingle() {
   note(130.81, hit, 1.2, 'triangle', 0.9); // C3 below
   note(196, hit + 0.55, 0.6, 'triangle', 0.5); // and a G3 as it fades
 }
+
+/* ---------- The radio ---------- */
+
+// Tuning between stations: a short burst of static that sweeps up, and a soft click as it locks on. Made
+// here with Web Audio, as "ambient", and not with Reduce Motion, like the rest.
+export function playStatic() {
+  if (!canPlay()) return;
+  const start = audio.currentTime + 0.02;
+  const length = 0.42;
+  const noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+  const hiss = audio.createBufferSource();
+  hiss.buffer = noise;
+  const band = audio.createBiquadFilter();
+  band.type = 'bandpass';
+  band.Q.value = 1.2;
+  band.frequency.setValueAtTime(600, start);
+  band.frequency.exponentialRampToValueAtTime(3400, start + length * 0.8);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.22, start + 0.04);
+  gain.gain.setValueAtTime(0.22, start + length * 0.6);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+  hiss.connect(band).connect(gain).connect(audio.destination);
+  hiss.start(start);
+  hiss.stop(start + length);
+  // The click as it finds the station, with a short whistle before it
+  const whistle = audio.createOscillator();
+  const level = audio.createGain();
+  whistle.type = 'sine';
+  whistle.frequency.setValueAtTime(1800, start + 0.1);
+  whistle.frequency.exponentialRampToValueAtTime(700, start + length);
+  level.gain.setValueAtTime(0.0001, start + 0.1);
+  level.gain.exponentialRampToValueAtTime(0.05, start + 0.2);
+  level.gain.exponentialRampToValueAtTime(0.0001, start + length + 0.05);
+  whistle.connect(level).connect(audio.destination);
+  whistle.start(start + 0.1);
+  whistle.stop(start + length + 0.1);
+}

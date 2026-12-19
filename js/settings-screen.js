@@ -5,6 +5,8 @@ import { icon } from './icons.js';
 import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
 import { amountFrom } from './money.js';
+import { MOST_STATIONS, addStation, forgetRadio, getStations, moveUp, removeStation, renameStation, setStations, startRadio } from './radio.js';
+import { clientId, getPlaylists, isClientId, isConnected, startLogin } from './spotify.js';
 import { isLooking, isMissing } from './places.js';
 import { ago } from './status.js';
 import { title } from './titles.js';
@@ -81,11 +83,66 @@ const costsIn = (form) => [...form.querySelectorAll('[data-cost]')].map((row) =>
 });
 const MAX_COSTS = 12; // Code.gs keeps no more
 
+/* ---------- Radio: my Spotify, and which playlists are stations ---------- */
+
+let playlists = null; // mine, once asked in this session
+const cover = (image) => (image ? html`<img src="${image}" alt="" referrerpolicy="no-referrer" loading="lazy">` : html`<span class="cover-none"></span>`);
+
+function radioSection() {
+  if (!isConnected()) {
+    return html`<fieldset class="settings-costs radio-settings" id="radio-settings">
+      <legend>Radio</legend>
+      <label>Spotify Client ID
+        <input name="spotifyClient" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" data-radio-input
+               placeholder="32 letters and numbers" value="${clientId()}">
+        <span class="settings-hint">From your app at developer.spotify.com, see SETUP.md. Saved on this phone only.</span>
+      </label>
+      <button type="button" class="button" data-do="spotify-connect">Connect Spotify</button>
+    </fieldset>`;
+  }
+  return html`<fieldset class="settings-costs radio-settings" id="radio-settings">
+    <legend>Radio</legend>
+    <p class="settings-hint">Spotify is connected on this phone. Pick up to ${MOST_STATIONS} playlists as stations, in the order of the wheel. RADIO OFF is always the last.</p>
+    <div data-stations>${stationsEditor()}</div>
+    <button type="button" class="button quiet" data-do="spotify-disconnect">Disconnect Spotify</button>
+  </fieldset>`;
+}
+
+function stationsEditor() {
+  const stations = getStations();
+  const full = stations.length >= MOST_STATIONS;
+  const picked = new Set(stations.map((station) => station.id));
+  return html`
+    <ol class="station-list">${stations.map((station, i) => html`<li class="station-row">
+      ${cover(station.image)}
+      <input type="text" data-station-name="${station.id}" data-radio-input maxlength="30" autocomplete="off" spellcheck="false"
+             aria-label="Station name for ${station.playlist}" value="${station.name}">
+      ${i > 0 ? html`<button type="button" data-station-up="${station.id}" aria-label="Move ${station.name} up">↑</button>` : html`<span class="station-gap"></span>`}
+      <button type="button" data-station-remove="${station.id}" aria-label="Remove ${station.name}">${raw(icon('close', 16, 2.4))}</button>
+    </li>`)}</ol>
+    ${playlists === null ? html`<p class="settings-hint" data-playlists>Loading your playlists…</p>`
+      : playlists === false ? html`<p class="settings-hint" data-playlists>Your playlists didn’t load. Close the settings and try again.</p>`
+      : html`<p class="settings-hint">Your playlists</p><ul class="playlist-list">${playlists.filter((p) => !picked.has(p.id)).map((p) => html`<li class="playlist-row">
+          ${cover(p.image)}<span>${p.name}</span>
+          <button type="button" data-playlist-add="${p.id}" ${raw(full ? 'disabled' : '')} aria-label="Add ${p.name} as a station">Add</button>
+        </li>`)}</ul>`}`;
+}
+
+function loadPlaylists(form) {
+  if (!isConnected() || playlists) return;
+  getPlaylists().then((list) => { playlists = list; }, (error) => { console.warn('Playlists', error.code || error); playlists = false; })
+    .then(() => {
+      const box = form.querySelector('[data-stations]');
+      if (box && !screen.hidden) render(box, stationsEditor());
+      if (playlists === false) playlists = null; // ask again next time
+    });
+}
+
 const driveStatus = () => (!hasImages() ? '' : isAllSent() ? 'All images are in your Google Drive too.'
   : 'Not all images are in your Google Drive yet. If this stays, run checkSetup in Apps Script and allow Google Drive.');
 
 // Resolves when the screen closes: true if the choice or the connection changed.
-export function openSettings({ firstRun = false } = {}) {
+export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
   const saved = getSettings();
   const live = isLive();
   const mine = { home: getMine('home'), office: getMine('office'), name: getMine('name'), job: getMine('job') };
@@ -146,6 +203,7 @@ export function openSettings({ firstRun = false } = {}) {
         <p class="settings-hint">Your name as lettering, on the Character tab instead of the text. A see-through PNG works best. You can also put it in the “Missions images” folder of your Google Drive as name.png.</p>
         <p class="settings-hint" data-images role="status">${driveStatus()}</p>
       </fieldset>`}
+      ${!firstRun && radioSection()}
       <p class="settings-problem" role="alert"></p>
       <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
@@ -158,6 +216,9 @@ export function openSettings({ firstRun = false } = {}) {
   const problem = screen.querySelector('.settings-problem');
   screen.hidden = false;
   screen.scrollTop = 0;
+  if (says) problem.textContent = says;
+  if (at) screen.querySelector(`#${at}`)?.scrollIntoView({ block: 'start' });
+  loadPlaylists(form);
 
   let imagesChanged = false;
   return new Promise((resolve) => {
@@ -182,6 +243,29 @@ export function openSettings({ firstRun = false } = {}) {
         row.querySelector('input').focus();
       }
       if (action === 'close') close(imagesChanged);
+      if (action === 'spotify-connect') {
+        const id = form.spotifyClient.value;
+        if (!isClientId(id)) { problem.textContent = 'That isn’t a Client ID. Copy it from your app at developer.spotify.com: 32 letters and numbers.'; return; }
+        startLogin(id).catch(() => { problem.textContent = 'This browser can’t connect to Spotify.'; });
+      }
+      if (action === 'spotify-disconnect') {
+        forgetRadio();
+        playlists = null;
+        const box = document.createElement('div');
+        render(box, radioSection());
+        form.querySelector('#radio-settings').replaceWith(box.firstElementChild);
+      }
+      const stationChange = (change) => {
+        setStations(change(getStations()));
+        render(form.querySelector('[data-stations]'), stationsEditor());
+        startRadio();
+      };
+      const up = event.target.closest('[data-station-up]')?.dataset.stationUp;
+      const out = event.target.closest('[data-station-remove]')?.dataset.stationRemove;
+      const add = event.target.closest('[data-playlist-add]')?.dataset.playlistAdd;
+      if (up) stationChange((list) => moveUp(list, up));
+      if (out) stationChange((list) => removeStation(list, out));
+      if (add) stationChange((list) => addStation(list, playlists.find((p) => p.id === add)));
       if (action === 'demo') { useDemo(); close(true); }
       if (action === 'forget') { forget(); close(true); }
     });
@@ -202,6 +286,13 @@ export function openSettings({ firstRun = false } = {}) {
       render(form.querySelector('[data-tiles="skies"]'), html`${imageTiles(SKIES)}`);
       render(form.querySelector('[data-tiles="name"]'), html`${imageTiles([NAME_IMAGE])}`);
     };
+    // A station's name is saved as I type. Enter there mustn't connect the script.
+    form.addEventListener('input', ({ target }) => {
+      if (target.dataset.stationName) setStations(renameStation(getStations(), target.dataset.stationName, target.value));
+    });
+    form.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target.dataset?.radioInput !== undefined) { event.preventDefault(); event.target.blur(); }
+    });
     form.addEventListener('change', ({ target }) => {
       if (target.dataset.stage && target.files[0]) changeImage(() => setImage(target.dataset.stage, target.files[0]));
     });

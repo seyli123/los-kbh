@@ -14,6 +14,9 @@ import { createMap } from './map.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
+import { onRadio, startRadio } from './radio.js';
+import { closeWheel, isWheelOpen, renderRadio } from './radio-screen.js';
+import { finishLogin } from './spotify.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
   isLocked, isWanted, leaveText, loadLog, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
@@ -173,6 +176,7 @@ function renderPill() {
 function act(action) {
   if (action === 'retry') syncNow();
   else if (action === 'settings') changeSettings();
+  else if (action === 'radio-settings') changeSettings({ at: 'radio-settings' });
   else if (action === 'map') loadMap();
   else if (action === 'location') openLocationCard();
   else if (action === 'locate') {
@@ -635,7 +639,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -927,12 +931,14 @@ async function syncNow() {
   askSleep();
 }
 
-async function changeSettings() {
-  const changed = await openSettings();
+async function changeSettings(options) {
+  const changed = await openSettings(options);
+  startRadio(); // Spotify, or its stations, may have changed
   if (!changed) return;
   closeCard();
   closeOffers();
   closeRecap();
+  closeWheel();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
@@ -1010,7 +1016,7 @@ app.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
-  if (isOffersOpen() || isRecapOpen()) return; // offers.js and recap-screen.js have their own
+  if (isOffersOpen() || isRecapOpen() || isWheelOpen()) return; // offers.js, recap-screen.js and radio-screen.js have their own
   if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
@@ -1071,6 +1077,10 @@ function showFonts() {
 
 async function start() {
   showFonts();
+  // Back from Spotify's login, with ?code= in the address
+  const spotify = finishLogin().catch(() => false);
+  onRadio(renderRadio);
+  renderRadio();
   watchForUpdates(offerUpdate);
   loadImages().then(() => { renderHud(); return cutOutImages(); }).then((changed) => { if (changed) renderHud(); });
   const firstRun = !getSettings();
@@ -1090,6 +1100,12 @@ async function start() {
   if (!firstRun) syncNow(); // connecting has just done that
   if (!isLive()) { askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();
+  const connected = await spotify;
+  startRadio();
+  if (connected !== null && !firstRun) {
+    setTab('character');
+    changeSettings({ at: 'radio-settings', says: connected ? '' : 'Spotify didn’t connect. Check the Client ID and the Redirect URI, and try again.' });
+  }
 }
 
 start();

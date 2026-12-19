@@ -32,6 +32,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: Energy as a daily stat, from breakfast, lunch and dinner | Built (19 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add `images/titles/new-job-offer.png`** |
 | Extra: the weekly recap, "Mission passed" | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| Extra: the radio, my Spotify on the Character tab | Built (19 December 2026). `Code.gs` didn't change. **The owner has to make a Spotify app and connect it (`SETUP.md`, section 4)** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -293,6 +294,31 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **"Best week this month"** needs a medal and more objectives than every earlier week of that month on this phone.
 - **The jingle** (`playJingle` in `js/effects.js`) is made with Web Audio, as "ambient" like PAYDAY, and not with Reduce
   Motion. iOS only allows sound after a tap: when the recap opens before any, a tap in the first 4 seconds plays it.
+
+## What came after that: the radio (19 December 2026)
+
+- **My Spotify, from the phone** (`js/spotify.js`): Authorization Code with PKCE, the redirect to the app's own address,
+  and `finishLogin` takes the `?code=` and cleans the address. The Client ID (pasted in Settings → Radio) and the tokens
+  are in `missions.spotify.v1`, on the phone only. The token is renewed a minute before it runs out, one renewal at a
+  time. Nothing goes through the script, and `Code.gs` didn't change.
+- **Stations** (`js/radio.js`, `missions.stations.v1`): up to 7 of my playlists, in my order, with a name I can type
+  (the playlist's in capitals). RADIO OFF is always the last; it pauses. A station starts on shuffle at a random song,
+  on the active device or else on one where Spotify is open (the phone first).
+- **The card** (`#radio`, under Today's moves and the recap link) and **the wheel** (`#radio-wheel`, from STATIONS). Hold
+  and slide: the slot is the nearest by angle (`stationAt`), nothing in the middle. Let go switches, with
+  `playStatic` from `js/effects.js`. A tap outside closes without a change.
+- **What's on** every 10 seconds while the app is in front (`startRadio`), and at once after a control. A playlist that
+  isn't a station is "Unknown frequency", with its name (`playlistName`, which Spotify refuses for some of its own) or
+  the album's.
+- **Errors:** 401 renews once, then "Reconnect Spotify", and it stops asking until Settings or the app comes back. 404 on
+  a control, or nothing playing: "Open Spotify to tune in", with a `spotify:` link. 429 waits for `Retry-After` (30
+  seconds without it). `renderRadio` catches everything, so the Character tab never breaks.
+- **The policy** has `accounts.spotify.com` and `api.spotify.com` in `connect-src`, and `*.scdn.co` and
+  `*.spotifycdn.com` in `img-src` for the covers, because Spotify uses several image hosts. Covers are shown with
+  `referrerpolicy="no-referrer"`. The glow of a cover on the wheel is its main colour, read from a copy loaded with
+  CORS; without it, pink.
+- **Accepted:** the tokens sit in `localStorage` next to the script's key, with the same risk (see "Security"). They
+  can only play, pause and read playlists, and Spotify's Manage apps page takes them away.
 
 ## Decisions
 
@@ -767,6 +793,11 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The radio:** the owner makes a Spotify app, connects it, and picks the stations (`SETUP.md`, section 4). Not tried for
+real: the login from the home screen app (iOS may open Spotify's page or the Spotify app outside it, and then the login
+can't finish there), the real Web API, real covers and their CORS, the `spotify:` link, and the static on the iPhone.
+Checked in Chromium with a faked Spotify only.
+
 **The weekly recap:** the owner pastes `Code.gs` and deploys a new version. The first recap is on Sunday 20 December
 2026 at 20:00; the start of that week's wanted level is from when the new script first ran. Not tried for real: the
 jingle on the iPhone, and a week with a real trip.
@@ -898,6 +929,10 @@ key or a click from the page doesn't), so `closeOffers` puts it back.
 
 The weekly recap was checked in Chromium at 390×844 and 320×568 with the demo on a Sunday at 20:30: showing at start, the
 rows and the sheets, CONTINUE and then the job offers, not again after a reload, and "Last recap". Not in WebKit.
+
+The radio was checked in Chromium at 390×844 and 320×568 with Spotify faked by `page.route`: the card playing and with
+nothing on, the wheel (hold, slide, let go, RADIO OFF, a tap outside), and the settings (adding up to 7, renaming,
+Enter not submitting, disconnecting).
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

@@ -1029,3 +1029,92 @@ p.settings-hint { font-size: 13px; }
 @keyframes recap-tick { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes recap-drop { from { opacity: 0; transform: translateY(-46px) scale(1.15); } to { opacity: 1; transform: none; } }
 @keyframes recap-shine { to { transform: translateX(120%) rotate(20deg); } }
+
+/* ---------- The radio: the card on the Character tab, and the wheel (radio-screen.js) ---------- */
+
+#radio { position: relative; z-index: 2; padding: 0 var(--gutter); }
+#radio:empty { display: none; }
+.radio-card {
+  --sunset: linear-gradient(90deg, #ffd23d, #ff8a3c 38%, #ff2e88 72%, #b07cff);
+  position: relative; margin-top: 18px; padding: 18px 14px 14px; overflow: hidden; background: #170d22; border: 1.5px solid #4a2148; border-radius: 20px;
+  box-shadow: 0 0 26px rgb(255 46 136 / .16);
+}
+.radio-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--sunset); }
+.radio-card.quiet { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+.radio-card.quiet .radio-ask { grid-column: 1 / -1; }
+.radio-now { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.radio-text { flex: 1; min-width: 0; }
+.radio-kicker { display: flex; align-items: center; gap: 8px; color: #ffa53a; font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.radio-station {
+  margin-top: 4px; overflow: hidden; color: #fff; font: 400 24px/1.1 var(--display); letter-spacing: .03em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap;
+  -webkit-text-stroke: 1px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000;
+}
+.radio-from, .radio-song { margin-top: 3px; overflow: hidden; color: #b9a9c6; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.radio-from { color: #ffa53a; }
+.radio-message { margin-top: 4px; color: var(--text); font-size: 15px; font-weight: 600; }
+.radio-ask { flex: none; display: grid; place-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid #ffa53a; border-radius: 12px; color: #ffa53a; font: 400 16px/1 var(--display); letter-spacing: .06em; text-decoration: none; text-transform: uppercase; }
+
+/* The record: the cover as a disc, with a black ring and a hole */
+.record {
+  position: relative; flex: none; width: 76px; height: 76px; display: grid; place-items: center; overflow: hidden; border-radius: 50%;
+  border: 3px solid #000; background: repeating-radial-gradient(circle, #1a1220 0 2px, #0d0910 2px 4px); color: #ff2e88;
+  box-shadow: 0 0 0 1.5px #4a2148, 0 6px 16px rgb(0 0 0 / .5);
+}
+.radio-card.quiet .record { width: 56px; height: 56px; }
+.record img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.record::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 3px, rgb(0 0 0 / .12) 3px 4px); }
+.record b { position: relative; z-index: 1; width: 12px; height: 12px; border-radius: 50%; background: #000; box-shadow: 0 0 0 5px rgb(0 0 0 / .35); }
+
+/* The equaliser: four pink bars */
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+.eq i { width: 3px; height: 4px; border-radius: 1px; background: #ff2e88; }
+
+.radio-buttons { display: grid; grid-template-columns: 48px 56px 48px 1fr; gap: 8px; margin-top: 14px; }
+.radio-button { height: 48px; display: grid; place-items: center; border-radius: 12px; background: #24152f; color: var(--text); }
+.radio-button.play { background: var(--sunset); color: #1a0d26; box-shadow: 0 0 16px rgb(255 46 136 / .35); }
+.radio-stations { height: 48px; border: 1.5px solid #ffa53a; border-radius: 12px; color: #ffa53a; font: 400 18px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+
+/* The wheel */
+#radio-wheel { position: absolute; inset: 0; z-index: 9; overflow-y: auto; overscroll-behavior: contain; background: radial-gradient(60% 45% at 50% 55%, rgb(255 46 136 / .22), transparent 70%) #0b0612; outline: none; scrollbar-width: none; }
+#radio-wheel::-webkit-scrollbar { display: none; }
+.wheel-in { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(env(safe-area-inset-top) + 24px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px); }
+.wheel-hint { color: #ffa53a; font-size: 12px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.wheel-title { margin-top: 6px; color: #fff; font: 400 46px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000, 0 0 22px rgb(255 46 136 / .6); }
+.wheel { position: relative; width: min(100%, 360px); aspect-ratio: 1; margin-top: 22px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wheel-slot {
+  position: absolute; left: var(--x); top: var(--y); width: 21%; aspect-ratio: 1; translate: -50% -50%; overflow: hidden; border-radius: 50%;
+  border: 3px solid #000; background: #1a1220; box-shadow: 0 0 0 1.5px #3a2440; transition: scale .15s var(--ease), box-shadow .15s;
+}
+.wheel-slot img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.wheel-off { width: 100%; height: 100%; display: grid; place-items: center; align-content: center; gap: 2px; color: var(--muted); }
+.wheel-off b { font: 400 13px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+.wheel-slot.picked { z-index: 1; scale: 1.28; box-shadow: 0 0 0 3px #fff, 0 0 26px 6px var(--glow); }
+.wheel-pointer { position: absolute; left: 50%; top: 50%; width: 4px; height: 22%; margin-left: -2px; transform-origin: 50% 0; rotate: calc(var(--turn, 0deg) + 180deg); pointer-events: none; }
+.wheel-pointer::after { content: ''; position: absolute; left: 0; bottom: 0; width: 4px; height: 26px; border-radius: 2px; background: #ff2e88; box-shadow: 0 0 10px #ff2e88; }
+.wheel-pointer[hidden] { display: none; }
+.wheel-middle { position: absolute; left: 50%; top: 50%; width: 44%; translate: -50% -50%; display: grid; justify-items: center; gap: 6px; text-align: center; pointer-events: none; }
+.wheel-name { max-width: 100%; overflow: hidden; color: #fff; font: 400 20px/1.1 var(--display); letter-spacing: .04em; text-overflow: ellipsis; text-transform: uppercase; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wheel-song { max-width: 100%; color: #b9a9c6; font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wheel-none { margin-top: 18px; color: var(--muted); font-size: 14px; text-align: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .record.spinning { animation: record-spin 3.6s linear infinite; }
+  .eq.on i { animation: eq .9s ease-in-out infinite alternate; }
+  .eq.on i:nth-child(2) { animation-duration: .6s; animation-delay: -.2s; }
+  .eq.on i:nth-child(3) { animation-duration: .75s; animation-delay: -.4s; }
+  .eq.on i:nth-child(4) { animation-duration: .5s; animation-delay: -.1s; }
+}
+@keyframes record-spin { to { transform: rotate(360deg); } }
+@keyframes eq { from { height: 3px; } to { height: 11px; } }
+
+/* The Radio section in the settings */
+.radio-settings .settings-hint a { color: var(--text); }
+.station-list, .playlist-list { margin: 8px 0 0; padding: 0; list-style: none; }
+.station-row, .playlist-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.station-row img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #24152f; }
+.station-row input { flex: 1; min-width: 0; font: 400 16px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.station-row button, .playlist-row button { flex: none; min-width: 44px; height: 44px; color: var(--muted); }
+.playlist-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-row button { color: var(--pink); font-weight: 700; }
+.playlist-row button:disabled { color: var(--star-off); }
+.station-gap { flex: none; width: 44px; }

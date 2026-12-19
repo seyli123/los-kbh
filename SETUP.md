@@ -785,3 +785,58 @@ This shortcut has your key in it, so don't share it with anyone.
 | Missions Sleep says it can't read Health data | The iPhone was locked. It works the next time you close one of the apps |
 | No notification at 7:00 | Try it with the phone unlocked. If that works, iOS doesn't let the shortcut read your reminders or calendar while locked. In **Missions Morning**, replace **Run Shortcut** with **Get Contents of URL** and the address from step 8, and leave the method on GET. It then counts what the script already knows: new emails, but not today's calendar until Missions Sync Automation has run |
 | New reminders show up late in the app | Check in **Missions Sync Automation** that the automations are turned on. To send them right away, run **Missions Sync** by hand |
+
+## 4. The radio: your Spotify on the Character tab
+
+The radio card on the Character tab plays your own Spotify playlists as stations, and the wheel behind
+**STATIONS** switches between them. It needs Spotify Premium. The app talks to Spotify straight from your
+iPhone: no server, no secret, and nothing goes through the Apps Script.
+
+### Make a Spotify app (once)
+
+1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and log in with your
+   Spotify account. Accept the terms if it asks.
+2. Tap **Create app**.
+   - **App name** and **App description**: anything, like `Missions radio`.
+   - **Redirect URI**: `https://seyli123.github.io/los-kbh/`, exactly like that, with the `/` at the end.
+     Tap **Add**.
+   - **Which API/SDKs are you planning to use?** Tick **Web API**.
+   - Accept the terms, and tap **Save**.
+3. Open the app's **Settings**. Copy the **Client ID**: 32 letters and numbers. You don't need the Client
+   secret; leave it alone.
+4. If the dashboard has **User Management**, add your own name and the email address of your Spotify account
+   there. An app in development mode only works for the people on that list.
+
+### Connect it
+
+1. In the app, open **Settings** (at the end of the Missions list) and scroll to **Radio**.
+2. Paste the Client ID, and tap **Connect Spotify**.
+3. Spotify asks you to log in and to allow the app to see and control what you play, and to see your
+   playlists. Tap **Agree**. You come back to the app, in the settings.
+4. Under **Radio**, tap **Add** next to up to 7 playlists. They're the stations of the wheel, in that order;
+   ↑ moves one up. Tap a station's name to change it, like `NØRREBRO NIGHTS`. RADIO OFF is always the last.
+
+The Client ID and Spotify's tokens are saved on this iPhone only, like the script's key. **Disconnect Spotify**
+removes the tokens. To take the app's access away completely, go to your Spotify account's
+**Manage apps** page and remove it there.
+
+### Using it
+
+- **Hold and slide** on the wheel: the station under your finger grows. Let go to switch to it, on shuffle.
+  RADIO OFF pauses. Tap outside the wheel to close it without changing anything.
+- When nothing is playing, the card says **Open Spotify to tune in**. Its button opens the Spotify app; when you
+  come back, the card looks again. A station also starts on a device where Spotify is open but not playing.
+- A playlist that isn't one of your stations shows as **UNKNOWN FREQUENCY**, with its name, or the album's.
+- The card asks Spotify what's on every 10 seconds while the app is open, and stops while it's closed.
+
+### If something doesn't work
+
+- **"Spotify didn't connect"**: check that the Redirect URI in the dashboard is exactly
+  `https://seyli123.github.io/los-kbh/`, and that the Client ID is the one of that app. Then tap
+  **Connect Spotify** again.
+- **"INVALID_CLIENT: Invalid redirect URI"** on Spotify's page: the same, the Redirect URI.
+- **"Reconnect Spotify"** on the card: Spotify stopped taking the app's tokens, for instance after you removed it
+  under Manage apps. Open the settings and connect again.
+- **Spotify's login opens outside the app** (in Safari, or in the Spotify app) and doesn't come back: finish the
+  login there, then open the app from the home screen and tap **Connect Spotify** again. The home screen app and
+  Safari don't share what they saved, so the login has to start and end in the home screen app.

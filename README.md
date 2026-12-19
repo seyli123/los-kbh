@@ -49,6 +49,9 @@ node tools/stamp.mjs
 | `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
 | `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
 | `js/sunset.js` | The sunset, striped sun and skyline of the job offers and the weekly recap |
+| `js/spotify.js` | My Spotify from the phone: the login with PKCE, the tokens, and the Web API |
+| `js/radio.js` | The radio: my playlists as stations, what's on, and the controls |
+| `js/radio-screen.js` | The radio card on the Character tab, and the wheel of stations |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
