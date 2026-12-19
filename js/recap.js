@@ -5,28 +5,21 @@
 // Where it comes from: the days of my character (collect in character.js), with how many missions I finished
 // and which meals I logged each day; the wanted level when the week began and on Sunday at 20:00 (`weeks` in
 // the script's answer, or what this browser saw); and my cash's log for what I spent.
-import { addDays, dayOf, MEALS, startOf } from './character.js';
+import { addDays, bossRespect, dayOf, MEALS, momentOf, startOf } from './character.js';
 import { CHARACTER, RECAP } from './config.js';
+import { weekBosses } from './boss.js';
 import { outgoing } from './money.js';
 import { read, write } from './storage.js';
 import { isLive } from './sync.js';
 
-const COPENHAGEN = 'Europe/Copenhagen';
 const RECAP_KEYS = { demo: 'missions.recaps.demo.v1', live: 'missions.recaps.v1' }; // { since, list }
 const STAR_KEYS = { demo: 'missions.weekstars.demo.v1', live: 'missions.weekstars.v1' }; // what this browser saw
 const STAR_WEEKS = 6;
 
+export { momentOf };
+
 const weekdayOf = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday is 0
 export const mondayOf = (day) => addDays(day, -weekdayOf(day));
-const clockOf = (at) => new Date(at).toLocaleTimeString('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-// The moment it's `clock` on `day` in Copenhagen, as an ISO time
-export function momentOf(day, clock) {
-  const [hours, minutes] = clock.split(':').map(Number);
-  const at = Date.parse(startOf(day)) + (hours * 60 + minutes) * 60000;
-  // On the two days a year the clocks change, the day is an hour shorter or longer.
-  return new Date([at, at - 3600000, at + 3600000].find((t) => dayOf(t) === day && clockOf(t) === clock) ?? at).toISOString();
-}
 // When the week that begins on `monday` is over: Sunday at 20:00
 export const endOf = (monday) => momentOf(addDays(monday, 6), RECAP.endsAt);
 
@@ -136,7 +129,9 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
     monday, number: weekNumber(monday), span: spanOf(monday), passed, total: objectives.length, medal: medal.id,
     isBest: medal !== RECAP.none && others.length > 0 && others.every((r) => passed > r.passed),
     objectives,
-    respect: plans * CHARACTER.perPlan + onTime * CHARACTER.perPay + late * CHARACTER.perLatePay,
+    respect: plans * CHARACTER.perPlan + onTime * CHARACTER.perPay + late * CHARACTER.perLatePay
+      + dates.reduce((n, day) => n + bossRespect(days[day] || {}), 0),
+    bosses: weekBosses(days, monday), // under the objectives, not one of them
     spent: Math.round(spending.reduce((n, e) => n + outgoing(e), 0)),
     spending: spending.map((e) => ({ label: e.name || 'Payment', value: kr(outgoing(e)) })),
     at: new Date(now).toISOString(),

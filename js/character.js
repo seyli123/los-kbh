@@ -26,12 +26,22 @@ export function startOf(day) {
   return new Date([2, 1].map((hours) => midnight - hours * 3600000).find((at) => dayOf(at) === day)).toISOString();
 }
 
+const clockOf = (at) => new Date(at).toLocaleTimeString('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// The moment it's `clock` on `day` in Copenhagen, as an ISO time
+export function momentOf(day, clock) {
+  const [hours, minutes] = clock.split(':').map(Number);
+  const at = Date.parse(startOf(day)) + (hours * 60 + minutes) * 60000;
+  // On the two days a year the clocks change, the day is an hour shorter or longer.
+  return new Date([at, at - 3600000, at + 3600000].find((t) => dayOf(t) === day && clockOf(t) === clock) ?? at).toISOString();
+}
+
 // The script's log, plus what happened here since: { since, days, known }. This browser knows best
 // what was finished on the log's own day and later, because it also has what isn't sent yet.
 // `done` is everything finished here, `slept` what I tapped for a night, `known` the last day that
 // the script has seen. `missions` is how many missions I finished that day, like isMissionDone_ in Code.gs.
 export const isMission = (id, { reward, kind, dropped }) => !dropped && !/^(gym|meal)-/.test(id) && (reward > 0 || Boolean(kind));
-export function collect({ log, done, slept, today }) {
+// `boss` is today's from bossDay() in boss.js: { date, status, kind }.
+export function collect({ log, done, slept, today, boss = null }) {
   const known = log?.date || '';
   const days = {};
   for (const [day, { sleep, off, ...counts }] of Object.entries(log?.days || {})) {
@@ -50,10 +60,17 @@ export function collect({ log, done, slept, today }) {
     if (slot && !days[day].meals?.includes(slot)) days[day].meals = [...(days[day].meals || []), slot];
   }
   if (slept && (slept.unsent || !days[slept.day]?.sleep)) days[slept.day] = { ...days[slept.day], sleep: slept.hours };
+  if (boss && boss.date >= known) {
+    days[boss.date] = { ...days[boss.date], boss: boss.status, ...(boss.kind && { bossKind: boss.kind }) };
+  }
   return { since: log?.since || Object.keys(days).sort()[0] || today, days, known };
 }
 
 const limit = (value) => Math.min(100, Math.max(C.lowest, value));
+
+// A beaten boss gives perBoss Respect instead of what its mission gave (a payment's), not on top
+const OWN_RESPECT = { pay: C.perPay, paylate: C.perLatePay, plans: C.perPlan };
+export const bossRespect = (facts) => (facts.boss === 'beaten' ? C.perBoss - (OWN_RESPECT[facts.bossKind] || 0) : 0);
 
 // Goes through all days since the beginning. `trip` is the one I'm on or that comes next. `now` is the
 // moment, for Energy; without it, today is over.
@@ -84,7 +101,7 @@ export function stats({ since, days, known = '', today, trip = null, now = null 
 
     if (facts.plans) { respect = limit(respect + facts.plans * C.perPlan); lastPlan = day; }
     // Payments raise it too, but they aren't time with friends.
-    respect = limit(respect + (facts.pay || 0) * C.perPay + (facts.paylate || 0) * C.perLatePay);
+    respect = limit(respect + (facts.pay || 0) * C.perPay + (facts.paylate || 0) * C.perLatePay + bossRespect(facts));
     if (isOver && daysBetween(lastPlan || since, day) > C.quietDays) respect = limit(respect - C.perQuietDay);
 
     if (isOver && weekday === 6) {

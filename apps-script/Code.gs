@@ -216,6 +216,7 @@ function doGet(e) {
     noteWeek_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
+    noteBoss_(data, missions, today);
     const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones on today's list, and what counted today.
     const ids = new Set(missions.concat(upcoming).reduce((all, m) => all.concat(m.id, m.aliases), []));
@@ -223,9 +224,9 @@ function doGet(e) {
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
-      log: log_(data, today), weeks: data.weeks, images: data.images, drive: true, shifts: shifts_(data, today),
+      log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
       money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) },
-    }, data.mine, count_(missions, data.done));
+    }, data.mine, count_(missions, data.done, pardon_(data, today)));
   });
 }
 
@@ -267,7 +268,8 @@ function doPost(e) {
     noteDay_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
-    return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(missions, data.done));
+    noteBoss_(data, missions, today); // Missions Sync is often the first after 07:00
+    return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(missions, data.done, pardon_(data, today)));
   });
 }
 
@@ -280,9 +282,11 @@ function finishedReminders_(data) {
 }
 
 // What's left today, counted like the app does: { left: 4, stars: 2, text: "4 missions today..." }
-function count_(missions, done) {
+// `pardon` is the star a beaten boss takes off, for the rest of that day.
+function count_(missions, done, pardon) {
   const open = missions.filter((m) => ![m.id, ...m.aliases].some((id) => done.has(id)));
-  const stars = Math.min(MAX_STARS, open.filter(isWanted_).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
+  const wanted = Math.min(MAX_STARS, open.filter(isWanted_).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
+  const stars = Math.max(0, wanted - (pardon || 0));
   const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const text = open.length ? `${some(open.length, 'mission')} today${stars ? ` · ${some(stars, 'wanted star')}` : ''}` : 'No missions. Lay low.';
   return { left: open.length, stars, text };
@@ -449,6 +453,7 @@ function refresh() {
     forgetOldDone_();
     forgetOldInvites_();
     chargeCosts_(today_());
+    noteBossNow_(today_()); // before the week, so Sunday's stars have the pardon
     noteWeek_(today_());
     forgetOldMoney_(today_());
     try { moveImages_(); findNameImage_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
@@ -477,7 +482,16 @@ function checkSetup() {
   });
   check('Notification', () => {
     const data = loadAll_();
-    return count_(buildMissions_(data, today_()), data.done).text;
+    return count_(buildMissions_(data, today_()), data.done, pardon_(data, today_())).text;
+  });
+  check('Boss', () => {
+    const data = loadAll_();
+    const today = today_();
+    const boss = noteBoss_(data, buildMissions_(data, today), today);
+    if (!boss) return `not picked yet, from ${BOSS_FROM}`;
+    if (!boss.id) return 'none today, quiet streets';
+    const days = Object.keys(data.bosses).map((day) => bossResult_(data.bosses[day], data.done, day)).filter(Boolean);
+    return `${boss.rule}, ${bossResult_(boss, data.done, today).status}. ${days.filter((r) => r.status === 'beaten').length} of ${days.length} beaten`;
   });
   check('Character', () => {
     const data = loadAll_();
@@ -688,6 +702,7 @@ function loadAll_() {
     chat: load_('chat', { items: [] }, all),
     invites: invitesFrom_(all),
     weeks: weeksFrom_(all),
+    bosses: bossesFrom_(all),
     bank: load_('bank', {}, all),
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
@@ -746,7 +761,7 @@ function forgetOldDone_() {
   });
   props.getKeys().filter((k) => /^(sleep|off):/.test(k) && k.split(':')[1] < oldest).forEach((k) => props.deleteProperty(k));
   const oldWeek = addDays_(today_(), -WEEK_KEEP_DAYS);
-  props.getKeys().filter((k) => k.startsWith(WEEK) && k.slice(WEEK.length) < oldWeek).forEach((k) => props.deleteProperty(k));
+  props.getKeys().filter((k) => (k.startsWith(WEEK) || k.startsWith(BOSS)) && k.slice(k.indexOf(':') + 1) < oldWeek).forEach((k) => props.deleteProperty(k));
 }
 
 // An earlier version looked addresses up here and saved the results. The app does that now.
@@ -807,7 +822,7 @@ function toList_(value) {
 // The script only keeps the facts of each day. The app turns them into Fitness, Energy, Sleep,
 // Hustle and Respect (js/character.js), so a rule can change without losing anything.
 
-// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off } } }
+// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off, boss, bossKind } } }
 // since is the first day that counts, date is today. A day without anything is left out. `missions` is how many
 // missions I finished that day, and `meals` which meals I logged, for the weekly recap (js/recap.js).
 function log_(data, today) {
@@ -823,6 +838,13 @@ function log_(data, today) {
     if (meal && !(day.meals || []).includes(meal)) day.meals = (day.meals || []).concat(meal);
   });
   Object.keys(data.days.sleep).forEach((day) => { on(day).sleep = data.days.sleep[day]; });
+  // The boss of each day: beaten, missed or picked, and what the mission counted for (`bossKind`)
+  Object.keys(data.bosses || {}).forEach((day) => {
+    const result = bossResult_(data.bosses[day], data.done, day);
+    if (!result || day > today) return;
+    on(day).boss = result.status;
+    if (result.kind) on(day).bossKind = result.kind;
+  });
   for (let day = since; day <= today; day = addDays_(day, 1)) {
     const off = data.days.off[day] || (isHoliday_(day) ? 'holiday' : null);
     if (off) on(day).off = off;
@@ -858,7 +880,7 @@ function noteWeek_(today) {
   if (!needs) return;
   const data = loadAll_();
   const missions = buildMissions_(data, today);
-  const { stars } = count_(missions, data.done);
+  const { stars } = count_(missions, data.done, pardon_(data, today));
   if (!('start' in saved)) saved.start = stars;
   if (isOver && !('end' in saved)) Object.assign(saved, { end: stars, overdue: overduePayments_(missions, data.done) });
   props.setProperty(WEEK + monday, JSON.stringify(saved));
@@ -870,6 +892,98 @@ function weeksFrom_(all) {
     try { weeks[k.slice(WEEK.length)] = JSON.parse(all[k]); } catch (error) { /* a broken one is left out */ }
   });
   return weeks;
+}
+
+// The daily boss: one mission a day, picked at 07:00 (or at the first sync after it), the same in every browser.
+// Beaten when it's finished before 22:00 that day, by any route. The app gives +12 Respect for it, instead of
+// the mission's own, and one wanted star less for the rest of that day (count_). Not beaten: nothing is lost.
+// One property per day, "boss:2026-12-14" with {"id":"mail-1a","ids":["mail-1a","reminder-2b"],"rule":"overdue","days":4},
+// or {"id":null} for a day without a boss. Once picked, it stays for the day, also when the mission goes away.
+const BOSS = 'boss:';
+const BOSS_FROM = '07:00';
+const BOSS_UNTIL = '22:00';
+const NEVER_BOSS = ['plans', 'meal', 'gym']; // and "Clock in"; invites aren't missions
+function bossesFrom_(all) {
+  const bosses = {};
+  Object.keys(all).filter((k) => k.startsWith(BOSS)).forEach((k) => {
+    try { bosses[k.slice(BOSS.length)] = JSON.parse(all[k]); } catch (error) { /* a broken one is left out */ }
+  });
+  return bosses;
+}
+
+// The days since it was due, or since I got it when it has no day
+function waited_(m, today) {
+  const from = m.dueDate && m.dueDate < today ? m.dueDate : m.since;
+  return from && from < today ? daysBetween_(from, today) : 0;
+}
+const daysBetween_ = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+
+// The first rule that finds one wins: overdue money, the oldest first; then a deadline today or tomorrow; then
+// the chore I avoided longest. Ties: the bigger amount, then the one in "The heat is on". Never plans, meals,
+// the gym, "Clock in" or a cold case, and never yesterday's boss. A chore has no time and isn't from the calendar: an
+// appointment can't be avoided.
+function pickBoss_(missions, done, today, yesterday) {
+  const before = new Set(yesterday && yesterday.id ? yesterday.ids || [yesterday.id] : []);
+  const ids = (m) => [m.id].concat(m.aliases || []);
+  // Not a cold case either: those are out of the wanted level on purpose, and would win "avoided" every day
+  const open = missions.filter((m) => !ids(m).some((id) => done.has(id) || before.has(id)) && !NEVER_BOSS.includes(m.category) && !m.shift && !m.cold);
+  const tomorrow = addDays_(today, 1);
+  const isChore = (m) => !m.time && m.source !== 'calendar';
+  const byDay = (a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0);
+  const rules = [
+    ['overdue', (m) => m.overdue && m.payment, byDay],
+    ['deadline', (m) => isChore(m) && Boolean(m.dueDate) && m.dueDate >= today && m.dueDate <= tomorrow, byDay],
+    ['avoided', (m) => isChore(m) && waited_(m, today) >= 1, (a, b) => waited_(b, today) - waited_(a, today)],
+  ];
+  for (let r = 0; r < rules.length; r++) {
+    const [rule, fits, order] = rules[r];
+    const heat = (m) => (m.chapter === 'heat' ? 1 : 0);
+    const list = open.filter(fits).sort((a, b) => order(a, b) || (b.amount || 0) - (a.amount || 0) || heat(b) - heat(a) || (a.id < b.id ? -1 : 1));
+    if (!list.length) continue;
+    const m = list[0];
+    const days = rule === 'deadline' ? daysBetween_(today, m.dueDate) : waited_(m, today);
+    return { id: m.id, ids: ids(m), rule, days };
+  }
+  return null;
+}
+
+// Today's boss, picked once from 07:00. null before then.
+function noteBoss_(data, missions, today) {
+  if (data.bosses[today]) return data.bosses[today];
+  if (Utilities.formatDate(new Date(), TZ, 'HH:mm') < BOSS_FROM) return null;
+  const boss = pickBoss_(missions, data.done, today, data.bosses[addDays_(today, -1)]) || { id: null };
+  PropertiesService.getScriptProperties().setProperty(BOSS + today, JSON.stringify(boss));
+  data.bosses[today] = boss;
+  return boss;
+}
+// From the trigger, which has nothing loaded yet
+function noteBossNow_(today) {
+  if (PropertiesService.getScriptProperties().getProperty(BOSS + today)) return;
+  if (Utilities.formatDate(new Date(), TZ, 'HH:mm') < BOSS_FROM) return;
+  const data = loadAll_();
+  noteBoss_(data, buildMissions_(data, today), today);
+}
+
+// beaten (with when, and what it counted for), missed after 22:00, or picked while it can still be beaten.
+// null on a day without a boss.
+function bossResult_(boss, done, day) {
+  if (!boss || !boss.id) return null;
+  const until = new Date(momentOf_(day, BOSS_UNTIL));
+  const hit = (boss.ids || [boss.id]).map((id) => done.get(id))
+    .find((d) => d && !d.dropped && day_(new Date(d.at)) === day && new Date(d.at) < until);
+  if (hit) return { status: 'beaten', at: hit.at, kind: hit.kind || null };
+  return { status: new Date() >= until ? 'missed' : 'picked' };
+}
+// One star less for the rest of the day I beat the boss
+const pardon_ = (data, today) => {
+  const result = bossResult_(data.bosses[today], data.done, today);
+  return result && result.status === 'beaten' ? 1 : 0;
+};
+// For the app: { date, id, ids, rule, days, status, at }, { date, id: null } on a quiet day, or null before 07:00
+function bossFor_(data, today) {
+  const boss = data.bosses[today];
+  if (!boss) return null;
+  return Object.assign({ date: today }, boss, bossResult_(boss, data.done, today) || {});
 }
 
 // One property per day, for the same reason as the finished missions.
@@ -1379,7 +1493,7 @@ function costItems_(data, today) {
     .map((payday) => ({ payday, date: addDays_(payday, -1) }))
     .filter(({ date }) => date >= cost.since)
     .map(({ payday, date }) => ({
-      id: `pay-${cost.id}-${payday}`, kind: 'bill', source: 'money', category: 'bill', title: cost.name, date, cost: money_(cost.amount, 'kr'),
+      id: `pay-${cost.id}-${payday}`, kind: 'bill', source: 'money', category: 'bill', title: cost.name, date, cost: money_(cost.amount, 'kr'), amount: cost.amount,
       tip: 'Finishing it takes it off what you can spend.',
     })));
 }
@@ -1906,6 +2020,8 @@ function missionFromItem_(item, today) {
     dueDate: item.date || null,
     activeFrom: activeFrom_(item), // until then, it's upcoming
     payment: isPaymentItem_(item), // finishing it raises Respect
+    amount: item.amount || null, // in kroner, for the boss: the bigger one wins a tie
+    since: item.received || item.created || null, // when I got it, for how long I've avoided it
     series: series_(item),
     source: item.source,
     via: item.via || null, // "WhatsApp · Robin", the only source the card shows
@@ -1993,6 +2109,7 @@ function itemFromReminder_(r) {
     id: `reminder-${hash_([r.title, due.date || r.created || ''].join('|'))}`,
     kind: 'todo',
     source: 'reminder',
+    created: parseWhen_(r.created).date || null,
     date: due.date,
     time: due.time === '00:00' ? null : due.time, // midnight means "no time set"
   });

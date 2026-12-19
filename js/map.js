@@ -1,7 +1,7 @@
 // The MapLibre map: my arrow, the mission blips and the waypoint line.
 import { ARRIVAL, CATEGORIES, MAP } from './config.js';
 import { distanceKm } from './geo.js';
-import { icon } from './icons.js';
+import { icon, skullSvg } from './icons.js';
 import { mapStyle } from './map-style.js';
 
 const LIBRARY = {
@@ -143,7 +143,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
 
     setMissions(missions) {
       // Keep the blips that look the same; a sync can move or recolour the others.
-      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.landmark, m.invite, m.beside, m.title, m.dayLabel]);
+      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.landmark, m.invite, m.beside, m.boss, m.title, m.dayLabel]);
       const looks = new Map(missions.map((m) => [m.id, look(m)]));
       const before = new Set(blips.keys());
       for (const [id, blip] of blips) {
@@ -157,15 +157,17 @@ export async function createMap(container, { start, onBlip, onBackground }) {
         const { label, color } = CATEGORIES[m.category];
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.landmark && 'landmark', m.invite && 'invite', m.beside && 'beside', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
+        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.landmark && 'landmark', m.invite && 'invite', m.beside && 'beside', m.boss && 'boss', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
         element.style.setProperty('--color', color);
         if (!before.has(m.id)) { // one that only changed its look doesn't pop in again
           element.classList.add('new');
           element.style.setProperty('--wait', `${Math.min(popped, 12) * POP_GAP}ms`);
           popped += 1;
         }
-        element.setAttribute('aria-label', m.invite ? m.title : `${label}: ${[m.title, m.dayLabel].filter(Boolean).join(', ')}`);
-        element.innerHTML = `<span class="blip-dot">${icon(m.icon, m.faded ? 13 : 16, 2.4)}</span>`;
+        element.setAttribute('aria-label', m.invite ? m.title : m.boss ? `Today’s boss: ${m.title}` : `${label}: ${[m.title, m.dayLabel].filter(Boolean).join(', ')}`);
+        // The boss: a skull in a black disc, with the danger zone around it
+        if (m.boss) element.innerHTML = `<span class="boss-zone"></span><span class="blip-dot">${skullSvg('#ff3b47')}</span>`;
+        else element.innerHTML = `<span class="blip-dot">${icon(m.icon, m.faded ? 13 : 16, 2.4)}</span>`;
         if (m.dayLabel) {
           const day = Object.assign(document.createElement('span'), { className: 'blip-day', textContent: m.dayLabel });
           element.append(day);

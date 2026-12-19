@@ -109,6 +109,8 @@ function plainShifts(today) {
 
 // What the script knows about my character's days, see character.js.
 export const loadLog = () => (isLive() ? getCached()?.log : sampleLog());
+// Today's boss from the script, see boss.js
+export const loadBoss = () => (isLive() ? getCached()?.boss : sampleMissions().boss) || null;
 
 export const isDueToday = (m) => Boolean(m.dueDate) && daysFromToday(m.dueDate) === 0;
 

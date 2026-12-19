@@ -450,7 +450,7 @@ test('finished missions need the key, a real id, and are forgotten in the end', 
   const s = server();
   assert.equal(s.get({ key: 'nope', done: 'mail-a' }).ok, false);
   has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x,mail-a.99999.1764000000,mail-a.1.2', undone: 'KEY,../KEY' }), { cash: 0 });
-  assert.deepEqual([...s.props.keys()], ['KEY', 'since', `week:${TODAY}`]);
+  assert.deepEqual([...s.props.keys()], ['KEY', 'since', `week:${TODAY}`, `boss:${TODAY}`]);
   s.props.set('done:mail-old', '2025-01-01T10:00:00.000Z 350');
   s.props.set('done:mail-new', '2026-12-01T10:00:00.000Z 200');
   s.context.refresh();
@@ -1125,7 +1125,7 @@ test('contacts no other service, and clears places saved by an earlier version',
   const s = server();
   s.props.set('places', '1').set('places.0', '{}');
   s.context.refresh();
-  assert.deepEqual([...s.props.keys()].sort(), ['KEY', 'mail', 'mail.0', 'since', `week:${TODAY}`]);
+  assert.deepEqual([...s.props.keys()].sort(), ['KEY', `boss:${TODAY}`, 'mail', 'mail.0', 'since', `week:${TODAY}`]);
 });
 
 test('finds Danish addresses in running text', () => {
@@ -2500,4 +2500,129 @@ test('a message from any app says the app on the card, and "Message" without one
   assert.deepEqual(via, {
     'Water the plants': 'Instagram · Robin', 'Return the drill': 'Message · Alex', 'Buy stamps': `Messages${' and more'.repeat(10)}`.slice(0, 30).trim() + ' · Kim', 'Feed the cat': 'Message · Sam',
   });
+});
+
+/* ---------- The daily boss ---------- */
+
+// Made-up missions, as buildMissions_ makes them
+const mission = (id, more = {}) => ({
+  id, aliases: [], title: id, category: 'home', chapter: 'anytime', time: null, overdue: false, cold: false, payment: false,
+  dueDate: null, amount: null, since: null, source: 'reminder', ...more,
+});
+const pick = (missions, { done = new Map(), yesterday = null } = {}) => JSON.parse(JSON.stringify(server().context.pickBoss_(missions, done, TODAY, yesterday)));
+
+test('the boss: overdue money first, then a deadline, then what I avoided longest', () => {
+  const money = mission('bill', { category: 'bill', payment: true, overdue: true, dueDate: '2026-12-12', chapter: 'heat' });
+  const older = mission('debt', { category: 'debt', payment: true, overdue: true, dueDate: '2026-12-09', chapter: 'heat' });
+  const deadline = mission('parcel', { category: 'parcel', dueDate: '2026-12-15', source: 'email' });
+  const today = mission('return', { category: 'clothes', dueDate: TODAY, source: 'email' });
+  const avoided = mission('kitchen', { overdue: true, dueDate: '2026-12-06', chapter: 'heat' });
+  const waiting = mission('reply', { category: 'other', since: '2026-12-11', source: 'email' });
+  assert.deepEqual(pick([avoided, deadline, money, older, waiting]), { id: 'debt', ids: ['debt'], rule: 'overdue', days: 5 });
+  assert.deepEqual(pick([avoided, deadline, today, waiting]), { id: 'return', ids: ['return'], rule: 'deadline', days: 0 });
+  assert.deepEqual(pick([avoided, deadline, waiting]), { id: 'parcel', ids: ['parcel'], rule: 'deadline', days: 1 });
+  assert.deepEqual(pick([waiting, avoided]), { id: 'kitchen', ids: ['kitchen'], rule: 'avoided', days: 8 });
+  assert.deepEqual(pick([waiting]), { id: 'reply', ids: ['reply'], rule: 'avoided', days: 3 });
+  // Overdue but not money is only avoided; money that isn't overdue yet is a deadline
+  assert.equal(pick([avoided, mission('rent', { category: 'bill', payment: true, dueDate: '2026-12-15', amount: 9000 })]).rule, 'deadline');
+});
+
+test('a tie goes to the bigger amount, then to the heat', () => {
+  const a = mission('a', { category: 'bill', payment: true, overdue: true, dueDate: '2026-12-12', amount: 120 });
+  const b = mission('b', { category: 'bill', payment: true, overdue: true, dueDate: '2026-12-12', amount: 742 });
+  assert.equal(pick([a, b]).id, 'b');
+  const cold = mission('c', { since: '2026-12-10' });
+  const hot = mission('d', { since: '2026-12-10', chapter: 'heat' });
+  assert.equal(pick([cold, hot]).id, 'd');
+  assert.equal(pick([cold, { ...hot, amount: 0 }, { ...cold, id: 'e', amount: 50 }]).id, 'e', 'the amount comes before the heat');
+});
+
+test('never plans, meals, the gym, "Clock in", appointments, cold cases, or what is done', () => {
+  const long = { overdue: true, dueDate: '2026-12-01', since: '2026-12-01' };
+  const never = [
+    mission('plans', { ...long, category: 'plans' }), mission('meal', { ...long, category: 'meal' }), mission('gym', { ...long, category: 'gym' }),
+    mission('work-2026-12-14', { category: 'work', shift: { from: '09:00', to: '17:00' }, since: '2026-12-01' }),
+    mission('dentist', { category: 'dentist', time: '14:00', dueDate: TODAY, since: '2026-12-01', source: 'email' }),
+    mission('event', { category: 'other', dueDate: '2026-12-15', source: 'calendar' }),
+    mission('done', { ...long, aliases: ['done-too'] }),
+    mission('cold', { ...long, cold: true, chapter: 'cold' }),
+  ];
+  assert.equal(pick(never, { done: new Map([['done-too', { at: NOW }]]) }), null);
+});
+
+test('not yesterday’s boss: the next one gets its turn', () => {
+  const kitchen = mission('kitchen', { since: '2026-12-01', aliases: ['kitchen-2'] });
+  const laundry = mission('laundry', { since: '2026-12-10' });
+  assert.equal(pick([kitchen, laundry]).id, 'kitchen');
+  assert.equal(pick([kitchen, laundry], { yesterday: { id: 'kitchen-2', ids: ['kitchen-2', 'kitchen'] } }).id, 'laundry');
+  assert.equal(pick([kitchen], { yesterday: { id: 'kitchen', ids: ['kitchen', 'kitchen-2'] } }), null);
+});
+
+const BILLS = [{ title: 'Pay the electricity bill', due: '2026-12-10' }, { title: 'Pay back Kim', due: '2026-12-12' }];
+
+test('picked at 07:00, once, the same on every sync, even when it goes away', () => {
+  const s = server({ now: Date.parse(`${TODAY}T05:30:00Z`) }); // 06:30 in Copenhagen
+  s.post({ reminders: BILLS });
+  assert.equal(s.get().boss, null, 'not before 07:00');
+  s.later(3600000);
+  const boss = s.get().boss;
+  has(boss, { date: TODAY, rule: 'overdue', days: 4, status: 'picked' });
+  assert.equal(s.get().missions.find((m) => m.id === boss.id).title, 'Pay the electricity bill');
+  // A newer, older bill, and the boss gone from the list: still the same boss today
+  s.post({ reminders: [{ title: 'Pay the old debt', due: '2026-11-01' }, BILLS[1]] });
+  s.context.refresh();
+  has(s.get().boss, { id: boss.id, status: 'picked' });
+  assert.ok(!s.get().missions.some((m) => m.id === boss.id));
+});
+
+test('a quiet day has no boss', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Buy milk', due: TODAY + 'T18:00' }] });
+  assert.deepEqual(s.get().boss, { date: TODAY, id: null });
+  assert.equal(s.get().log.days[TODAY]?.boss, undefined);
+});
+
+test('beaten before 22:00: one star less today, and the log says so', () => {
+  const s = server();
+  s.post({ reminders: BILLS });
+  const { boss, stars } = s.get();
+  assert.equal(stars, 2);
+  s.get({ key: KEY, done: `${boss.id}.150.${seconds(TODAY, '13:40')}.paylate` });
+  const after = s.get();
+  has(after.boss, { status: 'beaten', kind: 'paylate' });
+  assert.equal(after.stars, 0, 'its own star, and one more');
+  has(after.log.days[TODAY], { boss: 'beaten', bossKind: 'paylate', paylate: 1 });
+  assert.match(s.post({ events: [] }).text, /^1 mission today$/);
+  // The next day the pardon is over, and the day stays beaten
+  s.later(86400000);
+  const next = s.get();
+  assert.equal(next.stars, 1);
+  assert.equal(next.log.days[TODAY].boss, 'beaten');
+  assert.notEqual(next.boss.id, boss.id);
+});
+
+test('not beaten by 22:00: nothing lost, and it is missed', () => {
+  const s = server();
+  s.post({ reminders: BILLS });
+  const { boss } = s.get();
+  s.later(13 * 3600000 + 30 * 60000); // 22:30 in Copenhagen
+  s.get({ key: KEY, done: `${boss.id}.150.${seconds(TODAY, '21:30')}.paylate` }); // 22:30 in Copenhagen
+  const late = s.get();
+  has(late.boss, { status: 'missed' });
+  assert.equal(late.stars, 1, 'only its own star is gone');
+  has(late.log.days[TODAY], { boss: 'missed', paylate: 1 });
+});
+
+test('a payment that clears by itself beats the boss', () => {
+  const s = server({ mails: [failedMail()] });
+  s.context.refresh();
+  has(s.get().boss, { id: 'mail-f', rule: 'avoided', status: 'picked' });
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '99 kr' }).cleared, 'Musik');
+  has(s.get().boss, { id: 'mail-f', status: 'beaten', kind: 'pay' });
+});
+
+test('the script and the app have the same boss hours', async () => {
+  const { BOSS } = await import('../js/config.js');
+  const { context } = server();
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([BOSS_FROM, BOSS_UNTIL])', context)), [BOSS.from, BOSS.until]);
 });

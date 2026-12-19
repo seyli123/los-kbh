@@ -192,3 +192,49 @@ export function playStatic() {
   whistle.start(start + 0.1);
   whistle.stop(start + length + 0.1);
 }
+
+// The boss goes down: a low thump that drops, a crack of noise on top, and a short ring after it. Made here
+// with Web Audio, as "ambient", and not with Reduce Motion, like the rest.
+export function playHit() {
+  if (!canPlay()) return;
+  const start = audio.currentTime + 0.02;
+  // The thump
+  const thump = audio.createOscillator();
+  const body = audio.createGain();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(150, start);
+  thump.frequency.exponentialRampToValueAtTime(42, start + 0.32);
+  body.gain.setValueAtTime(0.0001, start);
+  body.gain.exponentialRampToValueAtTime(0.55, start + 0.012);
+  body.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+  thump.connect(body).connect(audio.destination);
+  thump.start(start);
+  thump.stop(start + 0.5);
+  // The crack: a short burst of noise, high and bright
+  const length = 0.16;
+  const noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 2;
+  const crack = audio.createBufferSource();
+  crack.buffer = noise;
+  const high = audio.createBiquadFilter();
+  high.type = 'highpass';
+  high.frequency.value = 1800;
+  const snap = audio.createGain();
+  snap.gain.value = 0.35;
+  crack.connect(high).connect(snap).connect(audio.destination);
+  crack.start(start);
+  // The ring, a fifth apart, as the title lands
+  [[440, 0.07], [660, 0.045]].forEach(([frequency, loud]) => {
+    const tone = audio.createOscillator();
+    const level = audio.createGain();
+    tone.type = 'triangle';
+    tone.frequency.value = frequency;
+    level.gain.setValueAtTime(0.0001, start + 0.18);
+    level.gain.exponentialRampToValueAtTime(loud, start + 0.2);
+    level.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
+    tone.connect(level).connect(audio.destination);
+    tone.start(start + 0.18);
+    tone.stop(start + 0.95);
+  });
+}

@@ -7,7 +7,8 @@ import { floatAmounts } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { imageOf, imagesReady } from './images.js';
-import { currentTrip, loadLog, nextPlan } from './missions.js';
+import { bossDay } from './boss.js';
+import { currentTrip, loadBoss, loadLog, nextPlan } from './missions.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
 import { lastRecap } from './recap.js';
@@ -31,8 +32,10 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const today = () => dayOf(new Date());
 
+// The days of my character, with today's boss: { since, days, known }
+export const myDays = () => collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today(), boss: bossDay(loadBoss(), allDone()) });
 export function getStats() {
-  return stats({ ...collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today() }), today: today(), trip: currentTrip(), now: new Date() });
+  return stats({ ...myDays(), today: today(), trip: currentTrip(), now: new Date() });
 }
 
 /* ---------- The quick buttons ---------- */

@@ -59,3 +59,12 @@ export function safe(size, { small = false } = {}) {
 export function icon(name, size = 16, strokeWidth = 2) {
   return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || PATHS.star}</svg>`;
 }
+
+// The daily boss's skull, drawn for this app and filled: the eyes and the nose are holes. `bare` is only the path,
+// to draw inside another drawing. Only our own colours go in.
+const SKULL = 'M12 2.2c-5 0-8.6 3.6-8.6 8.3 0 2.7 1.2 4.6 2.9 5.8v2.6c0 .7.5 1.2 1.2 1.2h1.4v-2.3h1.7v2.3h2.8v-2.3h1.7v2.3h1.4c.7 0 1.2-.5 1.2-1.2v-2.6c1.7-1.2 2.9-3.1 2.9-5.8 0-4.7-3.6-8.3-8.6-8.3zM8.7 9.2a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zm6.6 0a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM12 14.4l1.4 2.4h-2.8z';
+export function skullSvg(colour, size = null, className = 'skull', bare = false) {
+  const path = `<path fill="${colour}" fill-rule="evenodd" d="${SKULL}"/>`;
+  if (bare) return path;
+  return `<svg class="${className}"${size ? ` width="${size}" height="${size}"` : ''} viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+}

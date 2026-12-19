@@ -79,6 +79,7 @@ export const CHARACTER = {
   perPlan: 6,
   perPay: 3,       // a payment mission finished on time
   perLatePay: 5,   // one that was overdue already
+  perBoss: 12,     // the daily boss, instead of what its mission gives (BOSS below)
   quietDays: 14,   // this long without friends is fine
   perQuietDay: 0.5,
 };
@@ -210,3 +211,7 @@ export const LOOKUP = {
   retryMissAfterDays: 14,
   keep: 400,            // addresses to remember
 };
+
+// The daily boss (boss.js): Code.gs picks it at `from` (BOSS_FROM), and it can be beaten until `until` (BOSS_UNTIL).
+// A test compares them. Beating it gives CHARACTER.perBoss Respect and takes `pardon` wanted stars off for that day.
+export const BOSS = { from: '07:00', until: '22:00', pardon: 1 };

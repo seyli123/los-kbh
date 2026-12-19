@@ -171,7 +171,11 @@ export function sampleMissions() {
   // The wanted level when last week began and on Sunday at 20:00, like `weeks` from the Apps Script
   const weekday = (new Date().getDay() + 6) % 7;
   const weeks = { [day(-weekday - 7)]: { start: 3, end: 0, overdue: 0 } };
-  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips, weeks };
+  // Today's boss, like `boss` from the Apps Script: the chore I avoided longest (pickBoss_), from 07:00
+  const hour = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Copenhagen', hour: '2-digit', hourCycle: 'h23' });
+  const laundry = `sample-${today}-laundry`;
+  const boss = hour >= '07' ? { date: dayOf(new Date()), id: laundry, ids: [laundry], rule: 'avoided', days: 3, status: 'picked' } : null;
+  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips, weeks, boss };
 }
 
 // Four weeks of a made-up character, like `log` from the Apps Script: one week with three gym
@@ -192,6 +196,8 @@ export function sampleLog() {
       missions: [4, 3, 5, 2, 4, 3, 2][inWeek],
       ...([1, 4].includes(inWeek) && { pay: 1 }),
       ...(n % 9 === 5 && { plans: 1 }),
+      // The daily boss of the last week: beaten, beaten, beaten, none, missed, beaten
+      ...(i >= -6 && i !== -4 && { boss: i === -5 ? 'missed' : 'beaten' }),
     };
     if (Object.keys(facts).length) days[day(i)] = facts;
   }

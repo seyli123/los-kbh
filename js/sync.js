@@ -72,11 +72,12 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, invites, trips, log, shifts, money, oldKey } from the last sync, or null. oldKey is the
-// last day that my key works, when I have made a new one. `invites` is null from a script without them.
+// { at, missions, upcoming, invites, trips, log, shifts, money, weeks, boss, oldKey } from the last sync, or null. oldKey
+// is the last day that my key works, when I have made a new one. `invites` is null from a script without them.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, invites, trips, log, shifts, money, oldKey }) => write(CACHE_KEY, {
+const keep = ({ missions, upcoming, invites, trips, log, shifts, money, weeks, boss, oldKey }) => write(CACHE_KEY, {
   at: Date.now(), missions, upcoming: upcoming || [], invites: Array.isArray(invites) ? invites : null, trips: trips || [], log: log || null, shifts: shifts || null, money: money || null,
+  weeks: weeks || null, boss: boss || null,
   oldKey: /^\d{4}-\d\d-\d\d$/.test(oldKey) ? oldKey : null,
 });
 

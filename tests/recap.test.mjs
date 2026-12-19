@@ -180,3 +180,17 @@ test('shows once after Sunday at 20:00, also when I first open the app on Tuesda
   assert.equal(dueWeek(at('2026-12-30', '08:00')), null);
   assert.deepEqual(JSON.parse(saved.get('missions.recaps.demo.v1')).list.map((r) => [r.monday, r.continued]), [[MONDAY, true], ['2026-12-21', true]]);
 });
+
+test('the bosses are a line under the objectives, not a seventh one, and their Respect counts once', () => {
+  const plain = recapOf({ monday: MONDAY, days: GOOD, week: { start: 0, end: 0, overdue: 0 } });
+  const withBosses = { ...GOOD };
+  withBosses['2026-12-14'] = { ...GOOD['2026-12-14'], boss: 'beaten', bossKind: 'pay' }; // its payment gives 12, not 3 + 12
+  withBosses['2026-12-15'] = { ...GOOD['2026-12-15'], boss: 'beaten' };
+  withBosses['2026-12-16'] = { ...GOOD['2026-12-16'], boss: 'missed' };
+  const recap = recapOf({ monday: MONDAY, days: withBosses, week: { start: 0, end: 0, overdue: 0 } });
+  assert.equal(recap.objectives.length, 6);
+  assert.equal(recap.passed, plain.passed);
+  assert.deepEqual(recap.bosses, { beaten: 2, of: 3 });
+  assert.equal(recap.respect, plain.respect - 3 + 12 + 12);
+  assert.deepEqual(plain.bosses, { beaten: 0, of: 0 });
+});

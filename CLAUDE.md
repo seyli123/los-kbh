@@ -33,6 +33,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add `images/titles/new-job-offer.png`** |
 | Extra: the weekly recap, "Mission passed" | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: the radio, my Spotify on the Character tab | Built (19 December 2026). `Code.gs` didn't change. **The owner has to make a Spotify app and connect it (`SETUP.md`, section 4)** |
+| Extra: the daily boss | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -321,9 +322,39 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Accepted:** the tokens sit in `localStorage` next to the script's key, with the same risk (see "Security"). They
   can only play, pause and read playlists, and Spotify's Manage apps page takes them away.
 
+## What came after that: the daily boss (19 December 2026)
+
+- **One mission a day is the boss** (`pickBoss_`, `noteBoss_` in `Code.gs`): picked at 07:00 or at the first sync after
+  it, by the rules in `README.md` ("The daily boss"), and kept as `boss:<day>` with its ids, the rule and the days. Picked
+  once: a mission that goes away doesn't make room for another that day. The trigger picks it too, every 30 minutes.
+- **Beaten** (`bossResult_`, `beaten` in `js/boss.js`): finished before 22:00 that day under any of its ids, so also by a
+  payment that cleared, another browser, or arriving. +12 Respect (`CHARACTER.perBoss`) instead of what its mission
+  gives (`bossRespect` in `js/character.js`), and one star less for the rest of the day (`pardon_`, `pardonOf`), also in
+  `count_`, so the notification, `stars` and the recap's Sunday stars have it. The log has `boss` and `bossKind`.
+- **The card** (N1, `bossCard` in `js/boss-screen.js`) is the first thing on the Missions tab, above the trip, and takes
+  the place of the mission's row while it's the boss. Its button opens the sheet (N2), whose button finishes it.
+- **On the map** the mission's blip is a skull with the danger zone, or on the safehouse's other corner without a
+  place. "BOSS IN TOWN" is under the date, and the trip and the pill move down for it (`has-boss`). Every blip has a
+  black outline now.
+- **BOSS DEFEATED** (N3, `#boss-defeated`) instead of MISSION PASSED or the arrival card. After a sync, once a day per
+  browser (`missions.bossSeen.v1`): after "Payments cleared", before the recap. Undoing the boss shows it again next
+  time. `playHit` in `js/effects.js` is made with Web Audio, like the jingle.
+- **The demo** has the laundry as its boss from 07:00, and beaten, missed and quiet days in its log.
+- **Also fixed:** the app didn't keep `weeks` from the answer, so the recap used the stars this browser saw.
+
 ## Decisions
 
 Where these differ from the original brief, these win.
+
+### The daily boss
+
+- **No cold cases** (my call, not in the brief): they're out of the wanted level on purpose, and the oldest one would
+  win "avoided longest" almost every day.
+- **A chore has no time and isn't from the calendar,** so an appointment is never "avoided" or a "deadline". Overdue
+  money doesn't need that: a bill with a time is still a bill.
+- **"From your Gmail" isn't on the card,** because `source` is never shown. Only `via`, as on the card.
+- **"−1 ★" only shows when a star would come off:** not when the boss's own star is the only one.
+- **The time is Copenhagen's,** like the meals: 07:00 to 22:00 there, also abroad.
 
 ### Security
 
@@ -794,6 +825,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The daily boss:** the owner pastes `Code.gs` and deploys a new version. The first boss is picked at 07:00 after that,
+or at the first sync. Not tried for real: the hit sound on the iPhone, a boss beaten by a real Apple Pay purchase, and a
+boss in another browser. In Chromium only, at 390×844 and 320×568, with the demo.
+
 **The radio:** the owner makes a Spotify app, connects it, and picks the stations (`SETUP.md`, section 4). Not tried for
 real: the login from the home screen app (iOS may open Spotify's page or the Spotify app outside it, and then the login
 can't finish there), the real Web API, real covers and their CORS, the `spotify:` link, and the static on the iPhone.
@@ -930,6 +965,10 @@ key or a click from the page doesn't), so `closeOffers` puts it back.
 
 The weekly recap was checked in Chromium at 390×844 and 320×568 with the demo on a Sunday at 20:30: showing at start, the
 rows and the sheets, CONTINUE and then the job offers, not again after a reload, and "Last recap". Not in WebKit.
+
+The daily boss was checked in Chromium at 390×844 and 320×568 with the demo at 13:30 and the real map: the card at the
+top, the sheet, BOSS DEFEATED with the stars going from 2 to 0, not again after a reload, the skull and BOSS IN TOWN on
+the map, and the line in the recap. Not in WebKit.
 
 The radio was checked in Chromium at 390×844 and 320×568 with Spotify faked by `page.route`: the card playing and with
 nothing on, the wheel (hold, slide, let go, RADIO OFF, a tap outside), and the settings (adding up to 7, renaming,

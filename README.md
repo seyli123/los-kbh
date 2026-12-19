@@ -48,7 +48,9 @@ node tools/stamp.mjs
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
 | `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
 | `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
-| `js/sunset.js` | The sunset, striped sun and skyline of the job offers and the weekly recap |
+| `js/sunset.js` | The sunset, striped sun and skyline of the job offers, the weekly recap and the daily boss |
+| `js/boss.js` | The daily boss: whether it's beaten, the time left, why it's the boss, the month and the streak |
+| `js/boss-screen.js` | The boss card at the top of the list and as a sheet from the map, and BOSS DEFEATED |
 | `js/spotify.js` | My Spotify from the phone: the login with PKCE, the tokens, and the Web API |
 | `js/radio.js` | The radio: my playlists as stations, what's on, and the controls |
 | `js/radio-screen.js` | The radio card on the Character tab, and the wheel of stations |
@@ -100,6 +102,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `reward` | number or null | The game's old $, no longer shown. Still sent with `&done=`, so an older script keeps working |
 | `bonus` | number | Optional. Extra for effort, e.g. a long appointment. Not shown either |
 | `payment` | boolean | A bill, debt, subscription or failed payment that can clear by itself. Finishing it counts as `pay`, or `paylate` when it was overdue |
+| `amount` | number or null | The amount in kroner, when it's known. For the daily boss: the bigger one wins a tie |
+| `since` | string or null | `"YYYY-MM-DD"`, when the email came or the reminder was made. For the daily boss: how long I avoided it |
 | `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
@@ -143,13 +147,31 @@ all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
 | Energy | Only about today. 50 at midnight, then 25 + 25 for each meal: breakfast before 11:00, lunch until 15:00, dinner until 22:00 | 25 from 11:00 without breakfast. A later meal, or a second one in the same slot, doesn't count |
 | Sleep | 7 to 9 hours is 100 | It's only about last night |
 | Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
-| Respect | 6 for each finished plan, 3 for each payment, 5 for an overdue one | 0.5 a day, after 14 days without a plan |
+| Respect | 6 for each finished plan, 3 for each payment, 5 for an overdue one, 12 for the daily boss instead of its own | 0.5 a day, after 14 days without a plan |
 
 Behind the character is the skyline of the moment, by the real sun in Copenhagen: sunrise and sunset
 from an hour before to an hour after, day in between, and night.
 
 Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
 weeks in a row give a badge and a glow at 2, 4 and 8.
+
+## The daily boss
+
+At 07:00 (`BOSS_FROM`), or at the first sync after it, the script picks one mission for the day (`pickBoss_`). The first
+rule that finds one wins:
+
+1. Overdue money: a payment mission past its date. The oldest first.
+2. A deadline today or tomorrow: a chore with a date, without a time, not from the calendar.
+3. The chore I avoided longest: overdue since its date, or waiting since it came.
+
+A tie goes to the bigger `amount`, then to the one in "The heat is on". Never plans, meals, the gym, "Clock in", an
+appointment, a cold case, or yesterday's boss. Nothing left: no boss, and "Quiet streets" at the top of the list. It's
+kept as `boss:<day>`, so it's the same in every browser and on every sync, also when its mission goes away.
+
+Finished before 22:00 (`BOSS_UNTIL`) that day, by any route, it's beaten: +12 Respect instead of what the mission gives,
+and one wanted star less for the rest of that day. Not beaten: nothing is lost, and it's a normal mission again. The
+log has `boss` for each day, for the weekly recap ("Bosses beaten 4 / 6") and BOSS DEFEATED ("5 bosses down this month ·
+3-day streak"; a day without a boss doesn't break the streak).
 
 ## Cash
 
@@ -222,7 +244,7 @@ can't set another one, and always as JSON:
 After `newKey`, the old key works for 7 more days. Answers to it also have `oldKey: "2026-12-21"`, the
 last day.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, weeks, images, shifts,
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, weeks, boss, images, shifts,
   home, office, name, job, costs, money, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
@@ -237,12 +259,15 @@ last day.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
     for `office`, `name` and `job` (my employer and the domain of my work email, with a comma).
   - `log` is `{ since, date, days }`, with what counts for the character:
-    `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off } }`. The first eight are
-    how many (`missions`: every mission I finished, but not the gym and meal buttons or a dropped one), `meals` which
-    meals I logged by their time (`breakfast`, `lunch`, `dinner`), `sleep` is in hours, and `off` is `trip`, `free` or
-    `holiday`.
+    `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off, boss, bossKind } }`. The
+    first eight are how many (`missions`: every mission I finished, but not the gym and meal buttons or a dropped one),
+    `meals` which meals I logged by their time (`breakfast`, `lunch`, `dinner`), `sleep` is in hours, `off` is `trip`,
+    `free` or `holiday`, and `boss` is `beaten`, `missed` or `picked`, with the kind of the mission that beat it.
   - `weeks` is `{ "2026-12-14": { start, end, overdue } }`, for the weekly recap: the wanted level when the week began,
     and on Sunday at 20:00 with how many payments were overdue then. The last 10 weeks.
+  - `boss` is today's: `{ date, id, ids, rule, days, status }`, or `{ date, id: null }` on a quiet day, or null before
+    07:00. `rule` is `overdue`, `deadline` or `avoided`, `days` how many (overdue, until the deadline, or waiting), and
+    `status` `picked`, `beaten` (with `at` and `kind`) or `missed`. See "The daily boss".
   - `money` is `{ entries, paydays, revolut }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
     in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `clear` also has `mission`,
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.

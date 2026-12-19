@@ -5,6 +5,7 @@ import { counter, canPlay, playJingle, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { title } from './titles.js';
+import { skull } from './boss-screen.js';
 import { sunset } from './sunset.js';
 
 const box = document.querySelector('#recap');
@@ -54,6 +55,9 @@ function content(recap) {
           </div>
         </div>
         <ul class="recap-rows">${recap.objectives.map(row)}</ul>
+        ${recap.bosses?.of > 0 && html`<p class="recap-bosses" style="--d:${after - ROW_GAP / 2}ms">
+          ${skull(15, '#ff3b47')}<span>Bosses beaten</span><strong>${recap.bosses.beaten} / ${recap.bosses.of}</strong>
+        </p>`}
         <div class="recap-tiles" style="--d:${after}ms">
           <div class="recap-tile respect" style="--color:${STATS.respect.color}">
             <span>${STATS.respect.label}</span><strong data-count="respect">+${recap.respect}</strong>

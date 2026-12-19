@@ -1119,3 +1119,132 @@ p.settings-hint { font-size: 13px; }
 .playlist-row button { color: var(--pink); font-weight: 700; }
 .playlist-row button:disabled { color: var(--star-off); }
 .station-gap { flex: none; width: 44px; }
+
+/* ---------- The daily boss (boss-screen.js) ---------- */
+
+/* The card at the top of the list, and in the sheet from the map */
+.boss-card {
+  --hot: linear-gradient(90deg, #ffb347, #ff6a3c 35%, #ff2e5a 68%, #ff2e88);
+  position: relative; margin-bottom: 22px; overflow: hidden; border-radius: 20px; background: #170a16;
+  border: 1.5px solid #000; box-shadow: 0 0 0 2px #ff3b47, 0 0 26px rgb(255 59 71 / .45), 0 14px 34px rgb(0 0 0 / .5);
+}
+.boss-card.is-sheet { margin: 12px 0 0; box-shadow: 0 0 0 2px #ff3b47, 0 0 18px rgb(255 59 71 / .35); }
+.boss-head { position: relative; height: 100px; border-bottom: 1.5px solid #000; }
+.boss-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.boss-pill {
+  position: absolute; top: 10px; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px;
+  background: #000; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+}
+.boss-tag { left: 10px; }
+.boss-ends { right: 10px; color: #ffd23d; font: 400 15px/1 var(--display); letter-spacing: .06em; }
+.boss-body { padding: 12px 16px 16px; }
+.boss-title {
+  color: #fff; font: 400 36px/1.02 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere;
+  -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
+}
+.boss-why { margin-top: 6px; color: #c7a9b9; font-size: 14px; }
+.boss-facts { margin-top: 12px; }
+.boss-reward { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-top: 12px; font: 400 20px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.boss-amount { color: #ff3b47; font-size: 26px; text-shadow: 0 0 14px rgb(255 59 71 / .8); }
+.boss-respect { color: #b07cff; }
+.boss-star { color: #ffd23d; }
+.boss-time { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; color: #c7a9b9; font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.boss-time span:last-child { color: #fff; font: 400 15px/1 var(--display); letter-spacing: .06em; }
+.boss-bar { height: 10px; margin-top: 7px; overflow: hidden; border-radius: 5px; background: #2a1020; box-shadow: inset 0 0 0 1.5px #000; }
+.boss-bar i {
+  display: block; height: 100%; width: calc(var(--gone) * 100%); border-radius: 5px; box-shadow: inset 0 0 0 1.5px #000;
+  background: linear-gradient(90deg, #ffd23d, #ff8a3c 50%, #ff3b47) 0 0 / calc(100% / max(var(--gone), .01)) 100% no-repeat;
+  transition: width .6s var(--ease);
+}
+.boss-go {
+  width: 100%; height: 56px; margin-top: 16px; border: 2px solid #000; border-radius: 14px; background: var(--hot); color: #1a0610;
+  font: 400 24px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; box-shadow: 3px 3px 0 #000;
+}
+.boss-go:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
+.boss-category { display: inline-flex; align-items: center; gap: 8px; color: #ff3b47; }
+
+/* No boss today */
+.quiet-streets { margin-bottom: 18px; color: #6f6580; font: 400 17px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
+.quiet-streets span { color: #574e66; }
+
+/* Under COPENHAGEN on the map. The trip and the pill move down for it. */
+.boss-in-town { display: inline-flex; align-items: center; gap: 6px; color: #ff3b47; text-shadow: 0 0 10px rgb(255 59 71 / .6); }
+#app.has-boss[data-tab="map"] #trip { top: calc(env(safe-area-inset-top) + 101px); }
+#app.has-boss[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + 107px); }
+#app.has-boss.has-trip[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + 125px); }
+
+/* The map: every blip has a black outline, like a radar icon, and the boss is a skull */
+.blip-dot { border: 2px solid #000; }
+.blip.boss { z-index: 2; width: 56px; height: 56px; }
+.blip.boss.beside { translate: -22px -22px; } /* on the safehouse's other corner */
+/* A black disc with a 4px black outline, the sunset ring around it, and a thin black line and a red glow around that */
+.blip.boss .blip-dot { width: 36px; height: 36px; background: #000; border: 0; box-shadow: 0 0 0 4px #000; }
+.blip.boss .blip-dot::before {
+  content: ""; position: absolute; inset: -9px; z-index: -1; border-radius: 50%;
+  background: conic-gradient(#ffb347, #ff6a3c, #d8203f, #ff2e88, #ff6a3c, #ffb347);
+  box-shadow: 0 0 0 2px #000, 0 0 22px 6px rgb(255 59 71 / .55);
+}
+.blip.boss .skull { width: 24px; height: 24px; filter: drop-shadow(0 0 4px rgb(255 59 71 / .7)); }
+.boss-zone {
+  position: absolute; inset: -14px; border-radius: 50%; pointer-events: none;
+  border: 2px dashed #ff6a3c; box-shadow: 0 0 18px rgb(255 59 71 / .35), inset 0 0 18px rgb(255 59 71 / .25);
+}
+.blip.boss.selected .blip-dot { transform: scale(1.2); }
+@media (prefers-reduced-motion: no-preference) {
+  .boss-zone { animation: boss-zone 2.6s ease-in-out infinite; }
+}
+@keyframes boss-zone { 50% { scale: 1.12; opacity: .55; } }
+
+/* BOSS DEFEATED */
+#boss-defeated {
+  position: absolute; inset: 0; z-index: 10; overflow: hidden; outline: none; cursor: pointer;
+  background: linear-gradient(#24061a, #6e0f35 30%, #d8203f 58%, #ff6a3c 80%, #ffb347);
+}
+.defeated-in {
+  position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 20px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px); text-align: center;
+}
+#boss-defeated .boss-sky { position: absolute; inset: auto 0 0; height: 46%; width: 100%; display: block; } /* the sun low, behind the city */
+.defeated-art { position: relative; width: 170px; height: 170px; display: grid; place-items: center; }
+.defeated-skull { rotate: -12deg; filter: drop-shadow(6px 6px 0 #000); }
+.defeated-slash {
+  position: absolute; left: -12px; right: -12px; top: 50%; height: 14px; margin-top: -7px; rotate: -32deg; border-radius: 7px;
+  background: #fff; box-shadow: 0 0 0 3px #000, 0 0 22px rgb(255 255 255 / .8);
+}
+.defeated-kicker { position: relative; margin-top: 18px; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; text-shadow: 0 1px 3px rgb(0 0 0 / .8); }
+.defeated-title {
+  position: relative; margin-top: 8px; color: #fff; font: 400 64px/.95 var(--display); letter-spacing: .02em; text-transform: uppercase;
+  -webkit-text-stroke: 3px #000; paint-order: stroke fill; text-shadow: 5px 5px 0 #000, 0 0 30px rgb(255 46 136 / .8);
+}
+.defeated-chips { position: relative; display: flex; gap: 12px; margin-top: 22px; }
+.defeated-chip {
+  padding: 9px 14px; border: 2px solid #000; border-radius: 12px; background: #170a16; box-shadow: 3px 3px 0 #000;
+  font: 400 20px/1 var(--display); letter-spacing: .05em; text-transform: uppercase;
+}
+.defeated-chip.respect { color: #b07cff; }
+.defeated-chip.star { color: #ffd23d; }
+.defeated-record {
+  position: relative; margin-top: auto; padding: 10px 16px; border-radius: 20px; background: #000; color: #fff;
+  font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+}
+.defeated-hint { position: relative; margin-top: 10px; color: rgb(255 255 255 / .75); font-size: 12px; }
+.defeated-art { margin-top: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .defeated-slash { animation: slash .32s cubic-bezier(.2, .9, .3, 1) .25s backwards; }
+  .defeated-skull { animation: skull-hit .5s ease-out .25s backwards; }
+  .defeated-title { animation: slam .42s cubic-bezier(.3, 1.6, .5, 1) .45s backwards, shake .32s ease-out .8s; }
+  .defeated-kicker { animation: fade-in .3s .2s backwards; }
+  .defeated-chip { animation: pop .36s var(--spring) backwards; }
+  .defeated-chip.respect { animation-delay: .95s; }
+  .defeated-chip.star { animation-delay: 1.08s; }
+  .defeated-record, .defeated-hint { animation: fade-in .4s 1.3s backwards; }
+}
+@keyframes slash { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes skull-hit { from { scale: 1.25; opacity: 0; } 60% { scale: .94; opacity: 1; } }
+@keyframes slam { from { scale: 2.4; opacity: 0; } }
+@keyframes shake { 20% { translate: -7px 3px; } 40% { translate: 6px -3px; } 60% { translate: -4px 2px; } 80% { translate: 3px -1px; } }
+@keyframes pop { from { scale: 0; opacity: 0; } }
+
+/* The recap: the bosses of the week, under the objectives */
+.recap-bosses { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 10px 2px 2px; border-top: 1px dashed #4a2148; color: var(--muted); font-size: 14px; font-weight: 600; }
+.recap-bosses strong { margin-left: auto; color: #fff; font: 400 19px/1 var(--display); letter-spacing: .03em; }

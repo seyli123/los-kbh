@@ -1,5 +1,7 @@
-import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
-import { addDays, collect, mealSlot } from './character.js';
+import { changeSleep, getStats, myDays, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
+import { addDays, mealSlot } from './character.js';
+import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
+import { bossCard, bossInTown, closeDefeated, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
@@ -19,12 +21,12 @@ import { closeWheel, isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
-  isLocked, isWanted, leaveText, loadLog, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
+  isLocked, isWanted, leaveText, loadBoss, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
-import { read, write } from './storage.js';
+import { read, remove, write } from './storage.js';
 import { sampleMissions } from './sample-data.js';
 import { allDone, complete, drop, getLastPosition, isDone, isPayment, kindOf, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
@@ -85,12 +87,13 @@ openCurrentGame();
 
 function renderHud() {
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  app.classList.toggle('has-boss', Boolean(activeBoss()));
   const left = countLeft(state.missions);
-  render($('#hud-sub'), state.tab === 'map' ? date
+  render($('#hud-sub'), state.tab === 'map' ? html`${date}${activeBoss() && html`<br>${bossInTown()}`}`
     : state.tab === 'character' ? html`Body: ${stageLabel()}`
     : html`${date}<br><span class="left">${left} ${left === 1 ? 'mission' : 'missions'} left</span>`);
 
-  const level = wantedLevel(state.missions);
+  const level = starLevel();
   showStars(level);
   if (!isLive() || getCached()) noteStars(new Date(), level, overduePayments(mondayOf(characterDay())));
 
@@ -200,7 +203,7 @@ function act(action) {
   else if (action === 'cash-undo') undoCash();
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askRecap(); askInvites(); askSalary(); }
+  else if (action === 'cleared-nice') { closeCleared(); askBoss(); askRecap(); askInvites(); askSalary(); }
   else if (action === 'last-recap') showLastRecap();
 }
 
@@ -299,12 +302,83 @@ const overduePayments = (monday) => state.missions
 
 function weekRecap(monday) {
   const sent = (isLive() ? getCached() : sampleMissions()) || {};
-  const { days } = collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: characterDay() });
+  const { days } = myDays();
   return recapOf({
-    monday, days, week: starsOf(monday, sent.weeks), starsNow: wantedLevel(state.missions), overdueNow: overduePayments(monday),
+    monday, days, week: starsOf(monday, sent.weeks), starsNow: starLevel(), overdueNow: overduePayments(monday),
     entries: getLog(), past: pastRecaps(),
   });
 }
+
+/* ---------- The daily boss, see boss.js and boss-screen.js ---------- */
+
+const BOSS_SEEN_KEYS = { demo: 'missions.bossSeen.demo.v1', live: 'missions.bossSeen.v1' }; // the last day BOSS DEFEATED showed
+const bossSeenKey = () => BOSS_SEEN_KEYS[isLive() ? 'live' : 'demo'];
+const bossState = () => bossNow({ boss: loadBoss(), done: allDone(), missions: state.missions });
+const activeBoss = () => { const boss = bossState(); return boss.kind === 'active' ? boss : null; };
+const isBeaten = (m) => { const boss = bossState(); return boss.kind === 'beaten' && bossIds(boss.boss).some((id) => m.ids.includes(id)); };
+// The wanted level: one star less for the rest of the day I beat the boss
+const starLevel = () => Math.max(0, wantedLevel(state.missions) - pardonOf(bossState()));
+// Whether beating it takes a star off: only when there is one besides its own
+const takesStar = (m) => wantedLevel(state.missions.filter((other) => other !== m && !isDone(other.id))) > 0;
+// The amount, for a payment: "642 kr"
+const moneyOf = (m) => ((isPayment(m) || ['bill', 'debt', 'subscription'].includes(m.category)) && /\d/.test(m.cost || '') ? m.cost : null);
+
+// At the top of the list: the boss, or "Quiet streets"
+function bossTop() {
+  const boss = bossState();
+  if (boss.kind === 'quiet') return quietStreets();
+  if (boss.kind !== 'active') return false;
+  return bossCard({ ...boss, money: moneyOf(boss.mission), star: takesStar(boss.mission) });
+}
+
+// The same card as a sheet, from the map or the list, with the place and the way there
+function renderBossSheet(boss) {
+  const m = boss.mission;
+  card.style.setProperty('--color', '#ff3b47');
+  render(card, html`
+    <div class="card-top">
+      ${state.from && html`<button type="button" class="card-back" data-open="${state.from}" aria-label="Back to the ${state.from}">${svg('back', 20, 2.4)}</button>`}
+      <span class="card-category boss-category">${skull(16, '#ff3b47')}Boss</span>
+      <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
+    </div>
+    ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || whenWhere(m), travel: gettingThere(m) } })}`);
+}
+
+// Once a day, when it's beaten: right away when I beat it here, or after a sync when it was beaten by a payment,
+// in another browser, or while the app was closed. After "Payments cleared", before the recap.
+function askBoss() {
+  if (!isFree() || isCashOpen() || state.syncing) return;
+  const boss = bossState();
+  if (boss.kind === 'beaten' && read(bossSeenKey()) !== boss.boss.date) showBossDefeated();
+}
+function showBossDefeated() {
+  const boss = bossState();
+  if (boss.kind !== 'beaten') return;
+  write(bossSeenKey(), boss.boss.date);
+  hideBanner();
+  hideArrival();
+  closeCard();
+  const ids = bossIds(boss.boss);
+  const m = state.missions.find((other) => other.ids.some((id) => ids.includes(id)));
+  openDefeated({
+    title: m?.title || 'Today’s boss', at: boss.at, record: recordText(record(myDays().days, characterDay())),
+    star: wantedLevel(state.missions) > 0,
+  }, { closed: () => { renderHud(); askRecap(); askInvites(); askSalary(); askSleep(); } });
+}
+
+// At 22:00 it's over: the card, the skull and the line under the title go. The clock on the card goes on.
+let bossKind = null;
+setInterval(() => {
+  if (document.hidden) return;
+  const boss = bossState();
+  if (boss.kind !== bossKind) {
+    bossKind = boss.kind;
+    if (state.selectedId !== null && find(state.selectedId)) openCard(state.selectedId);
+    renderHud();
+    renderStory();
+    syncBlips();
+  } else if (boss.kind === 'active') tickBoss(document, boss.boss);
+}, 15000);
 
 /* ---------- Invites, see invites.js and offers.js ---------- */
 
@@ -364,13 +438,16 @@ function askSalary() {
 
 let shownStory = '';
 function renderStory() {
-  const chapters = byChapter(state.missions).map((chapter) => html`
+  const boss = activeBoss();
+  // While it's the boss, its card at the top takes the place of its row
+  const chapters = byChapter(state.missions.filter((m) => m !== boss?.mission)).map((chapter) => html`
     <section class="chapter ${chapter.id}">
       <h2>${TITLES[chapter.id] ? title(chapter.id, chapter.label, 'title-s') : chapter.label}</h2>
       <ul>${chapter.missions.map(row)}</ul>
     </section>`);
   const problem = isLive() && notice(situation());
   const content = html`
+    ${bossTop()}
     ${state.trip && tripStrip(state.trip)}
     ${problem && html`<div class="notice">
       <p>${problem.text}</p>
@@ -498,6 +575,8 @@ function openCard(id) {
   state.from = isPlace(state.selectedId) ? state.selectedId : state.selectedId === id ? state.from : null;
   const swapped = state.selectedId !== null && state.selectedId !== id;
   state.selectedId = id;
+  const boss = activeBoss();
+  if (boss?.mission === m) { renderBossSheet(boss); showCard(swapped); return; }
   const done = isDone(id);
   const category = CATEGORIES[m.category];
   card.style.setProperty('--color', category.color);
@@ -639,7 +718,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -710,13 +789,17 @@ function toggle(id, { arrived = false } = {}) {
   const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
   const payment = m.ids.map(paymentOf).find(Boolean);
   const clear = wasDone && clearOf(m);
+  const isBoss = !wasDone && activeBoss()?.mission === m;
+  const wasBeaten = wasDone && isBeaten(m);
   if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); }
   else { if (payment) notePaid(payment); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
   }
+  if (wasBeaten && !isBeaten(m)) remove(bossSeenKey()); // beaten again, it shows again
   if (wasDone) { hideBanner(); hideArrival(); }
+  else if (isBoss && isBeaten(m)) showBossDefeated(); // instead of MISSION PASSED, also when I arrived
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
   else showBanner('Mission passed', m.title, raisedStat(m, statsBefore));
 }
@@ -783,12 +866,20 @@ function syncBlips() {
   const taken = new Set(onMap.filter((m) => !m.upcoming).map(spotKey));
   const upcoming = byChapter(onMap.filter((m) => m.upcoming)).flatMap((chapter) => chapter.missions)
     .filter((m) => !taken.has(spotKey(m)) && taken.add(spotKey(m)));
+  const boss = activeBoss()?.mission;
   shownBlips = [...onMap.filter((m) => !m.upcoming), ...upcoming]
-    .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
+    .map((m) => (m === boss ? bossBlip(m, m)
+      : { ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
     .concat(places, offerBlips());
+  // A boss without a place sits on the safehouse, on its other corner
+  const home = homeSpot();
+  if (boss && !hasLocation(boss) && home) shownBlips.push(bossBlip(boss, home, true));
   map?.setMissions(shownBlips);
   showReach();
 }
+
+// The boss's skull, at its place or the safehouse's
+const bossBlip = (m, { lat, lng }, beside = false) => ({ ...m, lat, lng, boss: true, beside, icon: iconOf(m), overdue: false, faded: false });
 
 // Invites I haven't decided: a grey "?" at their place, or at the safehouse without one. One per place.
 const offerBlipId = (invite) => { const spot = offerSpot(invite) || homeSpot(); return spot ? `${OFFERS}${spotKey(spot)}` : null; };
@@ -925,6 +1016,7 @@ async function syncNow() {
   state.slow = false;
   showMissions();
   askCleared();
+  askBoss();
   askRecap();
   askInvites();
   askSalary();
@@ -1098,7 +1190,7 @@ async function start() {
   else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
   else explainLocation();
   if (!firstRun) syncNow(); // connecting has just done that
-  if (!isLive()) { askRecap(); askInvites(); } // the demo has no sync to wait for
+  if (!isLive()) { askBoss(); askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();
   const connected = await spotify;
   startRadio();
