@@ -13,7 +13,7 @@ function day(offset) {
 
 export const SAMPLE_HOME = { lat: 55.68658, lng: 12.55742, area: 'Nørrebro' };
 
-// { missions, upcoming, trips }, like the Apps Script sends them
+// { missions, upcoming, invites, trips }, like the Apps Script sends them
 export function sampleMissions() {
   const today = day(0);
   const missions = [
@@ -147,9 +147,28 @@ export function sampleMissions() {
     reward: 400, overdue: false, dueDate: day(6), source: 'email',
   });
   const trips = [{ place: 'Rome', from: day(6), to: day(9) }];
+  // Plans from messages, waiting for a yes or a no. Made up, like the rest. See invites.js.
+  const received = `${today}T08:12:00.000Z`;
+  const invites = [
+    {
+      id: 'offer-dinner', title: 'Dinner at Café Noir', from: 'Robin', app: 'WhatsApp', via: 'WhatsApp · Robin',
+      date: today, time: '19:30', place: 'Café Noir, Elmegade 5', address: null, lat: 55.69087, lng: 12.55786, area: 'Nørrebro',
+      cost: null, amount: null, tip: null, at: received, received: today, status: 'new', askAt: null,
+    },
+    {
+      id: 'offer-concert', title: 'Concert at Musikbox', from: 'Kim', app: 'Instagram', via: 'Instagram · Kim',
+      date: day(2), time: '20:00', place: 'Musikbox, Vesterbrogade 60', address: null, lat: 55.67322, lng: 12.55468, area: 'Vesterbro',
+      cost: '250 kr', amount: 250, tip: null, at: received, received: today, status: 'new', askAt: null,
+    },
+    {
+      id: 'offer-games', title: 'Board games at Alex’s', from: 'Alex', app: 'Messages', via: 'Messages · Alex',
+      date: day(1), time: null, place: 'Alex’s place', address: null, lat: null, lng: null, area: null,
+      cost: null, amount: null, tip: null, at: received, received: today, status: 'new', askAt: null,
+    },
+  ];
   // A new id each day, so tomorrow's demo starts unfinished.
   const fresh = (list) => list.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
-  return { missions: fresh(missions), upcoming: fresh(upcoming), trips };
+  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips };
 }
 
 // Four weeks of a made-up character, like `log` from the Apps Script: one week with three gym

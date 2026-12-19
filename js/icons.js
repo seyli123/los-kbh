@@ -33,6 +33,8 @@ const PATHS = {
   target: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4"/><path d="M12 18v4"/><path d="M2 12h4"/><path d="M18 12h4"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  pin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  question: '<path d="M8.6 8.4a3.5 3.5 0 0 1 6.8 1.1c0 2.4-3.4 3.1-3.4 5.3"/><path d="M12 19h.01"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 };

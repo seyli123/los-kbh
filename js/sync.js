@@ -14,9 +14,13 @@ const MINE = { home: 'missions.home.v1', office: 'missions.office.v1', name: 'mi
 // Changes of my cash: { id: entry }. They wait here until the script has answered. In the demo they stay.
 const MONEY_KEYS = { demo: 'missions.money.demo.v1', live: 'missions.money.v1' };
 const SLEPT_KEYS = { demo: 'missions.slept.demo.v1', live: 'missions.slept.v1' };
+// What I decided about invites: { id: { status, at, before, unsent } }. They wait here until the script has
+// answered with `invites`. In the demo they stay.
+const DECISION_KEYS = { demo: 'missions.invites.demo.v1', live: 'missions.invites.v1' };
 const UNSENT_KEY = 'missions.unsent.v2';
 const SEND_AT_ONCE = 40; // ids, to keep the address short
 const MONEY_AT_ONCE = 10;
+const INVITES_AT_ONCE = 20; // like INVITES_AT_ONCE in Code.gs
 const IMAGE_TIMEOUT = 120000; // they can be 15 MB
 const FETCH_TIMEOUT = 30000; // a sleeping Apps Script can take a while to wake up
 const ADDRESS = /^https:\/\/script\.google\.com\/(?:macros(?:\/u\/\d+)?|a\/macros\/[\w.-]+|a\/[\w.-]+\/macros)\/s\/[\w-]+\/exec$/;
@@ -36,6 +40,7 @@ export function forget() {
   Object.values(MINE).forEach(remove);
   remove(SLEPT_KEYS.live);
   remove(MONEY_KEYS.live);
+  remove(DECISION_KEYS.live);
   forgetPlaces();
 }
 
@@ -67,11 +72,11 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, trips, log, shifts, money, oldKey } from the last sync, or null. oldKey is the
-// last day that my key works, when I have made a new one.
+// { at, missions, upcoming, invites, trips, log, shifts, money, oldKey } from the last sync, or null. oldKey is the
+// last day that my key works, when I have made a new one. `invites` is null from a script without them.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, trips, log, shifts, money, oldKey }) => write(CACHE_KEY, {
-  at: Date.now(), missions, upcoming: upcoming || [], trips: trips || [], log: log || null, shifts: shifts || null, money: money || null,
+const keep = ({ missions, upcoming, invites, trips, log, shifts, money, oldKey }) => write(CACHE_KEY, {
+  at: Date.now(), missions, upcoming: upcoming || [], invites: Array.isArray(invites) ? invites : null, trips: trips || [], log: log || null, shifts: shifts || null, money: money || null,
   oldKey: /^\d{4}-\d\d-\d\d$/.test(oldKey) ? oldKey : null,
 });
 
@@ -91,6 +96,11 @@ const moneyKey = () => MONEY_KEYS[isLive() ? 'live' : 'demo'];
 export const getMoneyChanges = () => read(moneyKey()) || {};
 export const noteMoney = (id, entry) => write(moneyKey(), { ...getMoneyChanges(), [id]: entry });
 
+// What I decided about invites here, see invites.js
+const decisionKey = () => DECISION_KEYS[isLive() ? 'live' : 'demo'];
+export const getDecisions = () => read(decisionKey()) || {};
+export const setDecisions = (decisions) => write(decisionKey(), decisions);
+
 // Sends what I finished, and gets the missions and the game: my cash, and what is finished
 // on today's list. Safari and the home screen app each have their own storage, so without
 // the script they would be two different games.
@@ -105,6 +115,7 @@ export async function sync() {
   let result;
   let mineWaits;
   let moneyWaits;
+  let invitesWait;
   do {
     const sending = toTell().slice(0, SEND_AT_ONCE);
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
@@ -113,6 +124,8 @@ export async function sync() {
     if (slept?.unsent) extra.sleep = `${slept.day}.${slept.hours}`;
     const money = Object.entries(read(MONEY_KEYS.live) || {}).slice(0, MONEY_AT_ONCE);
     if (money.length) extra.money = JSON.stringify(money.map(([id, entry]) => ({ ...entry, id })));
+    const decisions = Object.entries(read(DECISION_KEYS.live) || {}).filter(([, d]) => d.unsent).slice(0, INVITES_AT_ONCE);
+    if (decisions.length) extra.invite = decisions.map(([id, d]) => `${id}.${d.status}.${Math.floor(Date.parse(d.at) / 1000)}`).join(',');
     result = await request({ url, key }, sending.map(([id, change]) => [id, knowsAll ? change : withoutKind(change)]), extra);
     const now = getSettings();
     if (now.url !== url || now.key !== key) return null; // reconnected in the meantime
@@ -132,6 +145,14 @@ export async function sync() {
       write(MONEY_KEYS.live, waiting);
       moneyWaits = Object.keys(waiting).length > 0;
     }
+    // The answer has what I decided now, so those are done here. An older script has no invites: they wait.
+    invitesWait = false;
+    if (Array.isArray(result.invites)) {
+      const waiting = read(DECISION_KEYS.live) || {};
+      for (const [id, d] of decisions) if (JSON.stringify(waiting[id]) === JSON.stringify(d)) delete waiting[id];
+      write(DECISION_KEYS.live, waiting);
+      invitesWait = Object.values(waiting).some((d) => d.unsent);
+    }
     // An older version of the script has no game. Then the changes wait for the new one.
     if (!Number.isFinite(result.cash)) return result;
     const understood = (id, change) => (knowsAll && result.log) || (!isExtra(id) && change === withoutKind(change));
@@ -142,7 +163,7 @@ export async function sync() {
     }
     write(UNSENT_KEY, left);
     knowsAll = Boolean(result.log);
-  } while (mineWaits || moneyWaits || toTell().length);
+  } while (mineWaits || moneyWaits || invitesWait || toTell().length);
   // Everything is sent, so the script's game is complete, except for what an older one can't take.
   const held = Object.entries(getUnsent()).filter(([id, change]) => isExtra(id) && change).reduce((sum, [id]) => sum + (liveDone()[id]?.reward || 0), 0);
   updateLiveGame({ cash: result.cash + held, done: result.done, since: result.log && startOf(result.log.date) }, [...result.missions, ...(result.upcoming || []).filter((m) => m.id.startsWith('pay-'))].flatMap((m) => [m.id, ...(m.aliases || [])]));

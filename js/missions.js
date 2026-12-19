@@ -2,6 +2,7 @@
 import { addDays, dayOf } from './character.js';
 import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
+import { acceptedHere } from './invites.js';
 import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped } from './store.js';
@@ -10,7 +11,11 @@ import { getCached, getHome, getMine, isLive } from './sync.js';
 
 // What we have right now: the last sync, or the demo. sync() in sync.js fetches new ones.
 export function loadMissions() {
-  const { missions = [], upcoming = [] } = (isLive() ? getCached() : sampleMissions()) || {};
+  const sent = (isLive() ? getCached() : sampleMissions()) || {};
+  // An invite I said I'm in on here is a plan at once, also before the script knows.
+  const accepted = acceptedHere();
+  const missions = [...(sent.missions || []), ...accepted.missions];
+  const upcoming = [...(sent.upcoming || []), ...accepted.upcoming];
   return onlyNext([
     // When I have to leave home can be on another day than the flight.
     ...missions.map((m) => (m.travel?.departs && !m.overdue ? comingUp(m) : normalise(m))).filter(Boolean),

@@ -30,6 +30,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: missions from WhatsApp | Built (15 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions WhatsApp`** |
 | Extra: Revolut notifications, one purchase from Wallet and Revolut, the Revolut balance, messages from any app | Built (16 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions Revolut` and the `Missions Messages` automations** |
 | Extra: Energy as a daily stat, from breakfast, lunch and dinner | Built (19 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add `images/titles/new-job-offer.png`** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -248,6 +249,26 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **A clear by a Revolut payment** has `via: "revolut"`, and the app says "Revolut match".
 - **Messages from any app:** `Missions Messages` sends `app` too (at most 30 characters), and `via` is "<app> · <from>",
   or "Message · <from>" without it. `checkSetup` says "Messages: ...".
+
+## What came after that: invites (19 December 2026)
+
+- **Plans from messages are invites,** not missions (`kind: 'invite'` in `chat`, `buildInvites_`). Errands, payments and
+  replies from messages, and plans from emails, the calendar and reminders, stay missions.
+- **The statuses** are kept one property each, `invite:<id>` with "maybe 2026-12-19T09:00:00.000Z", like `done:`. `in`
+  makes the item a `plan` with the same id (`chatItems_`), `maybe` comes back the next day at 10:00 (`askAt`), `pass` is
+  gone. `&invite=` sets them, `new` takes one back. Over after its day, or 7 days after it came (`isExpired_`).
+- **One invite per plan** (`isSimilarPlan_`): the same sender and day, and at least half of the shorter title's words.
+- **The job offer screen** (`js/offers.js`, `#offers`): after "Payments cleared", before the other questions. One card
+  at a time with two behind it, PASS, MAYBE, I'M IN, swiping, "JOB ACCEPTED", Undo for 5 seconds (`#offer-undo`), and
+  "Reply in <App>" with the app's link (`MESSAGE_APPS` in `js/config.js`). "Skip all" doesn't ask again until a maybe
+  comes back (`missions.offers.seen.v1`).
+- **Decisions wait in `missions.invites.v1`** until an answer has `invites`, and one I'm in on is a mission at once
+  (`acceptedHere`), also offline. Each keeps a copy of its invite, so Undo works after the script has forgotten it.
+- **Clashes** (`clashOf`): a trip that day, a working day's hours (`shifts.to`, new in the answer), or anything with a
+  time within 2 hours. The chips are the clash, "+6 Respect", and "~ −250 kr" only when the line has an amount.
+- **On the map:** a grey "?" at its place, or on the safehouse's corner without one. Tapping opens those job offers.
+- **The title image** `images/titles/new-job-offer.png` is the owner's. Until it's there the text stands in, and the
+  app asks for the file each time it opens the screen (a 404 in the console). Run `node tools/stamp.mjs` after adding it.
 
 ## Decisions
 
@@ -722,6 +743,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Invites:** the owner pastes `Code.gs`, deploys a new version, and adds the title image. Not tried for real: a plan
+from a real message, swiping on the iPhone, the reply links (`whatsapp://`, `sms:` and the others), and a decision made
+offline. In Playwright's Chromium only; WebKit wasn't tried.
+
 **Revolut and messages from any app:** the owner pastes `Code.gs`, deploys a new version, and makes `Missions Revolut`
 and one `Missions Messages` automation per app. Not tried for real: the Notification trigger and what its Title and Body
 are (for Revolut, and for a group in each app), whether one automation can cover several apps, a Revolut notification
@@ -837,6 +862,11 @@ store and a payment, Reduce Motion, arriving, undoing and arriving again. The ma
 
 Revolut and messages from any app were checked with the tests in `tests/code.test.mjs`, with the real `Code.gs`, and the
 Revolut balance line on the Cash screen in the demo, in Chromium at 390×844. Not with a real notification.
+
+Invites were checked in Chromium at 390×844 and 320×568 with the demo's three made-up invites: the screen at start, the
+clash and money chips, I'M IN and "JOB ACCEPTED", a swipe to pass, Undo, Maybe, Skip all, the mission on the list, the
+"?" blips and tapping one, and a maybe coming back the next day at 10:00. Playwright's own click can scroll `#app` (a
+key or a click from the page doesn't), so `closeOffers` puts it back.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

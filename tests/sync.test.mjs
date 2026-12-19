@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
 
-const { connect, forget, getCached, getHome, getMine, getSettings, getMoneyChanges, getSlept, noteChange, noteMoney, parseConnection, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
+const { connect, forget, getCached, getDecisions, getHome, getMine, getSettings, getMoneyChanges, getSlept, noteChange, noteMoney, parseConnection, setDecisions, setHome, setMine, setSlept, sync } = await import('../js/sync.js');
 const { allDone, complete, drop, getCash, isDone, isDropped, openGame, undo } = await import('../js/store.js');
 
 const URL_ = 'https://script.google.com/macros/s/made-up/exec';
@@ -383,4 +383,20 @@ test('forgetting the connection also forgets my cash', () => {
   setMine('costs', '[]');
   forget();
   assert.ok(![...saved.keys()].some((k) => /money|costs/.test(k)));
+});
+
+test('sends what I decided about invites until the script has it, and forgets it with the connection', async () => {
+  const at = '2026-12-14T08:00:00.000Z';
+  setDecisions({ 'chat-a': { status: 'in', at, unsent: true }, 'chat-b': { status: 'pass', at, unsent: true } });
+  await sync();
+  assert.deepEqual(Object.keys(getDecisions()), ['chat-a', 'chat-b'], 'an older script has no invites: they wait');
+  let sent = null;
+  answer = (params) => { sent = params.invite; return { ...script(params), invites: [] }; };
+  await sync();
+  assert.equal(sent, 'chat-a.in.1797235200,chat-b.pass.1797235200');
+  assert.deepEqual(getDecisions(), {});
+  assert.deepEqual(getCached().invites, []);
+  setDecisions({ 'chat-c': { status: 'maybe', at, unsent: true } });
+  forget();
+  assert.ok(![...saved.keys()].some((k) => k.startsWith('missions.invites')));
 });

@@ -819,3 +819,114 @@ p.settings-hint { font-size: 13px; }
 @media (prefers-reduced-motion: no-preference) {
   #cleared:not([hidden]) .cleared-in { animation: rise .45s var(--ease) both; }
 }
+
+/* ---------- Job offers: invites from messages, see offers.js ---------- */
+
+#offers {
+  --sunset: linear-gradient(90deg, #ffd23d, #ff8a3c 38%, #ff2e88 72%, #b07cff);
+  --kicker: #ffa53a;
+  position: absolute; inset: 0; z-index: 9; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  background: radial-gradient(120% 60% at 50% 0%, #5a1d4f 0%, #2a1240 45%, #120a1c 80%) #120a1c;
+}
+#offers::-webkit-scrollbar { display: none; }
+/* Room at the bottom for Undo, so the buttons can be scrolled above it */
+.offers-in { position: relative; min-height: 100%; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 20px) var(--gutter) calc(env(safe-area-inset-bottom) + 92px); }
+#offers:focus { outline: none; }
+.offers-top { display: flex; align-items: center; gap: 12px; }
+.offers-kicker { flex: 1; min-width: 0; color: var(--kicker); font-size: 12px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
+#offers-title { margin-top: 2px; line-height: 1; white-space: nowrap; }
+.offers-title-text {
+  display: inline-block; color: #fff; font: 400 46px/1 var(--display); letter-spacing: .01em; text-transform: uppercase;
+  -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000, 0 0 22px rgba(255, 46, 136, .55);
+}
+.offers-title-image { display: block; width: auto; height: 46px; max-width: 100%; object-fit: contain; object-position: left; filter: drop-shadow(0 0 16px rgba(255, 46, 136, .55)); }
+.offers-dashes { display: flex; gap: 4px; }
+.offers-dashes span { width: 14px; height: 4px; border-radius: 2px; background: rgb(255 255 255 / .15); }
+.offers-dashes .now { width: 22px; background: var(--sunset); }
+.offers-close { flex: none; width: 44px; height: 44px; margin: -12px -12px -12px 0; display: grid; place-items: center; color: var(--muted); border-radius: 50%; }
+
+.offers-stack { position: relative; display: grid; margin-top: 20px; transition: opacity .2s; }
+#offers.accepting .offers-stack { opacity: .12; }
+.offer {
+  grid-area: 1 / 1; position: relative; min-width: 0; overflow: hidden; background: #170d22; border: 1.5px solid #4a2148; border-radius: 22px;
+  box-shadow: 0 24px 50px rgb(0 0 0 / .55), 0 6px 14px rgb(0 0 0 / .4); touch-action: pan-y; user-select: none; -webkit-user-select: none;
+}
+.offer.behind { pointer-events: none; transform-origin: 50% 100%; }
+.offer.behind-1 { transform: rotate(3deg) translateY(10px) scale(.97); opacity: .55; filter: brightness(.7); }
+.offer.behind-2 { transform: rotate(-2deg) translateY(18px) scale(.94); opacity: .3; filter: brightness(.55); }
+.offer.front { z-index: 1; cursor: grab; }
+.offer.front.pulling { transition: none; cursor: grabbing; }
+.offer.front:not(.pulling) { transition: transform .25s var(--ease); }
+/* While it's pulled: pink to the right, grey to the left */
+.offer.front::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: calc(var(--pull, 0) * var(--pull, 0) * .45);
+  background: color-mix(in srgb, #ff2e88 calc((var(--pull, 0) + 1) * 50%), #8c8599);
+}
+.offer-head { position: relative; height: 118px; }
+.offer-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.offer-kind {
+  position: absolute; top: 12px; left: 14px; color: transparent; font: 400 15px/1 var(--display); letter-spacing: .14em; text-transform: uppercase;
+  -webkit-text-stroke: 1.2px #fff;
+}
+.offer-app { position: absolute; top: 10px; right: 12px; padding: 5px 10px; border-radius: 12px; background: #000; color: var(--app); font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offer-avatar {
+  position: absolute; top: 84px; left: 18px; z-index: 1; width: 66px; height: 66px; padding: 3px; border-radius: 50%;
+  background: linear-gradient(160deg, #ffd23d, #ff8a3c 35%, #ff2e88 70%, #b07cff);
+}
+.offer-avatar span { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 50%; background: #170d22; color: #fff; font: 400 30px/1 var(--display); }
+.offer-body { padding: 40px 18px 18px; }
+.offer-from { color: #b9a9c6; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.offer-title {
+  margin-top: 4px; color: #fff; font: 400 34px/1.08 var(--display); letter-spacing: .01em; overflow-wrap: anywhere;
+  -webkit-text-stroke: 1.5px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
+}
+.offer-rows { display: grid; gap: 8px; margin-top: 14px; padding: 0; list-style: none; font-size: 14px; }
+.offer-rows li { display: flex; align-items: flex-start; gap: 9px; color: var(--text); overflow-wrap: anywhere; }
+.offer-rows .icon { flex: none; margin-top: 1px; color: #ffa53a; }
+.offer-rows b { color: var(--muted); font-weight: 600; }
+.offer-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.chip { padding: 5px 10px; border-radius: 12px; border: 1.5px solid currentColor; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; overflow-wrap: anywhere; }
+.chip.clash { color: #ffd23d; background: rgb(255 210 61 / .08); }
+.chip.respect { color: #b07cff; box-shadow: 0 0 12px rgb(176 124 255 / .45); text-shadow: 0 0 8px rgb(176 124 255 / .55); }
+.chip.cost { color: var(--minus); text-shadow: var(--minus-glow); }
+
+.offers-buttons { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 10px; margin-top: 26px; }
+.offer-button { min-height: 54px; border-radius: 14px; font: 400 19px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
+.offer-button.pass { background: #1b1226; border: 1.5px solid rgb(255 255 255 / .2); color: var(--muted); }
+.offer-button.maybe { border: 1.5px solid #ffa53a; color: #ffa53a; }
+.offer-button.in { background: var(--sunset); color: #170d22; box-shadow: 0 0 22px rgba(255, 46, 136, .5); }
+.offer-button:active { transform: scale(.97); }
+.offers-hint { margin-top: 12px; color: var(--muted); font-size: 12px; text-align: center; letter-spacing: .04em; }
+.offers-reply { align-self: center; margin-top: 6px; padding: 10px 12px; color: var(--app); font-size: 14px; font-weight: 700; text-decoration: none; }
+.offers-foot { margin-top: auto; padding-top: 14px; color: var(--muted); font-size: 12px; line-height: 1.45; text-align: center; }
+.offers-skip { align-self: center; min-height: 44px; margin-top: 4px; padding: 0 16px; color: var(--text); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.offers-flash { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; }
+.offers-flash[data-color="in"] { background: radial-gradient(circle at 70% 45%, rgba(255, 46, 136, .55), transparent 70%); }
+.offers-flash[data-color="pass"] { background: radial-gradient(circle at 30% 45%, rgba(150, 140, 165, .45), transparent 70%); }
+.offers-accepted { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; }
+.offers-accepted.show { opacity: 1; visibility: visible; }
+.offers-accepted strong {
+  padding: 10px 20px; border: 4px solid #ff2e88; border-radius: 14px; transform: rotate(-8deg); background: rgb(18 10 28 / .85);
+  color: #ffd23d; font: 400 clamp(30px, 11vw, 48px)/1 var(--display); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap;
+  text-shadow: 3px 3px 0 #000, 0 0 24px rgba(255, 46, 136, .7);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #offers:not([hidden]) .offers-in { animation: rise .45s var(--ease) both; }
+  .offers-accepted.show strong { animation: slam .45s var(--ease); }
+}
+
+/* Undo, for 5 seconds, also after the screen has closed */
+#offer-undo { position: absolute; left: var(--gutter); right: var(--gutter); bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 11; opacity: 0; visibility: hidden; transform: translateY(10px); transition: opacity .2s, transform .2s, visibility 0s .2s; }
+#offer-undo.show { opacity: 1; visibility: visible; transform: none; transition: opacity .2s, transform .2s; }
+.offer-undo-in { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; background: #22152f; border: 1px solid #4a2148; border-radius: 16px; box-shadow: 0 12px 30px rgb(0 0 0 / .5); }
+.offer-undo-in p { flex: 1; min-width: 0; font-size: 13px; }
+.offer-undo-in b { display: block; font-weight: 700; }
+.offer-undo-in span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offer-undo-in button { flex: none; min-width: 64px; min-height: 44px; color: #ffa53a; font: 400 17px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; }
+.offer-undo-time { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: linear-gradient(90deg, #ffd23d, #ff2e88); transform-origin: left; }
+#offer-undo.show .offer-undo-time { animation: shrink var(--time) linear forwards; }
+@keyframes shrink { to { transform: scaleX(0); } }
+
+/* The "?" of an invite on the map */
+.blip.invite.beside { translate: 20px -20px; } /* at the safehouse, on its corner */
+.blip.invite .blip-dot { background: #6d6478; color: #fff; box-shadow: 0 0 0 2px rgb(255 255 255 / .35), 0 4px 12px rgb(0 0 0 / .5); }

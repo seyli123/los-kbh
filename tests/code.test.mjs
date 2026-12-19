@@ -1693,7 +1693,7 @@ test('tells the next working days, without holidays, trips and days off', () => 
     { title: 'In Rome', start: '2026-12-21', end: '2026-12-22T23:59', allDay: 'Yes' },
     { title: 'Day off', start: '2026-12-23', allDay: 'Yes' },
   ] });
-  assert.deepEqual(s.get().shifts, { from: '09:00', days: [
+  assert.deepEqual(s.get().shifts, { from: '09:00', to: '17:00', days: [
     '2026-12-18', '2026-12-28', '2026-12-29', '2026-12-30', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-11',
   ] });
   assert.deepEqual(server().get().shifts.days, [], 'without a job');
@@ -2208,31 +2208,131 @@ test('reads when, in English, French and Danish, from the day the message came',
   for (const words of ['', '-', 'none', '?', 'anytime']) assert.deepEqual(when(words), { date: null, time: null }, JSON.stringify(words));
 });
 
-test('a WhatsApp plan becomes a mission, greyed out until its day', () => {
+test('a plan from a message is an invite, and only "in" makes it a mission', () => {
   const s = server();
-  has(chat(s, 'MISSION | plans | Friday at 7 | Café Noir | Dinner with Robin'), { ok: true, mission: 'Dinner with Robin', isNew: true });
+  has(chat(s, 'MISSION | plans | Friday at 7 | Café Noir | Dinner with Robin'), { ok: true, mission: 'Dinner with Robin', isNew: true, invite: true });
   const got = s.get();
-  assert.equal(got.missions.length, 0);
-  has(got.upcoming[0], {
-    title: 'Dinner with Robin', category: 'plans', dueDate: '2026-12-18', time: '19:00', chapter: 'evening',
-    place: 'Café Noir', address: 'Café Noir', via: 'WhatsApp · Robin', source: 'chat', tip: 'Say yes, then show up on time.',
+  assert.deepEqual([got.missions.length, got.upcoming.length], [0, 0], 'not a mission yet');
+  assert.equal(got.invites.length, 1);
+  const [invite] = got.invites;
+  has(invite, {
+    title: 'Dinner with Robin', from: 'Robin', app: 'WhatsApp', via: 'WhatsApp · Robin', date: '2026-12-18', time: '19:00',
+    place: 'Café Noir', address: 'Café Noir', status: 'new', askAt: null, cost: null, amount: null,
   });
-  // On its day it counts, and finishing it is a plan for my character.
+  assert.ok(invite.id.startsWith('chat-'));
+  // I'm in: a plan like any other, greyed out until its day, with the same id
+  const answer = s.get({ key: KEY, invite: `${invite.id}.in.${Math.floor(NOW / 1000)}` });
+  assert.deepEqual(answer.invites, []);
+  has(answer.upcoming[0], { id: invite.id, title: 'Dinner with Robin', category: 'plans', dueDate: '2026-12-18', time: '19:00', via: 'WhatsApp · Robin', source: 'chat' });
   s.later(4 * 86400000);
   const [mission] = s.get().missions;
-  has(mission, { title: 'Dinner with Robin', overdue: false });
-  assert.ok(mission.id.startsWith('chat-'));
-  const answer = s.get({ key: KEY, done: `${mission.id}.0.${Math.floor((NOW + 4 * 86400000) / 1000)}.plans` });
-  has(answer, { left: 0 });
-  assert.equal(answer.done[mission.id].kind, 'plans');
+  has(mission, { id: invite.id, overdue: false });
+  // Finishing it is a plan for my character: +6 Respect in the app
+  const done = s.get({ key: KEY, done: `${mission.id}.0.${Math.floor((NOW + 4 * 86400000) / 1000)}.plans` });
+  has(done, { left: 0 });
+  assert.equal(done.done[mission.id].kind, 'plans');
+});
+
+test('errands, payments and replies from messages stay missions', () => {
+  const s = server();
+  chat(s, 'MISSION | errand | today | | Bring the ladder back');
+  chat(s, 'MISSION | payment | today | | Pay Alex back 120 kr');
+  chat(s, 'MISSION | reply | | | ', 'Kim');
+  const got = s.get();
+  assert.deepEqual(got.invites, []);
+  assert.deepEqual(got.missions.map((m) => m.title).sort(), ['Bring the ladder back', 'Pay Alex back 120 kr', 'Reply to Kim']);
+  assert.ok(chatItems(s).every((item) => item.kind !== 'invite'));
+});
+
+test('maybe comes back the next day at 10:00, pass is gone for good', () => {
+  const s = server();
+  chat(s, 'MISSION | plans | Saturday | | Board games', 'Alex');
+  chat(s, 'MISSION | plans | Saturday | | Sauna', 'Kim');
+  const [games, sauna] = s.get().invites;
+  const answer = s.get({ key: KEY, invite: `${games.id}.maybe.${Math.floor(NOW / 1000)},${sauna.id}.pass` });
+  assert.deepEqual(answer.invites.map((i) => [i.title, i.status, i.askAt]), [['Board games', 'maybe', '2026-12-15T09:00:00.000Z']]);
+  // Monday 08:00 UTC is 09:00 in Copenhagen, so Tuesday 10:00 there is 09:00 UTC.
+  assert.deepEqual(answer.missions.concat(answer.upcoming), []);
+  // Another message about the sauna doesn't bring it back
+  has(chat(s, 'MISSION | plans | Saturday at 6 | | sauna!', 'Kim'), { isNew: false, invite: true });
+  assert.deepEqual(s.get().invites.map((i) => i.title), ['Board games']);
+  // Undo: "new" takes a decision back
+  assert.deepEqual(s.get({ key: KEY, invite: `${sauna.id}.new` }).invites.map((i) => [i.title, i.status]), [['Board games', 'maybe'], ['Sauna', 'new']]);
+  // Only what the script knows, and only these four words
+  s.get({ key: KEY, invite: 'chat-unknown1.in,mail-abc.in,' + `${games.id}.yes,${games.id}.in.x` });
+  assert.ok(![...s.props.keys()].some((k) => /unknown|mail-abc/.test(k)));
+  assert.equal(s.props.get(`invite:${games.id}`).split(' ')[0], 'maybe');
+});
+
+test('an invite I never decided on expires after its day, or 7 days after it came', () => {
+  const s = server();
+  chat(s, 'MISSION | plans | tomorrow at 8 | | Drinks', 'Alex');
+  chat(s, 'MISSION | plans | | | Climbing some time', 'Kim');
+  assert.equal(s.get().invites.length, 2);
+  s.later(86400000);
+  assert.equal(s.get().invites.length, 2, 'on its day it still counts');
+  s.later(86400000);
+  assert.deepEqual(s.get().invites.map((i) => i.title), ['Climbing some time']);
+  s.later(5 * 86400000);
+  const got = s.get();
+  assert.deepEqual(got.invites, [], 'the one without a day, a week later');
+  assert.deepEqual([got.missions.length, got.stars], [0, 0], 'nothing is lost');
+  // A maybe expires too, and the script forgets what I said about it once the invite is gone
+  const t = server();
+  chat(t, 'MISSION | plans | tomorrow | | Brunch', 'Robin');
+  const [brunch] = t.get().invites;
+  t.get({ key: KEY, invite: `${brunch.id}.maybe` });
+  t.later(2 * 86400000);
+  assert.deepEqual(t.get().invites, []);
+  t.later(10 * 86400000);
+  chat(t, 'MISSION | errand | | | Buy milk', 'Robin', '2026-12-26T09:00:00+01:00');
+  t.context.refresh();
+  assert.ok(![...t.props.keys()].some((k) => k.startsWith('invite:')));
+});
+
+test('two messages about the same plan are one invite', () => {
+  const s = server();
+  has(chat(s, 'MISSION | plans | Friday | | Dinner', 'Robin'), { isNew: true });
+  s.later(3 * 3600000);
+  has(chat(s, 'MISSION | plans | Friday at 7 | Café Noir | dinner at Café Noir', 'robin', `${TODAY}T12:00:00+01:00`), { isNew: false, invite: true });
+  const [invite] = s.get().invites;
+  has(invite, { title: 'Dinner', time: '19:00', place: 'Café Noir', date: '2026-12-18' }, 'and the second one fills in the time and place');
+  // Another sender, another day or another plan is another invite
+  has(chat(s, 'MISSION | plans | Friday | | Dinner', 'Alex', `${TODAY}T12:00:00+01:00`), { isNew: true });
+  has(chat(s, 'MISSION | plans | Saturday | | Dinner', 'Robin', `${TODAY}T12:00:00+01:00`), { isNew: true });
+  has(chat(s, 'MISSION | plans | Friday | | Drinks', 'Robin', `${TODAY}T12:00:00+01:00`), { isNew: true });
+  assert.equal(s.get().invites.length, 4);
+});
+
+test('an invite keeps what it costs, if the line says, and never the message', () => {
+  const s = server();
+  s.post({ from: 'Kim', verdict: 'MISSION | plans | Friday at 8 | Musikbox | Concert 250 kr', time: ARRIVED, app: 'Instagram', text: 'The whole message' });
+  const [item] = chatItems(s);
+  assert.deepEqual(Object.keys(item).sort(), ['address', 'amount', 'app', 'at', 'category', 'cost', 'date', 'from', 'id', 'kind', 'place', 'received', 'source', 'time', 'tip', 'title', 'via']);
+  has(s.get().invites[0], { cost: '250 kr', amount: 250, app: 'Instagram' });
+  assert.doesNotMatch(JSON.stringify([...s.props]), /whole message/);
+});
+
+test('checkSetup counts the invites, without their titles', () => {
+  const s = server();
+  s.context.checkSetup();
+  assert.match(s.logged(), /Invites: none yet/);
+  chat(s, 'MISSION | plans | Friday | | Dinner', 'Robin');
+  chat(s, 'MISSION | plans | Saturday | | Board games', 'Alex', `${TODAY}T08:30:00+01:00`);
+  chat(s, 'MISSION | plans | Sunday | | Brunch', 'Kim', `${TODAY}T08:45:00+01:00`);
+  const [dinner, games] = s.get().invites;
+  s.get({ key: KEY, invite: `${dinner.id}.in,${games.id}.maybe` });
+  s.context.checkSetup();
+  assert.match(s.logged(), /Invites: 1 new, 1 maybe, 1 in, the newest at 09:00\n/);
+  assert.doesNotMatch(s.logged(), /Robin|Alex|Kim|Dinner|Brunch|games/);
 });
 
 test('"at mine" is the sender’s home, which is never looked up', () => {
   for (const where of ['mine', 'at mine', 'my place', 'chez moi', 'hos mig', 'Mine']) {
     const s = server();
     chat(s, `MISSION | plans | tonight at 8 | ${where} | Dinner`, 'Alex');
-    const [mission] = s.get().missions;
-    has(mission, { title: 'Dinner at Alex’s', place: 'Alex’s place', address: null, lat: null, time: '20:00' });
+    const [invite] = s.get().invites;
+    has(invite, { title: 'Dinner at Alex’s', place: 'Alex’s place', address: null, lat: null, time: '20:00' });
   }
 });
 
@@ -2266,10 +2366,10 @@ test('a reply, an errand and words nobody can read', () => {
 
 test('the same message within an hour is one mission, and 30 a day at most', () => {
   const s = server();
-  const verdict = 'MISSION | plans | Friday at 7 | | Dinner';
+  const verdict = 'MISSION | errand | Friday at 7 | | Buy wine';
   has(chat(s, verdict), { isNew: true });
   s.later(40 * 60000);
-  has(chat(s, verdict.replace('Dinner', 'dinner'), 'Robin', `${TODAY}T09:40:00+01:00`), { isNew: false });
+  has(chat(s, verdict.replace('wine', 'Wine'), 'Robin', `${TODAY}T09:40:00+01:00`), { isNew: false });
   has(chat(s, verdict, 'Alex'), { isNew: true }, 'another sender');
   has(chat(s, verdict.replace('Friday', 'Saturday')), { isNew: true }, 'another day');
   s.later(50 * 60000);

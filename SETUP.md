@@ -724,7 +724,11 @@ Good to know:
 - **The card says the app and the sender,** like "Instagram · Robin". Without `app` it says "Message · Robin".
 - **The same message twice within an hour is one mission,** so it doesn't matter if an app notifies twice. At
   most 30 a day come in; after that the answer is `refused`.
-- **Plans** count for Respect like other plans. Those on a later day are greyed out as upcoming until their day.
+- **Plans are invites,** not missions, because your iPhone only sees what comes in, never whether you said yes. When
+  you open the app, a "New job offer" screen asks: **I'm in** makes it a mission like any plan, with Respect when it's
+  done; **Maybe** asks again the next day at 10:00; **Pass** forgets it. Swipe right for in, left for pass. Skipped ones
+  wait on the map as a grey "?". One you never decide on is gone after its day, or a week after it came. Two messages
+  about the same plan are one invite. `checkSetup` says "Invites: 1 new, 0 maybe, 2 in, the newest at 14:05".
 - **A `payment`** is a bill: it's overdue after its day, and an Apple Pay purchase at the same store clears it,
   like a bill from an email. Put the store in **where** for that.
 - The answer is `refused` for a line that doesn't start with MISSION or NONE, or has another type, or no title.

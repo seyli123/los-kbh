@@ -63,6 +63,8 @@ const BANK_MAX = 2000;            // characters of one Revolut notification from
 const CHAT_MAX = 1000;            // characters of one message from Missions Messages
 const CHAT_PER_DAY = 30;          // missions from messages a day, if the model gets chatty
 const CHAT_KEEP = 100;            // and how many are kept
+const INVITES_AT_ONCE = 20;       // decisions about invites in one request from the app
+const MAYBE_AGAIN = '10:00';      // a maybe is asked again the next day at this time
 // My real money, see "My cash". The salary comes on this day, or on the last business day before it
 // when that is in a weekend.
 const PAYDAY = 25;
@@ -208,6 +210,7 @@ function doGet(e) {
     const slept = String(params.sleep || '').match(/^(\d{4}-\d\d-\d\d)\.(\d{1,2}(?:\.\d{1,2})?)$/);
     if (slept) saveSleep_(slept[1], Number(slept[2]), 'tap');
     if (params.money) saveMoney_(params.money);
+    if (params.invite) saveInvites_(params.invite);
     noteDay_(today);
     chargeCosts_(today);
     const data = loadAll_();
@@ -218,7 +221,7 @@ function doGet(e) {
     const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || id.startsWith('pay-') || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
     return Object.assign({
-      date: today, generatedAt: now, missions, upcoming, trips: trips_(data.shortcut, today), done, cash: data.cash,
+      date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
       money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) },
     }, data.mine, count_(missions, data.done));
@@ -443,6 +446,7 @@ function refresh() {
     forgetPlaces_();
     noteDay_(today_());
     forgetOldDone_();
+    forgetOldInvites_();
     chargeCosts_(today_());
     forgetOldMoney_(today_());
     try { moveImages_(); findNameImage_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
@@ -489,6 +493,7 @@ function checkSetup() {
   });
   check('Revolut', () => bankSummary_(today_()));
   check('Messages', () => chatSummary_(today_()));
+  check('Invites', () => inviteSummary_(today_()));
   check('Images in Google Drive', () => {
     const folder = imageFolder_();
     moveImages_();
@@ -679,6 +684,7 @@ function loadAll_() {
     shortcut: load_('shortcut', { reminders: [], events: [] }, all),
     mail: load_('mail', { items: [] }, all),
     chat: load_('chat', { items: [] }, all),
+    invites: invitesFrom_(all),
     bank: load_('bank', {}, all),
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
@@ -893,7 +899,7 @@ function shifts_(data, today) {
     const day = addDays_(today, i);
     if (isWorkday_(day) && !off.some((range) => range.from <= day && range.to >= day)) days.push(day);
   }
-  return { from: WORK.from, days };
+  return { from: WORK.from, to: WORK.to, days };
 }
 
 // Apple Health wins from what I tapped in the app.
@@ -1507,12 +1513,23 @@ function saveChat_(body) {
   const today = today_();
   // Expired ones stay a week, so checkSetup can count them.
   const items = (saved.items || []).filter((old) => !isExpired_(old, today) || old.received >= addDays_(today, -8));
-  const twin = items.find((old) => old.from === item.from && old.title.toLowerCase() === item.title.toLowerCase()
-    && (old.date || old.received) === (item.date || item.received) && Math.abs(Date.parse(old.at) - Date.parse(item.at)) <= 3600000);
+  const sameDay = (old) => old.from.toLowerCase() === item.from.toLowerCase() && (old.date || old.received) === (item.date || item.received);
+  const twin = item.kind === 'invite'
+    ? items.find((old) => old.kind === 'invite' && sameDay(old) && isSimilarPlan_(old.title, item.title))
+    : items.find((old) => old.from === item.from && old.title.toLowerCase() === item.title.toLowerCase()
+      && sameDay(old) && Math.abs(Date.parse(old.at) - Date.parse(item.at)) <= 3600000);
+  if (twin && item.kind === 'invite') {
+    // The second message can know the time or the place. What the first one said stays.
+    const added = ['time', 'place', 'address', 'lat', 'lng', 'area', 'cost', 'amount', 'app'].filter((f) => !twin[f] && item[f]);
+    added.forEach((f) => { twin[f] = item[f]; });
+    if (added.includes('time') && /^When: /.test(twin.tip || '')) twin.tip = item.tip;
+    if (added.length) save_('chat', { items });
+    return { mission: twin.title, isNew: false, invite: true };
+  }
   if (twin) return { mission: twin.title, isNew: false };
   if (items.filter((old) => old.received === item.received).length >= CHAT_PER_DAY) refuse_('Too many missions from messages today');
   save_('chat', { items: items.concat(item).slice(-CHAT_KEEP) });
-  return { mission: item.title, isNew: true };
+  return Object.assign({ mission: item.title, isNew: true }, item.kind === 'invite' ? { invite: true } : {});
 }
 
 // "MISSION | plans | Friday at 8 | mine | Dinner" to an item, see "Items to missions".
@@ -1529,9 +1546,10 @@ function itemFromChat_(from, verdict, at, app) {
   const spot = isReply ? {} : home ? { place: `${from}’s place` } : chatPlace_(where);
   const title = isReply ? `Reply to ${from}` : home ? `${said} at ${from}’s` : said;
   const category = sort.category || BRAIN.reminder(title, `${where}`);
+  const isInvite = sort.kind === 'plan';
   const item = Object.assign({
     id: `chat-${hash_([from.toLowerCase(), title.toLowerCase(), time.date || received, at].join('|'))}`,
-    kind: sort.kind,
+    kind: isInvite ? 'invite' : sort.kind,
     source: 'chat',
     category,
     title,
@@ -1547,6 +1565,12 @@ function itemFromChat_(from, verdict, at, app) {
     const price = findPrice_(said);
     if (price) item.cost = price.text;
     if (spot.address) item.store = spot.place;
+  }
+  // An invite also keeps the app, for its tag and the link to reply, and what it costs, if the line says.
+  if (isInvite) {
+    const price = findPrice_(said);
+    if (app) item.app = app;
+    if (price) Object.assign(item, { cost: price.text, amount: price.value });
   }
   return item;
 }
@@ -1609,6 +1633,118 @@ function chatSummary_(today) {
   return `${week.length} mission${week.length === 1 ? '' : 's'} this week, last at ${clockOf_(last, today)}`;
 }
 
+/* ========== Invites ========== */
+
+// A plan from a message is an invite: a job offer that I accept or decline in the app, because iOS only sees
+// what comes in, never whether I said yes. Errands, payments and replies from messages stay missions, and
+// so do plans from emails, the calendar and reminders.
+//   new    not decided yet. The app shows it when I open it, and as a "?" on the map
+//   in     it's a normal plans mission, with the same id, and Respect when it's done
+//   maybe  an invite still, asked again the next day at 10:00
+//   pass   gone for good
+// One property per invite that I decided about, "invite:chat-..." with "maybe 2026-12-14T09:00:00.000Z", like
+// the finished missions. An invite that is still new or maybe after its day, or 7 days after it came without
+// one, is over (isExpired_), and nothing is lost.
+const OFFER = 'invite:';
+const INVITE_STATUSES = ['new', 'in', 'maybe', 'pass'];
+
+function invitesFrom_(all) {
+  return Object.fromEntries(Object.keys(all).filter((k) => k.startsWith(OFFER)).map((k) => {
+    const [status, at] = String(all[k]).split(' ');
+    return [k.slice(OFFER.length), { status, at }];
+  }));
+}
+const statusOf_ = (item, invites) => (invites && invites[item.id] && invites[item.id].status) || 'new';
+
+// The chat items as they count: an invite I'm in on is a plan like any other, and the rest of them aren't
+// missions at all.
+function chatItems_(data) {
+  return ((data.chat && data.chat.items) || [])
+    .filter((item) => item.kind !== 'invite' || statusOf_(item, data.invites) === 'in')
+    .map((item) => (item.kind === 'invite' ? Object.assign({}, item, { kind: 'plan' }) : item));
+}
+
+// What the app shows as job offers: the ones still to decide, with when a maybe comes back.
+function buildInvites_(data, today) {
+  return ((data.chat && data.chat.items) || [])
+    .filter((item) => item.kind === 'invite' && !isExpired_(item, today) && ['new', 'maybe'].includes(statusOf_(item, data.invites)))
+    .map((item) => {
+      const decided = data.invites[item.id];
+      const status = statusOf_(item, data.invites);
+      return {
+        id: item.id,
+        title: item.title,
+        from: item.from,
+        app: item.app || null,
+        via: item.via || null,
+        date: item.date || null,
+        time: item.time || null,
+        place: item.place || null,
+        address: item.address || null,
+        lat: item.lat || null,
+        lng: item.lng || null,
+        area: item.area || null,
+        cost: item.cost || null,
+        amount: item.amount || null,
+        tip: item.tip || null,
+        at: item.at,
+        received: item.received,
+        status,
+        askAt: status === 'maybe' ? maybeAgain_(decided.at) : null,
+      };
+    });
+}
+
+// The day after I said maybe, at 10:00 in Copenhagen
+const maybeAgain_ = (at) => new Date(momentOf_(addDays_(day_(new Date(at)), 1), MAYBE_AGAIN)).toISOString();
+
+// From the app: &invite=chat-1a2b.in.1765700000,chat-3c4d.maybe. The time is when I decided, in seconds; one
+// that is far from now is now. "new" takes a decision back, for Undo. Only for invites the script has.
+function saveInvites_(text) {
+  const asked = String(text || '').split(',').slice(0, INVITES_AT_ONCE)
+    .map((part) => part.match(/^(chat-[\w-]{1,60})\.(new|in|maybe|pass)(?:\.(\d{10}))?$/)).filter(Boolean);
+  if (!asked.length) return;
+  const known = new Set((load_('chat', { items: [] }).items || []).filter((item) => item.kind === 'invite').map((item) => item.id));
+  const props = PropertiesService.getScriptProperties();
+  const now = Date.now();
+  asked.filter(([, id]) => known.has(id)).forEach(([, id, status, seconds]) => {
+    if (status === 'new') { props.deleteProperty(OFFER + id); return; }
+    const at = Number(seconds) * 1000;
+    const when = at > now - 7 * 86400000 && at <= now + 600000 ? Math.min(at, now) : now;
+    props.setProperty(OFFER + id, `${status} ${new Date(when).toISOString()}`);
+  });
+}
+
+// Decisions about invites that are gone from "chat"
+function forgetOldInvites_() {
+  const props = PropertiesService.getScriptProperties();
+  const known = new Set((load_('chat', { items: [] }).items || []).map((item) => item.id));
+  props.getKeys().filter((k) => k.startsWith(OFFER) && !known.has(k.slice(OFFER.length))).forEach((k) => props.deleteProperty(k));
+}
+
+// Two messages about one plan: "Dinner at Café Noir" and "dinner friday" are one, "Drinks" and "Dinner" two.
+// The same sender and day are checked before this.
+const PLAN_FILLER = new Set(['a', 'an', 'the', 'at', 'with', 'and', 'for', 'to', 'in', 'on', 'of', 'my', 'your', 'our', 'some',
+  'med', 'og', 'til', 'hos', 'på', 'i', 'en', 'et', 'den', 'det', 'chez', 'avec', 'et', 'le', 'la', 'les', 'un', 'une', 'des', 'du', 'de', 'au', 'aux', 's']);
+function isSimilarPlan_(a, b) {
+  const words = (text) => [...new Set(storeWords_(text).filter((w) => !PLAN_FILLER.has(w)))];
+  const [x, y] = [words(a), words(b)];
+  if (!x.length || !y.length) return x.join() === y.join();
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.filter((w) => long.includes(w)).length * 2 >= short.length;
+}
+
+// For checkSetup: "2 new, 1 maybe, 3 in, the newest at 14:05". Never the title or the sender: Google keeps logs.
+function inviteSummary_(today) {
+  const data = { chat: load_('chat', { items: [] }), invites: invitesFrom_(PropertiesService.getScriptProperties().getProperties()) };
+  const all = (data.chat.items || []).filter((item) => item.kind === 'invite');
+  if (!all.length) return 'none yet. Plans from messages come here, see SETUP.md';
+  const open = all.filter((item) => !isExpired_(item, today));
+  const count = (status) => open.filter((item) => statusOf_(item, data.invites) === status).length;
+  const newest = all.map((item) => item.at).sort().pop();
+  return `${count('new')} new, ${count('maybe')} maybe, ${count('in')} in, the newest at ${clockOf_(newest, today)}`;
+}
+
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
@@ -1656,7 +1792,7 @@ function currentItems_(data, today) {
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
-    ...((data.chat && data.chat.items) || []), // from WhatsApp and other messages
+    ...chatItems_(data), // from WhatsApp and other messages, and the invites I'm in on
   ].filter((item) => item && !isExpired_(item, today));
   return merge_(items);
 }

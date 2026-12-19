@@ -116,6 +116,25 @@ export const CASH = {
   shownPurchases: 8,
 };
 
+// Invites: plans from messages, as job offers that I accept or decline, see invites.js and offers.js.
+export const INVITES = {
+  clashMinutes: 120,    // a plan this close to something else with a time clashes with it
+  workTo: '17:00',      // when a working day ends, if an older script doesn't say
+  maybeAgain: 10,       // o'clock the next day, like MAYBE_AGAIN in Code.gs
+  keepDays: 7,          // an invite without a day expires this long after it came, like FADE_DAYS
+  undoSeconds: 5,
+};
+// The tag on the card and "Reply in …". Without a link, there is no reply line. Lowercase names.
+export const MESSAGE_APPS = {
+  whatsapp:  { label: 'WhatsApp',  color: '#25d366', link: 'whatsapp://' },
+  messages:  { label: 'Messages',  color: '#34c759', link: 'sms:' },
+  imessage:  { label: 'Messages',  color: '#34c759', link: 'sms:' },
+  instagram: { label: 'Instagram', color: '#ff4f9a', link: 'instagram://' },
+  messenger: { label: 'Messenger', color: '#3d8bff', link: 'fb-messenger://' },
+  telegram:  { label: 'Telegram',  color: '#2aabee', link: 'tg://' },
+  signal:    { label: 'Signal',    color: '#5b8cff', link: 'sgnl://' },
+};
+
 // Finishing a mission by being there, see arrival.js
 export const ARRIVAL = {
   nearM: 100,

@@ -44,6 +44,8 @@ node tools/stamp.mjs
 | `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
 | `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the dial of the safe |
 | `js/cleared.js` | The "Payments cleared" card, once, for the payments that cleared while I was away |
+| `js/invites.js` | Invites: plans from messages, as job offers. What I decided, when one is due, clashes and chips |
+| `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
@@ -214,10 +216,16 @@ can't set another one, and always as JSON:
 After `newKey`, the old key works for 7 more days. Answers to it also have `oldKey: "2026-12-21"`, the
 last day.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, trips, done, cash, log, images, shifts,
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, images, shifts,
   home, office, name, job, costs, money, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
+  - `invites` are the plans from messages that I haven't decided on: `{ id, title, from, app, via, date, time, place,
+    address, lat, lng, area, cost, amount, tip, at, received, status, askAt }`. `status` is `new` or `maybe`, and a maybe
+    has `askAt`, the next day at 10:00. One that I'm in on is a plans mission with the same id, in `missions` or
+    `upcoming`. One that is still new or maybe after its day, or 7 days after it came without one, is gone.
+  - `&invite=chat-1a.in.1765500000,chat-2b.maybe` says what I decided: `in`, `maybe` or `pass`, and the time in
+    seconds. `new` takes it back. At most 20, only for invites the script has. Sending one twice is fine.
   - `trips` is `[{ place, from, to }]`, with the first and the last day. The trip you're on, and the
     ones that begin in the next 7 days.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
@@ -232,7 +240,7 @@ last day.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
-  - `shifts` is `{ from: "09:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
+  - `shifts` is `{ from: "09:00", to: "17:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
     holidays, trips and days off.
   - `&sleep=2026-12-14.7.5` saves the hours of sleep that were tapped in the app. Apple Health wins.
   - `images` has a hash for each character, skyline and name image (`skinny` `lean` `normal` `fit` `buff`
@@ -274,7 +282,9 @@ last day.
     message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300, `app` 30 and optional).
     `verdict` is `MISSION | type | when | where | title` with type `plans`, `errand`, `payment` or `reply`, or `NONE`,
     which is answered and forgotten. It returns `{ ok, mission, isNew }`: the title, or null for NONE. The same sender,
-    title and day within an hour is one mission. Anything else is `refused`.
+    title and day within an hour is one mission. Anything else is `refused`. `plans` is an invite, not a mission, and
+    the answer has `invite: true`. Two about one plan (the same sender and day, and a title with the same words) are
+    one invite; the second can add the time and the place.
   - `{ "image": { stage, hash, data } }` saves a character or skyline image (JPEG, PNG or WebP, at most 15 MB), or deletes it without `data`. The app
     sends this one.
 

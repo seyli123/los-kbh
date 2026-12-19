@@ -9,15 +9,18 @@ import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
+import { clashOf, decide, dueNow, loadInvites, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
+import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
   isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
-import { isLooking, lookUpMissing } from './places.js';
+import { findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, write } from './storage.js';
+import { sampleMissions } from './sample-data.js';
 import { complete, drop, getLastPosition, isDone, kindOf, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
 import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
@@ -65,6 +68,7 @@ const SAFEHOUSE = 'safehouse';
 const OFFICE = 'office';
 const LOCATION = 'location-help';
 const SLEEP = 'sleep';
+const OFFERS = 'offers '; // the "?" on the map, with the place after it
 const ASKED_KEY = 'missions.askedSleep.v1'; // the last day with the sleep card
 const ASKED_SALARY_KEY = 'missions.askedSalary.v1'; // the last payday with the question
 const LOCATION_KEY = 'missions.location.v1'; // 'yes' or 'no', once I've read why the app wants it
@@ -189,7 +193,7 @@ function act(action) {
   else if (action === 'cash-undo') undoCash();
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askSalary(); }
+  else if (action === 'cleared-nice') { closeCleared(); askInvites(); askSalary(); }
 }
 
 /* ---------- My real cash, see cash-screen.js ---------- */
@@ -255,6 +259,52 @@ function askCleared() {
   const clears = unseenClears();
   if (clears.length) showCleared(clears);
 }
+
+/* ---------- Invites, see invites.js and offers.js ---------- */
+
+// New invites, and a maybe whose time has come, when I open the app: after "Payments cleared", before
+// anything else.
+function askInvites() {
+  if (!isFree() || isCashOpen() || state.syncing) return;
+  const due = dueNow();
+  if (due.length) openInvites(due);
+}
+
+const openInvites = (list) => {
+  closeCard();
+  openOffers(list, { decide: decideInvite, undo: undoInvite, details: offerDetails, skip, closed: () => { askSalary(); askSleep(); } });
+};
+
+function decideInvite(invite, status) {
+  const token = decide(invite, status);
+  afterInvite();
+  return token;
+}
+function undoInvite(token) {
+  undecide(token);
+  afterInvite();
+}
+function afterInvite() {
+  showMissions(); // one I'm in on is a plan now, on the list and the map
+  if (isLive()) syncNow();
+}
+
+// The lines of a job offer card: when, where and how far, and what it clashes with.
+function offerDetails(invite) {
+  const spot = offerSpot(invite);
+  const from = state.me || homeSpot();
+  const words = /^When: “(.+)”$/.exec(invite.tip || '')?.[1];
+  const day = !invite.date ? 'No day yet' : invite.date === characterDay() ? 'Today' : countdown({ dueDate: invite.date });
+  const sent = (isLive() ? getCached() : sampleMissions()) || {};
+  return {
+    when: [day, invite.time, words && `“${words}”`].filter(Boolean).join(' · '),
+    where: invite.place || 'No place yet',
+    travel: spot && from ? travelText(from, spot) : null,
+    clash: clashOf(invite, { missions: state.missions.filter((m) => !isDone(m.id)), trips: sent.trips || [], shifts: sent.shifts || null }),
+  };
+}
+// Where it is on the map, if anybody knows
+const offerSpot = (invite) => (hasLocation(invite) ? invite : invite.address ? findPlace(invite.address) : null);
 
 // On payday, or the first time I open the app after it. Once; after that, it's on the Cash screen.
 function askSalary() {
@@ -325,6 +375,8 @@ function refreshSynced() {
 setInterval(refreshSynced, 15000);
 const refreshSky = () => { if (state.tab === 'character' && !document.hidden) showSky(); };
 setInterval(refreshSky, 15000);
+// A maybe comes back at 10:00, also while the app is open.
+setInterval(() => { if (!document.hidden && getSettings()) askInvites(); }, 15000);
 // At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
 let mealTime = `${characterDay()} ${mealSlot(new Date())}`;
 setInterval(() => {
@@ -391,6 +443,7 @@ function refreshTravel() {
 
 function openCard(id) {
   if (isPlace(id)) { openPlace(id); return; }
+  if (id.startsWith(OFFERS)) { openInvites(loadInvites().filter((invite) => offerBlipId(invite) === id)); return; }
   if (id === LOCATION) { openLocationCard(); return; }
   const m = find(id);
   if (!m) return;
@@ -539,7 +592,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -685,9 +738,24 @@ function syncBlips() {
     .filter((m) => !taken.has(spotKey(m)) && taken.add(spotKey(m)));
   shownBlips = [...onMap.filter((m) => !m.upcoming), ...upcoming]
     .map((m) => ({ ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
-    .concat(places);
+    .concat(places, offerBlips());
   map?.setMissions(shownBlips);
   showReach();
+}
+
+// Invites I haven't decided: a grey "?" at their place, or at the safehouse without one. One per place.
+const offerBlipId = (invite) => { const spot = offerSpot(invite) || homeSpot(); return spot ? `${OFFERS}${spotKey(spot)}` : null; };
+function offerBlips() {
+  const blips = new Map();
+  for (const invite of loadInvites()) {
+    const id = offerBlipId(invite);
+    if (!id) continue;
+    const spot = offerSpot(invite) || homeSpot();
+    const count = (blips.get(id)?.count || 0) + 1;
+    blips.set(id, { id, lat: spot.lat, lng: spot.lng, category: 'plans', icon: 'question', invite: true, beside: !offerSpot(invite), count,
+      title: count === 1 ? `Job offer from ${invite.from}` : `${count} job offers` });
+  }
+  return [...blips.values()];
 }
 
 /* ---------- Being there, see arrival.js ---------- */
@@ -776,7 +844,8 @@ function showMissions() {
 
 // Adds blips as the answers come in, about one a second.
 function findPlaces() {
-  const addresses = () => [homeLookup(), officeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address)].filter(Boolean);
+  const addresses = () => [homeLookup(), officeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => m.address),
+    ...loadInvites().map((invite) => invite.address)].filter(Boolean);
   const isOnMap = (m) => Boolean(m) && hasLocation(m);
   lookUpMissing(addresses, (address) => {
     refreshPlaces();
@@ -809,6 +878,7 @@ async function syncNow() {
   state.slow = false;
   showMissions();
   askCleared();
+  askInvites();
   askSalary();
   askSleep();
 }
@@ -817,6 +887,7 @@ async function changeSettings() {
   const changed = await openSettings();
   if (!changed) return;
   closeCard();
+  closeOffers();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
@@ -894,6 +965,7 @@ app.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
+  if (isOffersOpen()) return; // offers.js skips them
   if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
@@ -971,6 +1043,7 @@ async function start() {
   else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
   else explainLocation();
   if (!firstRun) syncNow(); // connecting has just done that
+  if (!isLive()) askInvites(); // the demo has no sync to wait for
   loadMap();
 }
 
