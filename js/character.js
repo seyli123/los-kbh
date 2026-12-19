@@ -10,6 +10,15 @@ export const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n *
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 const weekdayOf = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday is 0
 
+// The meal that a meal at this moment is: "breakfast" before 11:00, "lunch" until 15:00, "dinner" until
+// 22:00, and null after that, when it doesn't count. By the clock in Copenhagen.
+export const MEALS = ['breakfast', 'lunch', 'dinner'];
+export const MEAL_ENDS = { breakfast: C.breakfastBy, lunch: C.lunchBy, dinner: C.dinnerBy };
+export function mealSlot(at) {
+  const [hour, minute] = new Date(at).toLocaleTimeString('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).split(':').map(Number);
+  return MEALS.find((meal) => hour + minute / 60 < MEAL_ENDS[meal]) || null;
+}
+
 // The moment a day begins in Copenhagen, as an ISO time
 export function startOf(day) {
   const midnight = Date.parse(`${day}T00:00:00Z`);
@@ -32,6 +41,9 @@ export function collect({ log, done, slept, today }) {
     if (!kind || day < known) continue;
     days[day] ||= {};
     days[day][kind] = (days[day][kind] || 0) + 1;
+    // Which meal it was, from when I logged it. A second one in the same slot is the same meal.
+    const slot = kind === 'meal' && mealSlot(at);
+    if (slot && !days[day].meals?.includes(slot)) days[day].meals = [...(days[day].meals || []), slot];
   }
   if (slept && (slept.unsent || !days[slept.day]?.sleep)) days[slept.day] = { ...days[slept.day], sleep: slept.hours };
   return { since: log?.since || Object.keys(days).sort()[0] || today, days, known };
@@ -39,10 +51,10 @@ export function collect({ log, done, slept, today }) {
 
 const limit = (value) => Math.min(100, Math.max(C.lowest, value));
 
-// Goes through all days since the beginning. `trip` is the one I'm on or that comes next.
-export function stats({ since, days, known = '', today, trip = null }) {
+// Goes through all days since the beginning. `trip` is the one I'm on or that comes next. `now` is the
+// moment, for Energy; without it, today is over.
+export function stats({ since, days, known = '', today, trip = null, now = null }) {
   let fitness = C.start;
-  let energy = C.start;
   let hustle = C.start;
   let respect = C.start;
   let streak = 0;
@@ -60,9 +72,6 @@ export function stats({ since, days, known = '', today, trip = null }) {
       week.count += 1;
     }
     if (facts.off === 'trip') week.away += 1;
-
-    energy = limit(energy + Math.min(facts.meal || 0, C.mealsADay) * C.perMeal);
-    if (isOver) energy = C.start + (energy - C.start) * C.energyKept;
 
     hustle = limit(hustle + (facts.shift ? C.perShift : 0) + Math.min(facts.work || 0, 2) * C.perWork);
     // Not for a day that the script hasn't seen: it could have been a trip.
@@ -84,20 +93,25 @@ export function stats({ since, days, known = '', today, trip = null }) {
     }
   }
 
-  const now = days[today] || {};
+  const facts = days[today] || {};
   const weekday = weekdayOf(today);
+  // Energy is only about today. Yesterday has nothing to do with it.
+  const meals = MEALS.filter((meal) => facts.meals?.includes(meal));
+  const slot = !now || dayOf(now) > today ? null : dayOf(now) < today ? MEALS[0] : mealSlot(now);
+  const energy = slot === 'breakfast' && !meals.includes('breakfast') ? C.energyStart : C.energyStart - C.perMeal + meals.length * C.perMeal;
   const monday = addDays(today, -weekday);
   const tripDays = Array.from({ length: 7 }, (_, i) => addDays(monday, i))
     .filter((day) => days[day]?.off === 'trip' || (trip && day >= trip.from && day <= trip.to));
   const isPerfect = week.count >= C.gymGoal;
   return {
     fitness, energy, hustle, respect,
-    sleep: now.sleep ? sleepScore(now.sleep) : null,
-    hours: now.sleep || null,
+    sleep: facts.sleep ? sleepScore(facts.sleep) : null,
+    hours: facts.sleep || null,
     stage: STAGES.findLast((stage) => fitness >= stage.from).id,
     week: { count: week.count, goal: C.gymGoal, isPaused: !isPerfect && tripDays.length >= C.tripPauses },
     streak: streak + (isPerfect ? 1 : 0),
-    today: { gym: Boolean(now.gym), meals: now.meal || 0, worked: Boolean(now.shift), off: now.off || (weekday >= C.workdays ? 'weekend' : null) },
+    // `meals` are the slots eaten, `slot` is the one it is now, or null after dinner time
+    today: { gym: Boolean(facts.gym), meals, slot, worked: Boolean(facts.shift), off: facts.off || (weekday >= C.workdays ? 'weekend' : null) },
     quiet: lastPlan && daysBetween(lastPlan, today),
   };
 }
@@ -119,9 +133,22 @@ export const streakText = (s) => (s.streak > 0 ? weeks(s.streak) : null);
 // The line under each of today's moves. Never what I did wrong. `isTapped` is whether I picked the
 // hours of sleep myself.
 export function advice(s, { isTapped = false } = {}) {
-  return { fitness: aboutGym(s), energy: 'Tops up Energy', sleep: aboutSleep(s, isTapped), hustle: aboutWork(s), respect: aboutFriends(s) };
+  return { fitness: aboutGym(s), energy: aboutMeals(s), sleep: aboutSleep(s, isTapped), hustle: aboutWork(s), respect: aboutFriends(s) };
 }
 const aboutGym = ({ week }) => (week.isPaused ? 'You’re away, so this week has no goal.' : `Gym this week: ${week.count}/${week.goal}`);
+// "Breakfast skipped · lunch by 15:00"
+const clock = (hour) => `${String(hour).padStart(2, '0')}:00`;
+const named = (meal) => meal[0].toUpperCase() + meal.slice(1);
+function aboutMeals({ today: { meals, slot } }) {
+  if (meals.length === MEALS.length) return 'All three meals · full tank';
+  if (!slot) return meals.length ? `${meals.length} of 3 meals · kitchen’s closed` : 'Kitchen’s closed · back to 50 tomorrow';
+  const next = MEALS[MEALS.indexOf(slot) + 1];
+  if (meals.includes(slot)) return `${named(slot)} in · ${next ? `${next} from ${clock(MEAL_ENDS[slot])}` : `${meals.length} of 3 today`}`;
+  const now = `${slot} by ${clock(MEAL_ENDS[slot])}`;
+  if (slot === 'breakfast') return `${named(now)} · keeps you at 50`;
+  const so = meals.length ? `${named(meals.join(' and '))} in` : slot === 'lunch' ? 'Breakfast skipped' : 'Nothing yet';
+  return `${so} · ${now}`;
+}
 function aboutSleep({ hours }, isTapped) {
   if (!hours) return 'How’d you sleep?';
   const minutes = Math.round(hours * 60);
@@ -141,4 +168,4 @@ function aboutFriends({ quiet }) {
 }
 
 // How many of today's five moves are done
-export const movesDone = (s) => [s.today.gym, s.today.meals > 0, s.hours, s.today.worked, s.quiet === 0].filter(Boolean).length;
+export const movesDone = (s) => [s.today.gym, s.today.meals.length > 0, s.hours, s.today.worked, s.quiet === 0].filter(Boolean).length;

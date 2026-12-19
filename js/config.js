@@ -63,9 +63,15 @@ export const CHARACTER = {
   perGym: 1.5,     // up to the goal
   perMissedGym: 1, // on Sunday night, for each day under the goal
   tripPauses: 3,   // a week with this many days away has no goal
-  perMeal: 5,
-  mealsADay: 3,    // more don't count
-  energyKept: 0.85, // how much of the distance to 50 is left after a night
+  // Energy is only about today: 50 at midnight, then 25 + 25 for each meal slot eaten. Before breakfastBy
+  // without breakfast it's still 50, because there is time. A meal counts for the slot of the time it was
+  // logged: breakfast before 11:00, lunch until 15:00, dinner until 22:00, and later not at all.
+  energyStart: 50,
+  perMeal: 25,
+  breakfastBy: 11,
+  lunchBy: 15,
+  dinnerBy: 22,
+  lowEnergy: 25,   // or less: the ring turns orange, like low cash
   perShift: 2,
   perWork: 1,      // other work missions, at most 2 a day
   perMissedShift: 1,

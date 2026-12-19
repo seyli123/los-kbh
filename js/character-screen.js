@@ -1,8 +1,9 @@
 // The CHARACTER tab: the portrait, my name with the stars, my cash, the five stats as rings, and
 // today's moves.
 import { cashRow } from './cash-screen.js';
-import { advice, collect, dayOf, movesDone, stats, streakLevel, streakText } from './character.js';
+import { advice, collect, dayOf, mealSlot, movesDone, stats, streakLevel, streakText } from './character.js';
 import { CHARACTER, MAX_STARS, QUICK, SKIES, SLEEP_OPTIONS, STAGES, STATS } from './config.js'; // QUICK: the game's reward, not shown
+import { floatAmounts } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { imageOf, imagesReady } from './images.js';
@@ -29,18 +30,26 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 export const today = () => dayOf(new Date());
 
 export function getStats() {
-  return stats({ ...collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today() }), today: today(), trip: currentTrip() });
+  return stats({ ...collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today() }), today: today(), trip: currentTrip(), now: new Date() });
 }
 
 /* ---------- The quick buttons ---------- */
 
-const mealIds = () => Array.from({ length: CHARACTER.mealsADay }, (_, i) => `meal-${today()}-${i + 1}`);
+// A meal is "meal-2026-12-19-lunch": the meal of the time I log it. Only while that one isn't eaten yet, also
+// not by a meal mission, and not after dinner time.
 export const quickMission = (kind) => {
-  const id = kind === 'gym' ? `gym-${today()}` : mealIds().find((meal) => !isDone(meal));
-  return id ? { id, category: kind, reward: QUICK[kind] } : null;
+  const { meals, slot } = getStats().today;
+  const id = kind === 'gym' ? `gym-${today()}` : slot && !meals.includes(slot) && `meal-${today()}-${slot}`;
+  return id && !isDone(id) ? { id, category: kind, reward: QUICK[kind] } : null;
 };
-// The last one I added today, to undo it
-export const quickAdded = (kind) => (kind === 'gym' ? [`gym-${today()}`] : mealIds()).findLast(isDone);
+// The one to undo: today's gym, or the meal of now that I added here. After dinner time, the last one.
+// Also the "meal-2026-12-19-1" of the version before.
+export function quickAdded(kind) {
+  if (kind === 'gym') return isDone(`gym-${today()}`) ? `gym-${today()}` : undefined;
+  const slot = mealSlot(new Date());
+  return Object.entries(allDone()).filter(([id, d]) => id.startsWith(`meal-${today()}-`) && (!slot || mealSlot(d.at) === slot))
+    .sort(([, a], [, b]) => a.at.localeCompare(b.at)).at(-1)?.[0];
+}
 
 /* ---------- The portrait ---------- */
 
@@ -126,9 +135,11 @@ export function resetPortrait() {
 /* ---------- The rings ---------- */
 
 // The circle is 100 long, so the value is the length of the colour.
+// Energy is orange when it's low, like my cash.
 function ring(name, s) {
-  const { label, color } = STATS[name];
+  const { label } = STATS[name];
   const value = s[name] === null ? null : Math.round(s[name]);
+  const color = name === 'energy' && value <= CHARACTER.lowEnergy ? 'var(--money-low)' : STATS[name].color;
   return html`
     <li style="--color:${color}">
       <div class="ring" data-stat="${name}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" ${raw(value === null ? '' : `aria-valuenow="${value}"`)}>
@@ -145,9 +156,10 @@ function ring(name, s) {
 /* ---------- Today's moves ---------- */
 
 const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
-// What it raises: "+5" next to Energy. Past the week's goal, the gym raises nothing.
-const pillButton = (kind, label, gain) => html`<button type="button" class="move-pill" data-act="quick-${kind}"
-  aria-label="${label}${gain > 0 && `, +${gain} ${STATS[kind === 'gym' ? 'fitness' : 'energy'].label}`}"><span>${gain > 0 ? `+${gain}` : 'Log it'}</span></button>`;
+// What it raises: "Lunch +25" for Energy. Past the week's goal, the gym raises nothing.
+const pillButton = (kind, label, gain, text = '') => html`<button type="button" class="move-pill" data-act="quick-${kind}"
+  aria-label="${label}${gain > 0 && `, +${gain} ${STATS[kind === 'gym' ? 'fitness' : 'energy'].label}`}"><span>${text && `${text} `}${gain > 0 ? `+${gain}` : 'Log it'}</span></button>`;
+const MEAL_NAMES = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
 const quietButton = (action, text, label) => html`<button type="button" class="move-quiet" data-act="${action}" aria-label="${label}">${text}</button>`;
 
 export const sleepOptions = () => html`<div class="sleep-options">
@@ -171,14 +183,18 @@ function moves(s, missions) {
   const lines = advice(s, { isTapped });
   const streak = !s.week.isPaused && streakText(s);
   const isAsking = !s.hours || isChangingSleep;
-  const canEat = s.today.meals < CHARACTER.mealsADay && quickMission('meal');
+  const { meals, slot } = s.today;
+  const canEat = quickMission('meal');
+  const meal = slot && MEAL_NAMES[slot];
+  const ate = quickAdded('meal');
   const plan = nextPlan(missions);
   return [
     move('fitness', 'Gym session', html`${lines.fitness}${streak && html` <span class="move-streak">${svg('flame', 13, 2.4)}${streak}</span>`}`,
       s.today.gym ? html`${quickAdded('gym') && quietButton('undo-gym', 'Undo', 'Undo gym session')}${doneMark}`
         : pillButton('gym', 'Hit the gym', s.week.count < CHARACTER.gymGoal ? CHARACTER.perGym : 0)),
     move('energy', 'Proper meal', lines.energy,
-      html`${quickAdded('meal') && quietButton('undo-meal', 'Undo', 'Undo proper meal')}${canEat ? pillButton('meal', 'Ate a proper meal', CHARACTER.perMeal) : doneMark}`),
+      canEat ? pillButton('meal', `Ate ${meal.toLowerCase()}`, CHARACTER.perMeal, meal)
+        : html`${ate && quietButton('undo-meal', 'Undo', `Undo ${MEAL_NAMES[mealSlot(allDone()[ate].at)]?.toLowerCase() || 'meal'}`)}${meals.length ? doneMark : html`<span class="move-status">Closed</span>`}`),
     move('sleep', 'Sleep', lines.sleep,
       html`${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
       isAsking && sleepOptions()),
@@ -191,6 +207,7 @@ function moves(s, missions) {
 
 let before = {}; // where the rings were, so they can move from there
 let shownInfo = '';
+let shownSlot = null; // today and the meal of then, to see when one of its times passed
 
 export function renderCharacter({ level, missions }) {
   const s = getStats();
@@ -218,6 +235,13 @@ export function renderCharacter({ level, missions }) {
   shownInfo = content.value;
   render(info, content);
   fitName();
+  // At 11:00 without breakfast, Energy drops: "−25" rises from its ring.
+  const mealTime = `${today()} ${s.today.slot}`;
+  const isCutoff = shownSlot && shownSlot !== mealTime && shownSlot.startsWith(today());
+  if (isCutoff && Math.round(s.energy) < (before.energy ?? 0)) {
+    floatAmounts(info.querySelector('[data-stat="energy"]'), [Math.round(s.energy) - before.energy], (n) => n);
+  }
+  shownSlot = mealTime;
   for (const key of Object.keys(STATS)) {
     const value = Math.round(s[key] ?? 0);
     const from = before[key] ?? 0;

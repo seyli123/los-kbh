@@ -1,9 +1,10 @@
 import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
+import { mealSlot } from './character.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
-import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, MAX_STARS, STATS, STAT_OF } from './config.js';
+import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
@@ -324,6 +325,12 @@ function refreshSynced() {
 setInterval(refreshSynced, 15000);
 const refreshSky = () => { if (state.tab === 'character' && !document.hidden) showSky(); };
 setInterval(refreshSky, 15000);
+// At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
+let mealTime = `${characterDay()} ${mealSlot(new Date())}`;
+setInterval(() => {
+  const now = `${characterDay()} ${mealSlot(new Date())}`;
+  if (now !== mealTime) { mealTime = now; renderHud(); }
+}, 15000);
 
 // "14:02" today, "Sun 14:02" before that
 function lastSync() {
@@ -619,7 +626,10 @@ function toggle(id, { arrived = false } = {}) {
 function raisedStat(m, statsBefore) {
   const name = STAT_OF[kindOf(m)];
   if (!name) return null;
-  const gain = Math.round((getStats()[name] - statsBefore[name]) * 10) / 10;
+  const after = getStats();
+  // Before 11:00 breakfast keeps Energy at 50, so a meal is worth what it adds by the evening.
+  const gain = name === 'energy' ? (after.today.meals.length - statsBefore.today.meals.length) * CHARACTER.perMeal
+    : Math.round((after[name] - statsBefore[name]) * 10) / 10;
   if (gain > 0) return { name, text: `+${gain} ${STATS[name].label}` };
   return statsBefore[name] >= 100 ? { name, text: `${STATS[name].label} is full` } : null;
 }
@@ -634,7 +644,8 @@ function quickAdd(kind) {
   const statsBefore = getStats();
   complete(mission);
   afterChange([mission.id]);
-  showBanner(kind === 'gym' ? 'Good session' : 'Well fed', kind === 'gym' ? 'Gym' : 'A proper meal', raisedStat(mission, statsBefore));
+  const meal = kind === 'meal' && mission.id.split('-').at(-1);
+  showBanner(kind === 'gym' ? 'Good session' : 'Well fed', meal ? meal[0].toUpperCase() + meal.slice(1) : 'Gym', raisedStat(mission, statsBefore));
 }
 
 // Only for cold cases: no cash, and it's gone.

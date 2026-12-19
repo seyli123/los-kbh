@@ -132,7 +132,7 @@ all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
 | Stat | Up | Down |
 | --- | --- | --- |
 | Fitness | 1.5 for each gym day, up to 4 a week | 1 for each day under 4, on Sunday night. Not in a week with 3 or more days of a trip, or the week it began |
-| Energy | 5 for each proper meal, up to 3 a day | Drifts back to 50. Never below it |
+| Energy | Only about today. 50 at midnight, then 25 + 25 for each meal: breakfast before 11:00, lunch until 15:00, dinner until 22:00 | 25 from 11:00 without breakfast. A later meal, or a second one in the same slot, doesn't count |
 | Sleep | 7 to 9 hours is 100 | It's only about last night |
 | Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
 | Respect | 6 for each finished plan, 3 for each payment, 5 for an overdue one | 0.5 a day, after 14 days without a plan |

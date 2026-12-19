@@ -29,6 +29,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the headings as title images, and the name as an image | Built (15 December 2026). **The owner has to paste `Code.gs`, run `checkSetup`, and deploy a new version** |
 | Extra: missions from WhatsApp | Built (15 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions WhatsApp`** |
 | Extra: Revolut notifications, one purchase from Wallet and Revolut, the Revolut balance, messages from any app | Built (16 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions Revolut` and the `Missions Messages` automations** |
+| Extra: Energy as a daily stat, from breakfast, lunch and dinner | Built (19 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -155,7 +156,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   (`js/images.js`), with a crossfade when the body changes.
 - **"Clock in"** (`clockIn_` in `Code.gs`, `WORK` at its top): every working day, locked until 17:00.
 - **The `meal` category** (`isMeal_`), and two quick buttons in "Today's moves" for the gym and a meal. Since
-  15 December 2026 they show what they raise ("+1.5", "+5"), not $.
+  15 December 2026 they show what they raise ("+1.5", "Lunch +25"), not $.
 - **Sleep** from Apple Health (`sleepFromSamples_`), or tapped in the app (`askSleep`).
 - **Settings:** office address, character name and images.
 - **The banner** says which stat went up (`raisedStat`).
@@ -425,8 +426,18 @@ Where these differ from the original brief, these win.
   sleep (`sleep:<day>`) and days off (`off:<day>`) have their own properties. `since` is the first day.
 - **An older script can't take the kind** or the `gym-` and `meal-` ids. `sync()` keeps those until an
   answer has a `log`. Keep that working when adding a kind.
-- **Never punish.** Energy can't go below 50, meals never give a star and disappear the next day,
-  nothing goes below 5, and the lines never say what went wrong. A test checks the words.
+- **Never punish.** Meals never give a star and disappear the next day, nothing goes below 5, and the lines never
+  say what went wrong. A test checks the words. Energy is the exception the owner asked for on 19 December 2026,
+  see below.
+- **Energy is only about today** (owner, 19 December 2026). 50 at midnight in Copenhagen, then 25 + 25 for each meal
+  slot eaten: breakfast before 11:00, lunch until 15:00, dinner until 22:00 (`breakfastBy` and the rest in
+  `CHARACTER`). Before 11:00 without breakfast it's still 50. So only a missing breakfast takes it below 50, and
+  "Breakfast skipped" is a line the owner asked for. Orange at 25 and below (`lowEnergy`), with a small "−25" on the
+  ring when 11:00 passes while the app is open.
+- **The slot is the time the meal was logged** (`mealSlot`): the quick button, a meal mission, or one finished in
+  another browser, from its `at`. So the script still only counts meals and didn't change: the app gets today's
+  finished missions with their times in `done`. A second meal in one slot, and one after 22:00, don't count. The
+  quick button's id is `meal-<day>-<slot>`; the `meal-<day>-1` of before still counts by its time.
 - **Gym days, not sessions.** The same one in the calendar and as a reminder would count twice.
 - **A week with 3 or more days of a trip has no gym goal,** and the streak waits. The owner said yes.
 - **The streak counts the current week** as soon as it has 4.

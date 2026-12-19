@@ -541,6 +541,7 @@ ul { list-style: none; padding: 0; }
 .ring circle { fill: none; stroke: var(--border); stroke-width: 6; }
 .ring .ring-fill { stroke: var(--color); }
 .ring strong { position: absolute; inset: 0; display: grid; place-items: center; font: 400 20px/1 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.ring .float { left: 50%; top: -14px; translate: -50% 0; font-size: 16px; white-space: nowrap; } /* "−25" when a meal time passed */
 .ring-name { display: block; margin-top: 7px; color: var(--color); font-size: 10.5px; line-height: 1.2; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .moves-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 26px 0 10px; }
 .moves-top h3 { font: 400 22px/1.2 var(--display); letter-spacing: .02em; text-transform: uppercase; }
