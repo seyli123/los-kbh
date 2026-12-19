@@ -116,6 +116,22 @@ export const CASH = {
   shownPurchases: 8,
 };
 
+// The weekly recap, "Mission passed": the week is Monday to Sunday, and it's over on Sunday at `endsAt` in
+// Copenhagen. The targets of the six objectives; the gym's is CHARACTER.gymGoal. See recap.js.
+export const RECAP = {
+  endsAt: '20:00',
+  missions: 20,  // finished, from anywhere
+  mealDays: 5,   // days with breakfast, lunch and dinner
+  plans: 2,      // plans finished, also invites I was in on
+  keep: 26,      // recaps kept on the phone
+  medals: [
+    { id: 'gold', from: 5, label: 'Gold medal', color: '#ffd23d' },
+    { id: 'silver', from: 4, label: 'Silver medal', color: '#d9dde6' },
+    { id: 'bronze', from: 3, label: 'Bronze medal', color: '#d08a4a' },
+  ],
+  none: { id: 'none', label: 'Tough week', color: '#5d5568' },
+};
+
 // Invites: plans from messages, as job offers that I accept or decline, see invites.js and offers.js.
 export const INVITES = {
   clashMinutes: 120,    // a plan this close to something else with a time clashes with it

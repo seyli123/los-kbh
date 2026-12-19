@@ -213,6 +213,7 @@ function doGet(e) {
     if (params.invite) saveInvites_(params.invite);
     noteDay_(today);
     chargeCosts_(today);
+    noteWeek_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
     const upcoming = buildUpcoming_(data, today);
@@ -222,7 +223,7 @@ function doGet(e) {
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
-      log: log_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
+      log: log_(data, today), weeks: data.weeks, images: data.images, drive: true, shifts: shifts_(data, today),
       money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) },
     }, data.mine, count_(missions, data.done));
   });
@@ -448,6 +449,7 @@ function refresh() {
     forgetOldDone_();
     forgetOldInvites_();
     chargeCosts_(today_());
+    noteWeek_(today_());
     forgetOldMoney_(today_());
     try { moveImages_(); findNameImage_(); } catch (error) { console.warn('The images are not in Drive yet. Run checkSetup and allow it. %s', error.message); }
   } finally {
@@ -685,6 +687,7 @@ function loadAll_() {
     mail: load_('mail', { items: [] }, all),
     chat: load_('chat', { items: [] }, all),
     invites: invitesFrom_(all),
+    weeks: weeksFrom_(all),
     bank: load_('bank', {}, all),
     done,
     mine: Object.fromEntries(Object.keys(PRIVATE).map((name) => [name, all[PRIVATE[name]] || ''])),
@@ -742,6 +745,8 @@ function forgetOldDone_() {
     props.deleteProperty(k);
   });
   props.getKeys().filter((k) => /^(sleep|off):/.test(k) && k.split(':')[1] < oldest).forEach((k) => props.deleteProperty(k));
+  const oldWeek = addDays_(today_(), -WEEK_KEEP_DAYS);
+  props.getKeys().filter((k) => k.startsWith(WEEK) && k.slice(WEEK.length) < oldWeek).forEach((k) => props.deleteProperty(k));
 }
 
 // An earlier version looked addresses up here and saved the results. The app does that now.
@@ -802,16 +807,20 @@ function toList_(value) {
 // The script only keeps the facts of each day. The app turns them into Fitness, Energy, Sleep,
 // Hustle and Respect (js/character.js), so a rule can change without losing anything.
 
-// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, sleep, off } } }
-// since is the first day that counts, date is today. A day without anything is left out.
+// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off } } }
+// since is the first day that counts, date is today. A day without anything is left out. `missions` is how many
+// missions I finished that day, and `meals` which meals I logged, for the weekly recap (js/recap.js).
 function log_(data, today) {
   const days = {};
   const on = (day) => { days[day] = days[day] || {}; return days[day]; };
   const since = data.days.since || today;
-  data.done.forEach((d) => {
+  data.done.forEach((d, id) => {
+    if (isMissionDone_(id, d)) { const day = on(day_(new Date(d.at))); day.missions = (day.missions || 0) + 1; }
     if (!d.kind) return;
     const day = on(day_(new Date(d.at)));
     day[d.kind] = (day[d.kind] || 0) + 1;
+    const meal = d.kind === 'meal' && mealOf_(d.at);
+    if (meal && !(day.meals || []).includes(meal)) day.meals = (day.meals || []).concat(meal);
   });
   Object.keys(data.days.sleep).forEach((day) => { on(day).sleep = data.days.sleep[day]; });
   for (let day = since; day <= today; day = addDays_(day, 1)) {
@@ -819,6 +828,48 @@ function log_(data, today) {
     if (off) on(day).off = off;
   }
   return { since, date: today, days };
+}
+
+// Breakfast before 11:00, lunch until 15:00, dinner until 22:00, by when I logged it. Like mealSlot in
+// js/character.js. Later it doesn't count.
+const MEAL_TIMES = [['breakfast', '11:00'], ['lunch', '15:00'], ['dinner', '22:00']];
+function mealOf_(at) {
+  const clock = Utilities.formatDate(new Date(at), TZ, 'HH:mm');
+  const meal = MEAL_TIMES.find(([, by]) => clock < by);
+  return meal ? meal[0] : null;
+}
+// A mission I finished, for the recap: not one I dropped, not the gym and meal buttons, and not a reminder that
+// was only finished along with its twin (those have no reward and no kind).
+const isMissionDone_ = (id, d) => !d.dropped && !/^(gym|meal)-/.test(id) && (d.reward > 0 || Boolean(d.kind));
+
+// The wanted level when each week begins, and on Sunday at 20:00 when it's over, with the payments that are still
+// overdue then. For the weekly recap, because by the time I open the app it can be Tuesday. One property per week,
+// "week:2026-12-14" with {"start":2,"end":0,"overdue":0}. The trigger runs every 30 minutes, so it's on time.
+const WEEK = 'week:';
+const WEEK_ENDS = '20:00';
+const WEEK_KEEP_DAYS = 120;
+function noteWeek_(today) {
+  const props = PropertiesService.getScriptProperties();
+  const monday = mondayOf_(today);
+  let saved = {};
+  try { saved = JSON.parse(props.getProperty(WEEK + monday) || '{}'); } catch (error) { saved = {}; }
+  const isOver = today === addDays_(monday, 6) && Utilities.formatDate(new Date(), TZ, 'HH:mm') >= WEEK_ENDS;
+  const needs = !('start' in saved) || (isOver && !('end' in saved));
+  if (!needs) return;
+  const data = loadAll_();
+  const missions = buildMissions_(data, today);
+  const { stars } = count_(missions, data.done);
+  if (!('start' in saved)) saved.start = stars;
+  if (isOver && !('end' in saved)) Object.assign(saved, { end: stars, overdue: overduePayments_(missions, data.done) });
+  props.setProperty(WEEK + monday, JSON.stringify(saved));
+}
+const overduePayments_ = (missions, done) => missions.filter((m) => m.overdue && m.payment && ![m.id].concat(m.aliases).some((id) => done.has(id))).length;
+function weeksFrom_(all) {
+  const weeks = {};
+  Object.keys(all).filter((k) => k.startsWith(WEEK)).sort().slice(-10).forEach((k) => {
+    try { weeks[k.slice(WEEK.length)] = JSON.parse(all[k]); } catch (error) { /* a broken one is left out */ }
+  });
+  return weeks;
 }
 
 // One property per day, for the same reason as the finished missions.

@@ -1,5 +1,5 @@
 import { changeSleep, getStats, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
-import { mealSlot } from './character.js';
+import { addDays, collect, mealSlot } from './character.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
 import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
@@ -12,18 +12,20 @@ import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js'
 import { clashOf, decide, dueNow, loadInvites, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
+import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, pastRecaps, recapOf, starsOf } from './recap.js';
+import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
-  isLocked, isWanted, leaveText, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
+  isLocked, isWanted, leaveText, loadLog, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, write } from './storage.js';
 import { sampleMissions } from './sample-data.js';
-import { complete, drop, getLastPosition, isDone, kindOf, openGame, saveLastPosition, undo } from './store.js';
+import { allDone, complete, drop, getLastPosition, isDone, isPayment, kindOf, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
-import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
+import { getCached, getSettings, getSlept, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 import { addSalary, getLog, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } from './wallet.js';
 
@@ -87,6 +89,7 @@ function renderHud() {
 
   const level = wantedLevel(state.missions);
   showStars(level);
+  if (!isLive() || getCached()) noteStars(new Date(), level, overduePayments(mondayOf(characterDay())));
 
   for (const button of document.querySelectorAll('[data-tab-btn]')) {
     const tab = button.dataset.tabBtn;
@@ -193,7 +196,8 @@ function act(action) {
   else if (action === 'cash-undo') undoCash();
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askInvites(); askSalary(); }
+  else if (action === 'cleared-nice') { closeCleared(); askRecap(); askInvites(); askSalary(); }
+  else if (action === 'last-recap') showLastRecap();
 }
 
 /* ---------- My real cash, see cash-screen.js ---------- */
@@ -258,6 +262,44 @@ function askCleared() {
   if (!isFree() || isCashOpen() || state.syncing) return;
   const clears = unseenClears();
   if (clears.length) showCleared(clears);
+}
+
+/* ---------- The weekly recap, see recap.js and recap-screen.js ---------- */
+
+// The first time I open the app after Sunday at 20:00, or later: last week's recap. After "Payments cleared",
+// before the job offers. CONTINUE, and it never shows again.
+function askRecap() {
+  if (!isFree() || isCashOpen() || state.syncing) return;
+  if (isLive() && !getCached()?.log) return; // nothing to tell yet
+  const monday = dueWeek();
+  if (!monday) return;
+  const recap = weekRecap(monday);
+  keepRecap(recap);
+  closeCard();
+  openRecap(recap, { continued: () => { continueRecap(monday); renderHud(); askInvites(); askSalary(); askSleep(); } });
+}
+
+// Again, from the Character tab. The demo makes one of last week the first time.
+function showLastRecap() {
+  let recap = lastRecap();
+  if (!recap && !isLive()) {
+    recap = { ...weekRecap(lastWeek(new Date())), continued: true };
+    keepRecap(recap);
+  }
+  if (recap) openRecap(recap, { continued: renderHud });
+}
+
+// Payments that are overdue now, and were before the Sunday of the week that begins on `monday`
+const overduePayments = (monday) => state.missions
+  .filter((m) => isWanted(m) && isPayment(m) && !isDone(m.id) && m.dueDate && m.dueDate < addDays(monday, 6)).length;
+
+function weekRecap(monday) {
+  const sent = (isLive() ? getCached() : sampleMissions()) || {};
+  const { days } = collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: characterDay() });
+  return recapOf({
+    monday, days, week: starsOf(monday, sent.weeks), starsNow: wantedLevel(state.missions), overdueNow: overduePayments(monday),
+    entries: getLog(), past: pastRecaps(),
+  });
 }
 
 /* ---------- Invites, see invites.js and offers.js ---------- */
@@ -376,7 +418,8 @@ setInterval(refreshSynced, 15000);
 const refreshSky = () => { if (state.tab === 'character' && !document.hidden) showSky(); };
 setInterval(refreshSky, 15000);
 // A maybe comes back at 10:00, also while the app is open.
-setInterval(() => { if (!document.hidden && getSettings()) askInvites(); }, 15000);
+// The weekly recap at 20:00 on Sunday, too.
+setInterval(() => { if (!document.hidden && getSettings()) { askRecap(); askInvites(); } }, 15000);
 // At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
 let mealTime = `${characterDay()} ${mealSlot(new Date())}`;
 setInterval(() => {
@@ -592,7 +635,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -878,6 +921,7 @@ async function syncNow() {
   state.slow = false;
   showMissions();
   askCleared();
+  askRecap();
   askInvites();
   askSalary();
   askSleep();
@@ -888,6 +932,7 @@ async function changeSettings() {
   if (!changed) return;
   closeCard();
   closeOffers();
+  closeRecap();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
@@ -965,7 +1010,7 @@ app.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
-  if (isOffersOpen()) return; // offers.js skips them
+  if (isOffersOpen() || isRecapOpen()) return; // offers.js and recap-screen.js have their own
   if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
@@ -1043,7 +1088,7 @@ async function start() {
   else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
   else explainLocation();
   if (!firstRun) syncNow(); // connecting has just done that
-  if (!isLive()) askInvites(); // the demo has no sync to wait for
+  if (!isLive()) { askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();
 }
 

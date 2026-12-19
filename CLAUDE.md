@@ -31,6 +31,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: Revolut notifications, one purchase from Wallet and Revolut, the Revolut balance, messages from any app | Built (16 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions Revolut` and the `Missions Messages` automations** |
 | Extra: Energy as a daily stat, from breakfast, lunch and dinner | Built (19 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add `images/titles/new-job-offer.png`** |
+| Extra: the weekly recap, "Mission passed" | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -269,6 +270,29 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **On the map:** a grey "?" at its place, or on the safehouse's corner without one. Tapping opens those job offers.
 - **The title image** `images/titles/new-job-offer.png` is the owner's. Until it's there the text stands in, and the
   app asks for the file each time it opens the screen (a 404 in the console). Run `node tools/stamp.mjs` after adding it.
+
+## What came after that: the weekly recap (19 December 2026)
+
+- **"Mission passed"** (`js/recap.js`, `js/recap-screen.js`, `#recap`): the first time the app opens after Sunday 20:00
+  (`RECAP.endsAt`), or later, the recap of that week, Monday to Sunday. Once: CONTINUE marks it, and closing it any other
+  way shows it again. Order: Payments cleared, Mission passed, job offers, then the other questions.
+- **Six objectives** with their targets in `RECAP` (`js/config.js`): missions, the gym (`gymGoal`, "Trip" when a trip
+  paused the week, like `stats`), days with all three meals, plans (an invite I was in on is a plan), payments on time,
+  and no stars on Sunday at 20:00. 5–6 is gold, 4 silver, 3 bronze, less "Tough week".
+- **The script keeps the facts** (`log_`): `missions` and `meals` for each day, from the finished missions it already
+  had, so earlier weeks count too. `meals` is the meal of the time it was logged (`mealOf_`, the same as `mealSlot`; a
+  test compares them). `noteWeek_` keeps the wanted level when a week begins and on Sunday from 20:00, with the payments
+  overdue then (`week:<monday>`, 120 days), because by the time I open the app it can be Tuesday. The trigger runs every
+  30 minutes, so it's on time. Without it (an older script, the demo) the app uses what it saw itself (`noteStars`), then
+  what is true now.
+- **Kept on the phone** (`missions.recaps.v1`, 26 weeks), with what's behind each row, so "Last recap" on the Character
+  tab shows exactly what I saw. The first time, nothing shows: the week that was over before this version came is never
+  shown. The demo makes one of last week from its sample log when I tap the link.
+- **Respect gained** is what the week's plans and payments gave, before the slow drop for quiet weeks. **Spent** is every
+  amount that went out once (`outgoing` in `js/money.js`): a purchase that cleared a payment isn't counted twice.
+- **"Best week this month"** needs a medal and more objectives than every earlier week of that month on this phone.
+- **The jingle** (`playJingle` in `js/effects.js`) is made with Web Audio, as "ambient" like PAYDAY, and not with Reduce
+  Motion. iOS only allows sound after a tap: when the recap opens before any, a tap in the first 4 seconds plays it.
 
 ## Decisions
 
@@ -743,6 +767,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The weekly recap:** the owner pastes `Code.gs` and deploys a new version. The first recap is on Sunday 20 December
+2026 at 20:00; the start of that week's wanted level is from when the new script first ran. Not tried for real: the
+jingle on the iPhone, and a week with a real trip.
+
 **Invites:** the owner pastes `Code.gs`, deploys a new version, and adds the title image. Not tried for real: a plan
 from a real message, swiping on the iPhone, the reply links (`whatsapp://`, `sms:` and the others), and a decision made
 offline. In Playwright's Chromium only; WebKit wasn't tried.
@@ -867,6 +895,9 @@ Invites were checked in Chromium at 390×844 and 320×568 with the demo's three 
 clash and money chips, I'M IN and "JOB ACCEPTED", a swipe to pass, Undo, Maybe, Skip all, the mission on the list, the
 "?" blips and tapping one, and a maybe coming back the next day at 10:00. Playwright's own click can scroll `#app` (a
 key or a click from the page doesn't), so `closeOffers` puts it back.
+
+The weekly recap was checked in Chromium at 390×844 and 320×568 with the demo on a Sunday at 20:30: showing at start, the
+rows and the sheets, CONTINUE and then the job offers, not again after a reload, and "Last recap". Not in WebKit.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

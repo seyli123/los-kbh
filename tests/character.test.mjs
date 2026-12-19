@@ -247,11 +247,13 @@ test('puts the script and this browser together, without counting anything twice
     a: { at: at('2026-12-11'), kind: 'gym' },           // the script has counted it
     b: { at: at(MONDAY), kind: 'gym' },
     c: { at: at('2026-12-14', '23:30'), kind: 'meal' }, // Tuesday in Copenhagen
-    d: { at: at(MONDAY) },                              // a bill
+    d: { at: at(MONDAY), reward: 150 },                 // a bill
+    'meal-2026-12-15-lunch': { at: at('2026-12-15', '11:30'), reward: 20, kind: 'meal' }, // a quick button isn't a mission
+    e: { at: at(MONDAY), reward: 0, dropped: true },    // nor a dropped cold case
   };
   assert.deepEqual(collect({ log, done, slept: null, today: '2026-12-15' }), {
     since: '2026-12-10', known: MONDAY,
-    days: { '2026-12-11': { gym: 1, sleep: 8 }, [MONDAY]: { gym: 1, off: 'trip', sleep: 6 }, '2026-12-15': { meal: 1, meals: ['breakfast'] } },
+    days: { '2026-12-11': { gym: 1, sleep: 8 }, [MONDAY]: { gym: 1, missions: 2, off: 'trip', sleep: 6 }, '2026-12-15': { meal: 2, meals: ['breakfast', 'lunch'], missions: 1 } },
   });
   // What I just tapped shows at once. Once it's sent, the script knows better.
   const sleep = (slept) => collect({ log, done: {}, slept, today: MONDAY }).days[MONDAY].sleep;

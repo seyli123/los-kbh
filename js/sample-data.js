@@ -1,4 +1,4 @@
-import { dayOf, startOf } from './character.js';
+import { dayOf, MEALS, startOf } from './character.js';
 import { plainPaydays } from './money.js';
 
 // Made-up missions at real Copenhagen streets. No personal data.
@@ -168,7 +168,10 @@ export function sampleMissions() {
   ];
   // A new id each day, so tomorrow's demo starts unfinished.
   const fresh = (list) => list.map((m) => ({ ...m, id: `sample-${today}-${m.id}` }));
-  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips };
+  // The wanted level when last week began and on Sunday at 20:00, like `weeks` from the Apps Script
+  const weekday = (new Date().getDay() + 6) % 7;
+  const weeks = { [day(-weekday - 7)]: { start: 3, end: 0, overdue: 0 } };
+  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips, weeks };
 }
 
 // Four weeks of a made-up character, like `log` from the Apps Script: one week with three gym
@@ -180,10 +183,14 @@ export function sampleLog() {
   for (let i = first; i < 0; i++) {
     const n = i - first;
     const inWeek = n % 7;
+    // Three meals on five days of the week, and 23 missions, for the weekly recap
+    const meals = [MEALS, MEALS, MEALS, ['lunch', 'dinner'], MEALS, ['breakfast', 'dinner'], MEALS][inWeek];
     const facts = {
       ...([0, 2, 4, ...(n >= 7 ? [5] : [])].includes(inWeek) && { gym: 1 }),
       ...(inWeek < 5 && { shift: 1 }),
-      ...(n % 2 === 0 && { meal: 1 }),
+      meal: meals.length, meals,
+      missions: [4, 3, 5, 2, 4, 3, 2][inWeek],
+      ...([1, 4].includes(inWeek) && { pay: 1 }),
       ...(n % 9 === 5 && { plans: 1 }),
     };
     if (Object.keys(facts).length) days[day(i)] = facts;

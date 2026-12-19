@@ -88,7 +88,8 @@ export function wakeSound() {
     waking = audio.resume().catch(() => {});
     sound ||= fetch(SOUND).then((response) => response.arrayBuffer()).then((bytes) => audio.decodeAudioData(bytes));
     sound.catch(() => { sound = null; });
-  } catch (error) { console.warn('No sound here', error); }
+    return waking;
+  } catch (error) { console.warn('No sound here', error); return null; }
 }
 async function playSound() {
   if (!audio || !sound) return; // nothing was tapped yet
@@ -113,4 +114,41 @@ export function showPayday(amount) {
   banner.classList.add('show');
   paydayTimer = setTimeout(() => banner.classList.remove('show'), PAYDAY_TIME);
   playSound();
+}
+
+/* ---------- MISSION PASSED ---------- */
+
+// A short fanfare for the weekly recap, made here with Web Audio: a run up to a chord over a low note. Like
+// PAYDAY, only after a tap, as "ambient" so the silent switch mutes it, and not with Reduce Motion.
+// Whether it can play now: false before any tap since the app opened.
+export const canPlay = () => Boolean(audio) && audio.state === 'running' && !reducedMotion.matches;
+const RUN = [392, 523.25, 659.25, 783.99]; // G4 C5 E5 G5
+const CHORD = [523.25, 659.25, 783.99, 1046.5]; // C major, with C6 on top
+const STEP = 0.09;
+export function playJingle() {
+  if (!canPlay()) return;
+  const start = audio.currentTime + 0.05;
+  const out = audio.createGain();
+  out.gain.value = 0.16;
+  const soft = audio.createBiquadFilter();
+  soft.type = 'lowpass';
+  soft.frequency.value = 2800;
+  soft.connect(out).connect(audio.destination);
+  const note = (frequency, at, length, type = 'square', level = 0.5) => {
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.type = type;
+    tone.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(level, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    tone.connect(gain).connect(soft);
+    tone.start(at);
+    tone.stop(at + length + 0.05);
+  };
+  RUN.forEach((frequency, i) => note(frequency, start + i * STEP, STEP * 1.6));
+  const hit = start + RUN.length * STEP;
+  CHORD.forEach((frequency, i) => note(frequency, hit + i * 0.012, 1.1, i === CHORD.length - 1 ? 'triangle' : 'square', 0.3));
+  note(130.81, hit, 1.2, 'triangle', 0.9); // C3 below
+  note(196, hit + 0.55, 0.6, 'triangle', 0.5); // and a G3 as it fades
 }

@@ -5,6 +5,7 @@ import { INVITES } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { appOf, chipsOf } from './invites.js';
+import { sunset } from './sunset.js';
 
 const box = document.querySelector('#offers');
 const toast = document.querySelector('#offer-undo');
@@ -66,26 +67,6 @@ function findTitleImage() {
 }
 
 /* ---------- Drawing ---------- */
-
-// The sky of the header: a sunset, a striped sun, and the city's spires in front of it.
-const SKYLINE = 'M0 118V104h14v-6h12v8h12V96h6l3-16 3 16h8v6h14V92h8v8h12v4h12V94h6l3-20 3 20h8v6h14v-4h12v10h12v-6h12V90h6l3-20 3 20h6v8h14v6h14V94h8v6h12v-8h6l3-14 3 14h8v10h14v-6h14v8h12v-6h12v-8h6l3-8 3 8h6v10h10v18z';
-function sunset(n) {
-  const id = (name) => `offer-${name}-${n}`;
-  return raw(`<svg class="offer-sky" viewBox="0 0 340 118" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#2b1046"/><stop offset=".34" stop-color="#7a1f6b"/><stop offset=".62" stop-color="#ff4f7b"/>
-        <stop offset=".84" stop-color="#ffa53a"/><stop offset="1" stop-color="#ffd23d"/>
-      </linearGradient>
-      <linearGradient id="${id('sun')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd23d"/><stop offset="1" stop-color="#ff8a3c"/></linearGradient>
-      <clipPath id="${id('cut')}"><rect width="340" height="80"/><rect y="83" width="340" height="7"/><rect y="93" width="340" height="5.5"/>
-        <rect y="101.5" width="340" height="4.5"/><rect y="109" width="340" height="3.5"/><rect y="115.5" width="340" height="2.5"/></clipPath>
-    </defs>
-    <rect width="340" height="118" fill="url(#${id('sky')})"/>
-    <circle cx="170" cy="114" r="56" fill="url(#${id('sun')})" clip-path="url(#${id('cut')})"/>
-    <path d="${SKYLINE}" fill="#1a0b22"/>
-  </svg>`);
-}
 
 const initial = (name) => ([...String(name).trim()][0] || '?').toUpperCase();
 

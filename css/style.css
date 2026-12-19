@@ -930,3 +930,102 @@ p.settings-hint { font-size: 13px; }
 /* The "?" of an invite on the map */
 .blip.invite.beside { translate: 20px -20px; } /* at the safehouse, on its corner */
 .blip.invite .blip-dot { background: #6d6478; color: #fff; box-shadow: 0 0 0 2px rgb(255 255 255 / .35), 0 4px 12px rgb(0 0 0 / .5); }
+
+/* ---------- The weekly recap: MISSION PASSED (recap-screen.js) ---------- */
+
+#recap {
+  --sunset: linear-gradient(90deg, #ffd23d, #ff8a3c 38%, #ff2e88 72%, #b07cff);
+  --ok: #4fd16a;
+  --missed: #ff3b47;
+  position: absolute; inset: 0; z-index: 9; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  background: linear-gradient(#120a1c 250px, #1a0d26 520px) #1a0d26; outline: none;
+}
+#recap::-webkit-scrollbar { display: none; }
+.recap-top { position: absolute; top: 0; left: 0; right: 0; height: calc(env(safe-area-inset-top) + 250px); }
+.recap-sky { display: block; width: 100%; height: 100%; }
+.recap-in { position: relative; padding: calc(env(safe-area-inset-top) + 26px) var(--gutter) calc(env(safe-area-inset-bottom) + 22px); }
+.recap-week { color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .22em; text-align: center; text-transform: uppercase; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+.recap-title { margin-top: 10px; }
+.recap-title .title { --h: auto; width: min(330px, 100%); height: auto; margin: 0 auto; object-position: center; filter: drop-shadow(0 4px 0 #000) drop-shadow(0 0 16px rgb(255 46 136 / .7)); }
+
+.recap-card { margin-top: 84px; padding: 16px 14px 14px; background: rgb(23 13 34 / .93); border: 1.5px solid #4a2148; border-radius: 20px; box-shadow: 0 18px 40px rgb(0 0 0 / .45); }
+.recap-medal { display: flex; align-items: center; gap: 14px; padding: 0 2px 14px; border-bottom: 1px solid #3a1d3d; }
+.coin {
+  position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; overflow: hidden; border-radius: 50%;
+  border: 3px solid #000; color: #1a0d26; font: 400 24px/1 var(--display);
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--medal) 38%, color-mix(in srgb, var(--medal) 70%, #000) 100%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--medal) 60%, transparent), 0 0 22px color-mix(in srgb, var(--medal) 70%, transparent);
+}
+.recap-medal[data-medal="none"] .coin { color: #8a8296; background: radial-gradient(circle at 35% 30%, #4a4352, #2a2531 80%); box-shadow: 0 0 0 2px #2a2531; }
+.medal-name { color: var(--medal); font: 400 26px/1.05 var(--display); letter-spacing: .03em; text-transform: uppercase; -webkit-text-stroke: 1px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000; }
+.medal-sub { margin-top: 4px; color: #b9a9c6; font-size: 13px; }
+
+.recap-rows { margin: 4px 0 0; padding: 0; list-style: none; }
+.recap-row { width: 100%; min-height: 46px; display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px; padding: 8px 2px; border-bottom: 1px solid #2c1a33; text-align: left; color: var(--text); }
+.recap-rows li:last-child .recap-row { border-bottom: 0; }
+.recap-tick { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--ok); background: #123a1d; box-shadow: inset 0 0 0 1px rgb(79 209 106 / .35); }
+.recap-row.failed .recap-tick { color: var(--missed); background: #3d0f17; box-shadow: inset 0 0 0 1px rgb(255 59 71 / .35); }
+.recap-label { font-size: 15px; font-weight: 600; }
+.recap-value { font: 400 19px/1 var(--display); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.recap-row.failed .recap-value { color: var(--red); }
+
+.recap-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.recap-tile { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: #10091a; border: 1px solid #3a1d3d; border-radius: 14px; text-align: left; }
+.recap-tile span { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.recap-tile strong { font: 400 28px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.recap-tile.respect strong { color: var(--color); text-shadow: 0 0 14px color-mix(in srgb, var(--color) 70%, transparent); }
+.recap-tile.spent strong { color: var(--minus); text-shadow: var(--minus-glow); }
+
+.recap-continue {
+  width: 100%; height: 58px; margin-top: 20px; border-radius: 16px; background: var(--sunset); color: #1a0d26;
+  font: 400 24px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; box-shadow: 0 0 26px rgb(255 46 136 / .5);
+}
+.recap-hint { margin-top: 12px; color: #8f819e; font-size: 13px; text-align: center; }
+
+.recap-sheet { position: fixed; inset: 0; z-index: 2; display: flex; align-items: flex-end; background: rgb(8 4 14 / .6); }
+.recap-sheet[hidden] { display: none; }
+.recap-sheet-in {
+  width: 100%; max-height: 72%; overflow-y: auto; padding: 16px var(--gutter) calc(env(safe-area-inset-bottom) + 18px);
+  background: #170d22; border: 1.5px solid #4a2148; border-bottom: 0; border-radius: 20px 20px 0 0;
+}
+.recap-sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.recap-sheet-top h3 { font: 400 22px/1.15 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.recap-sheet-close { flex: none; width: 44px; height: 44px; margin: -10px -12px -10px 0; display: grid; place-items: center; color: var(--muted); }
+.recap-sheet-value { margin-top: 2px; color: var(--ok); font: 400 18px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; }
+.recap-sheet-value.failed { color: var(--red); }
+.recap-sheet ul { margin-top: 10px; padding: 0; list-style: none; }
+.recap-sheet li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 40px; border-bottom: 1px solid #2c1a33; font-size: 14px; }
+.recap-sheet li:last-child { border-bottom: 0; }
+.recap-sheet li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recap-sheet li strong { flex: none; font-weight: 700; color: var(--text); }
+.recap-sheet li.passed strong { color: var(--ok); }
+.recap-sheet li.failed strong { color: var(--red); }
+.recap-sheet-empty { margin-top: 12px; color: var(--muted); font-size: 14px; }
+
+.recap-link { display: block; min-height: 44px; margin: 6px auto 0; padding: 0 12px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* The title slams in, the rows come one by one, the numbers count, and the medal drops last with a shine. */
+@media (prefers-reduced-motion: no-preference) {
+  #recap.play .recap-title .title { animation: recap-slam .6s cubic-bezier(.2, .9, .3, 1.2) both; }
+  #recap.play .recap-row { animation: recap-row .35s var(--ease) var(--d) both; }
+  #recap.play .recap-tick { animation: recap-tick .35s var(--spring) calc(var(--d) + 90ms) both; }
+  #recap.play .recap-tiles { animation: recap-row .4s var(--ease) var(--d) both; }
+  #recap.play .recap-medal { animation: recap-drop .6s cubic-bezier(.3, 1.5, .5, 1) var(--d) both; }
+  #recap.play .coin::after {
+    content: ''; position: absolute; inset: -20%; transform: translateX(-120%) rotate(20deg);
+    background: linear-gradient(90deg, transparent 35%, rgb(255 255 255 / .75) 50%, transparent 65%);
+    animation: recap-shine .9s ease-out calc(var(--d) + 450ms) both;
+  }
+}
+@keyframes recap-slam {
+  0% { opacity: 0; transform: scale(1.3); }
+  55% { opacity: 1; transform: scale(.97); }
+  68% { transform: translateX(-5px) rotate(-1deg); }
+  80% { transform: translateX(4px) rotate(.6deg); }
+  90% { transform: translateX(-2px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes recap-row { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes recap-tick { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes recap-drop { from { opacity: 0; transform: translateY(-46px) scale(1.15); } to { opacity: 1; transform: none; } }
+@keyframes recap-shine { to { transform: translateX(120%) rotate(20deg); } }

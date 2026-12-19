@@ -65,6 +65,8 @@ function easterIn(year) {
 
 // A payment that cleared by itself only takes something off when a receipt did it (`charge`), see Code.gs.
 const effect = (entry) => (SPENT.includes(entry.kind) || (entry.kind === 'clear' && entry.charge) ? -entry.amount : 0);
+// What went out, in kroner: purchases, monthly payments and receipts, once each
+export const outgoing = (entry) => (entry.undone ? 0 : -effect(entry));
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show. `costs` are my monthly payments, see tidyCosts_ in Code.gs.

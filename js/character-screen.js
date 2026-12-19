@@ -10,6 +10,7 @@ import { imageOf, imagesReady } from './images.js';
 import { currentTrip, loadLog, nextPlan } from './missions.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
+import { lastRecap } from './recap.js';
 import { read, write } from './storage.js';
 import { allDone, isDone } from './store.js';
 import { skyNow } from './sun.js';
@@ -205,6 +206,13 @@ function moves(s, missions) {
   ];
 }
 
+// "Last recap · Week 51", to see the weekly recap again. The demo makes one of last week.
+function recapLink() {
+  const recap = lastRecap();
+  if (!recap && isLive()) return '';
+  return html`<button type="button" class="recap-link" data-act="last-recap">Last recap${recap && ` · Week ${recap.number}`}</button>`;
+}
+
 let before = {}; // where the rings were, so they can move from there
 let shownInfo = '';
 let shownSlot = null; // today and the meal of then, to see when one of its times passed
@@ -230,7 +238,8 @@ export function renderCharacter({ level, missions }) {
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
-    <ul class="moves">${moves(s, missions)}</ul>`;
+    <ul class="moves">${moves(s, missions)}</ul>
+    ${recapLink()}`;
   if (content.value === shownInfo) return;
   shownInfo = content.value;
   render(info, content);

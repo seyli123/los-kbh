@@ -1,6 +1,6 @@
 // The fixed headings, as images of lettering (images/titles/). What changes, such as amounts, dates and
 // names, stays text. All are 335 pixels high, with the letters on the same line, so one height in the CSS
-// (--h) gives the same size of letters everywhere. mission-passed.png isn't used yet.
+// (--h) gives the same size of letters everywhere.
 import { html } from './html.js';
 
 export const TITLE_HEIGHT = 335;

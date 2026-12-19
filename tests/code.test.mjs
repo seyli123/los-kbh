@@ -450,7 +450,7 @@ test('finished missions need the key, a real id, and are forgotten in the end', 
   const s = server();
   assert.equal(s.get({ key: 'nope', done: 'mail-a' }).ok, false);
   has(s.get({ key: KEY, done: 'KEY,mail,mail-<b>,,x,mail-a.99999.1764000000,mail-a.1.2', undone: 'KEY,../KEY' }), { cash: 0 });
-  assert.deepEqual([...s.props.keys()], ['KEY', 'since']);
+  assert.deepEqual([...s.props.keys()], ['KEY', 'since', `week:${TODAY}`]);
   s.props.set('done:mail-old', '2025-01-01T10:00:00.000Z 350');
   s.props.set('done:mail-new', '2026-12-01T10:00:00.000Z 200');
   s.context.refresh();
@@ -1125,7 +1125,7 @@ test('contacts no other service, and clears places saved by an earlier version',
   const s = server();
   s.props.set('places', '1').set('places.0', '{}');
   s.context.refresh();
-  assert.deepEqual([...s.props.keys()].sort(), ['KEY', 'mail', 'mail.0', 'since']);
+  assert.deepEqual([...s.props.keys()].sort(), ['KEY', 'mail', 'mail.0', 'since', `week:${TODAY}`]);
 });
 
 test('finds Danish addresses in running text', () => {
@@ -1306,13 +1306,58 @@ test('every day counts what was finished, by kind', () => {
     `mail-bill.150.${seconds('2026-12-14')}`, `mail-odd.150.${seconds('2026-12-14')}.hacker`,
   ].join() });
   const { log, done, cash } = s.get();
-  assert.deepEqual(log, { since: TODAY, date: TODAY, days: { '2026-12-13': { gym: 1 }, '2026-12-14': { gym: 1, meal: 2, plans: 1 } } });
+  // `missions` leaves out the quick buttons; `meals` are the meals by the time I logged them: both at 09:00 here.
+  assert.deepEqual(log, { since: TODAY, date: TODAY, days: {
+    '2026-12-13': { gym: 1 },
+    '2026-12-14': { gym: 1, meal: 2, meals: ['breakfast'], missions: 4, plans: 1 },
+  } });
   // What counted today comes along, also when it isn't on the list. Other finished ones don't.
   assert.deepEqual(Object.keys(done).sort(), ['event-gym', 'mail-plan', 'meal-2026-12-14-1', 'meal-2026-12-14-2']);
   assert.equal(done['event-gym'].kind, 'gym');
   assert.equal(cash, 300 + 300 + 20 + 20 + 250 + 150 + 150);
   s.get({ key: KEY, undone: 'event-gym,meal-2026-12-14-2' });
-  assert.deepEqual(daysOfLog(s)[TODAY], { meal: 1, plans: 1 });
+  assert.deepEqual(daysOfLog(s)[TODAY], { meal: 1, meals: ['breakfast'], missions: 3, plans: 1 });
+});
+
+test('each week keeps the wanted level when it began, and on Sunday at 20:00', () => {
+  const s = server();
+  s.post({ reminders: [{ title: 'Pay the electricity bill', due: '2026-12-12' }, { title: 'Pay back Kim', due: '2026-12-11' }] });
+  const { missions, weeks, stars } = s.get();
+  assert.equal(stars, 2);
+  assert.deepEqual(weeks, { [TODAY]: { start: 2 } });
+  s.later(2 * 86400000); // Wednesday: I pay one of them
+  s.get({ key: KEY, done: `${missions[0].id}.150.${seconds('2026-12-16')}.paylate` });
+  s.later(4 * 86400000 + 10 * 3600000); // Sunday at 19:00 in Copenhagen
+  s.context.refresh();
+  assert.deepEqual(s.get().weeks[TODAY], { start: 2 });
+  s.later(1.5 * 3600000); // 20:30: the trigger notes what is left
+  s.context.refresh();
+  assert.deepEqual(s.get().weeks[TODAY], { start: 2, end: 1, overdue: 1 });
+  s.later(86400000); // Monday: a new week, and Sunday's stays as it was
+  assert.deepEqual(s.get().weeks, { [TODAY]: { start: 2, end: 1, overdue: 1 }, '2026-12-21': { start: 1 } });
+  s.later(130 * 86400000);
+  s.context.refresh();
+  assert.ok(!s.props.has(`week:${TODAY}`));
+});
+
+test('the script and the app agree on which meal it was', async () => {
+  const { mealSlot } = await import('../js/character.js');
+  const { context } = server();
+  for (const time of ['00:00', '06:30', '10:59', '11:00', '14:59', '15:00', '21:59', '22:00', '23:30']) {
+    for (const day of ['2026-12-14', '2026-07-14']) {
+      const at = new Date(`${day}T${time}:00+0${day.includes('-07-') ? 2 : 1}:00`).toISOString();
+      assert.equal(context.mealOf_(at), mealSlot(at), `${day} ${time}`);
+    }
+  }
+});
+
+test('an invite I was in on counts as a plan once it is done', () => {
+  const s = server();
+  s.post({ from: 'Robin', verdict: 'MISSION | plans | today at 19 | | Dinner', time: new Date(NOW).toISOString(), app: 'WhatsApp' });
+  const [invite] = s.get().invites;
+  s.get({ key: KEY, invite: `${invite.id}.in.${seconds(TODAY)}` });
+  s.get({ key: KEY, done: `${invite.id}.250.${seconds(TODAY, '20:00')}.plans` });
+  has(daysOfLog(s)[TODAY], { plans: 1, missions: 1 });
 });
 
 test('"Clock in" is there on working days, and counts as a mission', () => {
@@ -1323,7 +1368,7 @@ test('"Clock in" is there on working days, and counts as a mission', () => {
   assert.equal(s.post({ events: [] }).text, '1 mission today');
   s.get({ key: KEY, done: `work-2026-12-14.500.${seconds(TODAY, '16:30')}.shift` });
   assert.equal(s.get().left, 0);
-  assert.deepEqual(daysOfLog(s)[TODAY], { shift: 1 });
+  assert.deepEqual(daysOfLog(s)[TODAY], { shift: 1, missions: 1 });
   const on = (day) => server({ job: true, now: dayStart(day) }).get().missions.length;
   for (const day of ['2026-12-19', '2026-12-20', '2026-12-24', '2026-12-25', '2026-12-31', '2027-01-01']) assert.equal(on(day), 0, day);
   for (const day of ['2026-12-18', '2026-12-21', '2026-12-23', '2026-12-30']) assert.equal(on(day), 1, day);

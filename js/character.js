@@ -29,16 +29,20 @@ export function startOf(day) {
 // The script's log, plus what happened here since: { since, days, known }. This browser knows best
 // what was finished on the log's own day and later, because it also has what isn't sent yet.
 // `done` is everything finished here, `slept` what I tapped for a night, `known` the last day that
-// the script has seen.
+// the script has seen. `missions` is how many missions I finished that day, like isMissionDone_ in Code.gs.
+export const isMission = (id, { reward, kind, dropped }) => !dropped && !/^(gym|meal)-/.test(id) && (reward > 0 || Boolean(kind));
 export function collect({ log, done, slept, today }) {
   const known = log?.date || '';
   const days = {};
   for (const [day, { sleep, off, ...counts }] of Object.entries(log?.days || {})) {
     days[day] = { ...(day < known && counts), ...(sleep && { sleep }), ...(off && { off }) };
   }
-  for (const { at, kind } of Object.values(done)) {
+  for (const [id, finished] of Object.entries(done)) {
+    const { at, kind } = finished;
     const day = dayOf(at);
-    if (!kind || day < known) continue;
+    if (day < known) continue;
+    if (isMission(id, finished)) { days[day] ||= {}; days[day].missions = (days[day].missions || 0) + 1; }
+    if (!kind) continue;
     days[day] ||= {};
     days[day][kind] = (days[day][kind] || 0) + 1;
     // Which meal it was, from when I logged it. A second one in the same slot is the same meal.

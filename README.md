@@ -46,6 +46,9 @@ node tools/stamp.mjs
 | `js/cleared.js` | The "Payments cleared" card, once, for the payments that cleared while I was away |
 | `js/invites.js` | Invites: plans from messages, as job offers. What I decided, when one is due, clashes and chips |
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
+| `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
+| `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
+| `js/sunset.js` | The sunset, striped sun and skyline of the job offers and the weekly recap |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
@@ -66,7 +69,7 @@ node tools/stamp.mjs
 | `js/sample-data.js` | Made-up missions for the demo |
 | `apps-script/Code.gs` | The mission server, pasted into script.google.com. **Email rules are at the top** |
 | `sounds/register.wav` | The cash register of PAYDAY, made for this app |
-| `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner. `mission-passed.png` isn't used yet |
+| `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner |
 | `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
 | `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
@@ -216,7 +219,7 @@ can't set another one, and always as JSON:
 After `newKey`, the old key works for 7 more days. Answers to it also have `oldKey: "2026-12-21"`, the
 last day.
 
-- **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, images, shifts,
+- **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, weeks, images, shifts,
   home, office, name, job, costs, money, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
@@ -231,8 +234,12 @@ last day.
   - `&home=...` saves the home address, and an empty one deletes it. `home` is the saved one. The same
     for `office`, `name` and `job` (my employer and the domain of my work email, with a comma).
   - `log` is `{ since, date, days }`, with what counts for the character:
-    `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, sleep, off } }`. The first seven are how many,
-    `sleep` is in hours, and `off` is `trip`, `free` or `holiday`.
+    `{ "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off } }`. The first eight are
+    how many (`missions`: every mission I finished, but not the gym and meal buttons or a dropped one), `meals` which
+    meals I logged by their time (`breakfast`, `lunch`, `dinner`), `sleep` is in hours, and `off` is `trip`, `free` or
+    `holiday`.
+  - `weeks` is `{ "2026-12-14": { start, end, overdue } }`, for the weekly recap: the wanted level when the week began,
+    and on Sunday at 20:00 with how many payments were overdue then. The last 10 weeks.
   - `money` is `{ entries, paydays, revolut }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
     in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `clear` also has `mission`,
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
