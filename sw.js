@@ -6,12 +6,12 @@
 
 /* FILES */
 const FILES = {
-  './': 'sha256-pWU00oAEIFL66HCLREJoJbFULzD9JTUktwtqLcLfxxE=',
-  'css/style.css': 'sha256-pZbl6Atbnnnu2sCaeOJhLZBBWUt1gnt9xV2uv8f+mE4=',
+  './': 'sha256-5sZOqiWqJKb0noX/QfNwg2m2/I2HBgrZimW4hDylIN4=',
+  'css/style.css': 'sha256-zgrt3v16HGxHxMQEgZEc3CByzIrt3M4OLcbQJ+6+c8M=',
   'js/app.js': 'sha256-r+7zrFEFH5OGsekcgjlHyY+/fw1daBLYKwCcwXMl+dg=',
   'js/arrival.js': 'sha256-oh4VuJ0xXtCMaR+cIeiFHlNgOZWuXMRVP+fI++Hngok=',
   'js/cash-screen.js': 'sha256-Jrjculca/4dUc83Vg+at2fQ1U7Dcni0lMgx/PUDvQ6c=',
-  'js/character-screen.js': 'sha256-PjsKsasLF+T2pXRcQmUwomI7SgkTTnk8TIp25eRTPlI=',
+  'js/character-screen.js': 'sha256-s9uQJUsJsNMSmbOVEeXA4D1MjVYyjAl/XX1ru/fHtc8=',
   'js/character.js': 'sha256-j6eKEcA8qd9lMWcDP5MhZELI3nTCCO1Ix2A5uB869XE=',
   'js/cleared.js': 'sha256-nx2b+V4d1uKCjFRWC8Lt0M5/iN7yssCMDEmeymgzMj8=',
   'js/config.js': 'sha256-LB6+jrWzuEQYJqMoz1Nr0m5LyO5VqIuKyKa3fgkDtQw=',

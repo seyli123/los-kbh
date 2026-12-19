@@ -26,6 +26,7 @@ const portrait = document.querySelector('#portrait');
 const figure = document.querySelector('#figure');
 const sky = document.querySelector('#sky');
 const info = document.querySelector('#character');
+const more = document.querySelector('#character-more'); // under the radio card: today's moves and the recap link
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const today = () => dayOf(new Date());
@@ -236,13 +237,15 @@ export function renderCharacter({ level, missions }) {
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
     ${cashRow()}
-    <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>
+    <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>`;
+  const below = html`
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>
     ${recapLink()}`;
-  if (content.value === shownInfo) return;
-  shownInfo = content.value;
+  if (content.value + below.value === shownInfo) return;
+  shownInfo = content.value + below.value;
   render(info, content);
+  render(more, below);
   fitName();
   // At 11:00 without breakfast, Energy drops: "−25" rises from its ring.
   const mealTime = `${today()} ${s.today.slot}`;

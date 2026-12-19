@@ -304,7 +304,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Stations** (`js/radio.js`, `missions.stations.v1`): up to 7 of my playlists, in my order, with a name I can type
   (the playlist's in capitals). RADIO OFF is always the last; it pauses. A station starts on shuffle at a random song,
   on the active device or else on one where Spotify is open (the phone first).
-- **The card** (`#radio`, under Today's moves and the recap link) and **the wheel** (`#radio-wheel`, from STATIONS). Hold
+- **The card** (`#radio`, between the rings and Today's moves; `renderCharacter` draws above it in `#character` and below
+  it in `#character-more`, so the card isn't drawn again with the rest) and **the wheel** (`#radio-wheel`, from STATIONS). Hold
   and slide: the slot is the nearest by angle (`stationAt`), nothing in the middle. Let go switches, with
   `playStatic` from `js/effects.js`. A tap outside closes without a change.
 - **What's on** every 10 seconds while the app is in front (`startRadio`), and at once after a control. A playlist that
