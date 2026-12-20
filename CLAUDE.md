@@ -35,6 +35,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the radio, my Spotify on the Character tab | Built (19 December 2026). `Code.gs` didn't change. **The owner has to make a Spotify app and connect it (`SETUP.md`, section 4)** |
 | Extra: the daily boss | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: the safehouse, the sleep recorder | Built (20 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and sleep a night with it (`SETUP.md`, section 5)** |
+| Extra: the alarm on silent | Built (20 December 2026), the owner has to test it with the silent switch on. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -389,6 +390,23 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The audio session** (`navigator.audioSession`): "play-and-record" for the night, held so that a tone or a sleep sound
   can't change it, "playback" for the alarm, the sounds and the tapes, then "ambient" again for PAYDAY and the jingle.
   Without it iOS decides, and the alarm can stay silent with the silent switch on. `SETUP.md` says so.
+- **The alarm on silent** (owner, 20 December 2026: it stayed silent with the switch on). `ring()` holds "playback"
+  before the microphone stops, so it goes straight from "play-and-record" and never through "ambient", which the switch
+  mutes; the quick change could also interrupt the AudioContext with no tap to resume it. `endNight()` lets go only
+  after the tone has stopped. `tests/alarm.test.mjs` runs the real night with fakes and checks the order.
+- **A muted `<audio>` element plays the tone all night** (`armAlarm` in `js/tones.js`), started in the tap on SAVE &
+  SLEEP and on Pick it up, because Safari plays media elements on silent and iOS only lets one make sound later if it
+  started in a tap. It starts with a tenth of a second of silence, then the tone rendered to a WAV with an
+  `OfflineAudioContext` (the rise and 12 steady seconds, 22,050 Hz, about 4.5 MB for Rising). `.muted`, because iOS
+  ignores `.volume`. The alarm unmutes it from 0; while ringing it jumps back to the steady part instead of the quiet
+  rise.
+- **Not both at once** (my call): the Web Audio tone only plays when the element doesn't (no element, not made yet, or
+  `play()` refused), because two copies of the same tone out of step sound wrong. A tap that gets the element going
+  stops the Web Audio copy.
+- **"Tap anywhere for sound"** a second after ringing, when the element isn't playing and the AudioContext isn't
+  running (`alarmAudible`). The whole night screen takes the tap.
+- **Audio details on the night screen** (Settings → Safehouse, off by default, `debug` in the choices): the session,
+  the AudioContext, the element and the tone, from `alarmState()`.
 - **The night pauses the rest:** the location, the radio's polling, other dialogs and a new version's reload (`isClear`).
 - **A night that the app didn't see end** (a reload, iOS closing it): before the end of its wake window, "Pick it up" or
   "End the night"; after, it ends where the app last saw it (`lastSeen`, saved every 30 s), and the morning says so.
@@ -878,6 +896,12 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**The alarm on silent:** the owner sets a wake window a few minutes away with the silent switch on, and turns on the
+audio details if it stays silent. Not tried for real: the session change on the iPhone, a muted `<audio>` element
+playing all night (the battery, and whether it shows in Control Center or on the lock screen), unmuting it without a
+tap, and a call in the night pausing it. In Chromium with a fake microphone: the element muted all night, unmuted at
+the alarm; and with it paused and the AudioContext suspended, the Web Audio tone, the tap message, and the tap.
 
 **The safehouse:** the owner pastes `Code.gs`, deploys a new version, and sleeps a night with the app (`SETUP.md`, section
 5). Not tried for real: the microphone, the Wake Lock and the audio session of the home screen app on the iPhone,

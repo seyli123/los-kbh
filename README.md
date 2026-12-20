@@ -59,7 +59,7 @@ node tools/stamp.mjs
 | `js/night.js` | The night: the microphone, the noise gate, the tapes with the seconds before each sound, the alarm, gaps |
 | `js/noise-gate.js` | Decides when a sound starts and ends, from the level of the room |
 | `js/night-db.js` | The nights and their tapes in IndexedDB, on this phone only |
-| `js/tones.js` | The sleep sounds and the four wake-up tones, made with Web Audio, and the iPhone's audio session |
+| `js/tones.js` | The sleep sounds and the four wake-up tones, made with Web Audio, the iPhone's audio session, and the alarm's muted `<audio>` backup |
 | `js/tapes-screen.js` | Night tapes: playing, sharing and deleting the tapes of a night |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |

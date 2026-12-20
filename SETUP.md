@@ -866,9 +866,12 @@ The alarm only rings while the app is open. Recordings stay on this phone, for 3
 - **"The microphone stopped"** in night mode: another app took it, for instance a call. Tap the warning to start it
   again.
 - **No sound from the alarm:** the app sets the iPhone's audio session to "play and record" for the night and to
-  "playback" for the alarm, so it rings with the silent switch on. An iPhone without that (`navigator.audioSession`,
-  iOS 16.4 and later) decides by itself, and the alarm can stay silent with the switch on. Turn the volume up, and
-  try the tone with **‹ ›** before you go to sleep.
+  "playback" for the alarm, so it rings with the silent switch on. As a second way, the tone plays all night on a
+  muted audio element, and the alarm unmutes it: iPhones play those on silent. An iPhone without
+  `navigator.audioSession` (iOS 16.4 and later) decides by itself. If nothing can be heard a second after it rings, the
+  screen says **Tap anywhere for sound**. Turn the volume up, and try the tone with **‹ ›** before you go to sleep.
+  **Settings → Safehouse → Audio details on the night screen** shows a line with the audio session, the Web Audio
+  state and the audio element. Take a screenshot of it when the alarm stays silent.
 - **Nothing caught:** open **Settings → Safehouse → Test the microphone**. The bar is the room, the pink line is where
   a sound starts. If the room is above the line, choose a lower sensitivity; if a snore stays under it, a higher one.
 - **Missions Sleep:** you can keep it. A recorded night always wins from Apple Health, and Health from a tap, so on a

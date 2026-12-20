@@ -15,6 +15,7 @@ const CHECKS = {
   bedtime: (v) => CLOCK.test(v), wakeFrom: (v) => CLOCK.test(v), wakeTo: (v) => CLOCK.test(v),
   sensitivity: (v) => Object.hasOwn(SENSITIVITY, v), sound: (v) => Object.hasOwn(SLEEP_SOUNDS, v), tone: (v) => Object.hasOwn(WAKE_TONES, v),
   before: (v) => S.choices.before.includes(v), silence: (v) => S.choices.silence.includes(v), keepDays: (v) => S.choices.keepDays.includes(v),
+  debug: (v) => typeof v === 'boolean',
 };
 // Only what makes sense: anything else is the default
 const valid = (saved) => Object.fromEntries(Object.entries(saved || {}).filter(([name, value]) => CHECKS[name]?.(value)));

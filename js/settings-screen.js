@@ -162,6 +162,9 @@ function safehouseSection() {
     <label>Keep recordings
       <select data-safehouse="keepDays">${SAFEHOUSE.choices.keepDays.map((n) => option(n, `${n} days`, c.keepDays))}</select>
     </label>
+    <label>Audio details on the night screen
+      <select data-safehouse="debug">${option('off', 'Off', c.debug ? 'on' : 'off')}${option('on', 'On', c.debug ? 'on' : 'off')}</select>
+    </label>
     <div class="mic-test">
       <button type="button" class="button" data-do="mic-test">Test the microphone</button>
       <div class="mic-meter" data-mic hidden><span data-mic-level></span><i data-mic-line></i></div>
@@ -383,7 +386,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
       if (target.dataset.stage && target.files[0]) changeImage(() => setImage(target.dataset.stage, target.files[0]));
       const name = target.dataset.safehouse;
       if (name) {
-        setChoices({ [name]: name === 'sensitivity' ? target.value : Number(target.value) });
+        setChoices({ [name]: name === 'sensitivity' ? target.value : name === 'debug' ? target.value === 'on' : Number(target.value) });
         if (name === 'sensitivity' && stopTest) { endMicTest(form); micTest(form); }
       }
     });

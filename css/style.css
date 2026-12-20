@@ -1370,6 +1370,10 @@ p.settings-hint { font-size: 13px; }
 .nm-meter i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--pink); }
 .nm-warn { margin: 22px auto 0; padding: 12px 16px; border: 1px solid #5a2533; background: #1a0a10; color: #e08a98; font-size: 15px; }
 .nm-warn[hidden] { display: none; }
+.nm-tap { display: block; margin: 22px auto 0; padding: 14px 20px; border: 1px solid rgb(255 255 255 / .6); background: rgb(0 0 0 / .35); color: #fff; font: 400 22px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; animation: rec 1.4s steps(1) infinite; }
+.nm-tap[hidden] { display: none; }
+.nm-debug { margin-top: 14px; color: #6d7192; font: 400 15px/1.25 var(--tape); overflow-wrap: anywhere; }
+#night.ringing .nm-debug { color: #ffe1ee; }
 .nm-paused { margin-top: 90px; color: #9ba0c4; font-size: 17px; text-align: center; }
 .nm-listen { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: auto; color: #9ba0c4; font-size: 15px; }
 /* The loading spinner: a ring with a brighter part that goes round */
@@ -1386,7 +1390,7 @@ p.settings-hint { font-size: 13px; }
 #night.ringing .nm-buttons, #night.ringing .nm-mid { display: none; }
 #night.ringing .nm-awake { display: grid; }
 #night.ringing .spinner { border-color: rgb(255 255 255 / .25); border-top-color: #fff; }
-@media (prefers-reduced-motion: reduce) { .spinner, .nm-rec i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .nm-rec i, .nm-tap { animation: none; } }
 
 /* The morning: MISSION PASSED at sunrise */
 #morning { position: absolute; inset: 0; z-index: 9; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; background: #231043; outline: none; }

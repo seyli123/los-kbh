@@ -5,6 +5,11 @@
 // The alarm must ring on silent, so the night is "play-and-record" and a tone, a sound or a tape is "playback"
 // (navigator.audioSession, Safari 16.4 and later). Without it, iOS decides: while the microphone is on it usually
 // ignores the switch, after that Web Audio is muted by it. Back to "ambient" when it's quiet again.
+//
+// The alarm goes from "play-and-record" straight to "playback", held until I'M AWAKE, and never through "ambient":
+// that is muted by the switch, and a quick change can interrupt the AudioContext with no tap to resume it. As a
+// second way, a muted <audio> element with the tone plays all night (armAlarm), because Safari plays media elements
+// on silent; the alarm unmutes it. Web Audio's tone is then only for when the element isn't playing.
 import { SAFEHOUSE } from './config.js';
 
 let context = null;
@@ -244,5 +249,137 @@ export function stopTone() {
 // Nothing of ours is playing any more: the silent switch counts again, like for the rest of the app
 export function quiet() {
   if (held) useSession(held);
-  else if (!ringing && !playing && !document.querySelector('audio[data-tape]:not([data-paused])')) useSession('ambient');
+  else if (!ringing && !playing && !backup && !document.querySelector('audio[data-tape]:not([data-paused])')) useSession('ambient');
+}
+
+/* ---------- The alarm on silent: an <audio> element ---------- */
+
+const RATE = 22050;  // enough for the tones, and half the size
+const STEADY = 12;   // seconds after the rise, which the element repeats while ringing
+
+// 16-bit mono PCM
+function wav(samples, rate) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at, s) => [...s].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); text(8, 'WAVE');
+  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((x, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 0x7fff, true));
+  return new Blob([view.buffer], { type: 'audio/wav' });
+}
+
+// The tone as the alarm plays it, its rise and then STEADY seconds, cut at the end of a cycle. `steady` is where
+// the steady part begins, also at the start of a cycle, so the element can jump back there instead of to the rise.
+export async function renderTone(key) {
+  const tone = TONES[key] || TONES.rising;
+  const seconds = tone.over + STEADY + 4;
+  let c;
+  try { c = new OfflineAudioContext(1, Math.ceil(RATE * seconds), RATE); } catch { c = new OfflineAudioContext(1, Math.ceil(44100 * seconds), 44100); }
+  const master = c.createGain();
+  master.connect(c.destination);
+  master.gain.setValueAtTime(tone.from, 0);
+  master.gain.linearRampToValueAtTime(tone.to, tone.over);
+  const out = tone.wire ? tone.wire(c, master) : Object.assign(master, { lead: master });
+  let at = 0;
+  let n = 0;
+  let steady = 0;
+  while (at < tone.over + STEADY) {
+    if (!steady && at >= tone.over) steady = at;
+    at += tone.cycle(c, out, at, n++);
+  }
+  const buffer = await c.startRendering();
+  return { blob: wav(buffer.getChannelData(0).subarray(0, Math.round(at * buffer.sampleRate)), buffer.sampleRate), steady: steady || 0, end: at };
+}
+
+let backup = null; // { el, urls, ready, ringing, steady, end }
+const silence = () => wav(new Float32Array(RATE / 10), RATE);
+const stopBackup = (b) => {
+  try { b.el.pause(); b.el.removeAttribute('src'); b.el.load(); } catch { /* gone */ }
+  b.urls.forEach((url) => URL.revokeObjectURL(url));
+};
+
+// In the tap on SAVE & SLEEP, or on Pick it up: iOS only lets this element make sound later because it was started
+// in a tap. It plays silence at once, then the tone as soon as it's made, muted all night.
+export function armAlarm(key) {
+  disarmAlarm();
+  if (typeof Audio !== 'function') return;
+  const el = new Audio();
+  el.loop = true;
+  el.muted = true;
+  el.preload = 'auto';
+  el.setAttribute('playsinline', '');
+  const first = URL.createObjectURL(silence());
+  const b = { el, urls: [first], ready: false, ringing: false, steady: 0, end: 0 };
+  backup = b;
+  el.src = first;
+  el.play().catch(() => {});
+  // While ringing, the end jumps back to the steady part, so the tone doesn't start quiet again
+  el.addEventListener('timeupdate', () => { if (b.ringing && b.end && el.currentTime >= b.end - 0.3) el.currentTime = b.steady; });
+  renderTone(key).then(({ blob, steady, end }) => {
+    if (backup !== b) return;
+    const url = URL.createObjectURL(blob);
+    b.urls.push(url);
+    Object.assign(b, { steady, end });
+    el.src = url;
+    el.loop = true;
+    el.muted = !b.ringing;
+    return el.play().then(() => { b.ready = true; if (b.ringing) stopTone(); });
+  }).catch((error) => console.warn('The alarm has no backup', error?.name));
+}
+
+export function disarmAlarm() {
+  const b = backup;
+  backup = null;
+  if (b) stopBackup(b);
+}
+
+// While the night goes on: iOS pauses the element for a call or Siri, and it may be allowed to go on by itself
+export function nudgeAlarm() {
+  if (backup && !backup.ringing && backup.el.paused) backup.el.play().catch(() => {});
+}
+
+// The alarm. The session must already be held as "playback" (night.js). The element if it plays, else Web Audio.
+export function ringAlarm(key) {
+  const b = backup;
+  const fallback = () => { if (!toneOn()) startTone(key); };
+  if (!b) { fallback(); return; }
+  b.ringing = true;
+  if (!b.ready) { fallback(); return; } // the tone isn't made yet: it unmutes when it is
+  b.el.muted = false;
+  b.el.currentTime = 0;
+  b.el.play().then(() => { if (b.el.paused) fallback(); }).catch(fallback);
+}
+
+const backupPlays = () => Boolean(backup?.ready && backup.ringing && !backup.el.paused && !backup.el.muted);
+// Can anything be heard? Not when the element is paused and the AudioContext isn't running.
+export const alarmAudible = () => backupPlays() || (toneOn() && context?.state === 'running');
+
+// In a tap, when nothing could be heard: the element now has its tap, and the AudioContext can resume
+export function unlockAlarm(key) {
+  audioContext();
+  const b = backup;
+  if (b?.ready) {
+    b.el.muted = false;
+    b.el.play().then(() => { if (!b.el.paused) stopTone(); }).catch(() => {});
+  }
+  if (!toneOn() && !backupPlays()) startTone(key);
+}
+
+// I'M AWAKE: the tone and the element stop
+export function stopAlarm() {
+  stopTone();
+  disarmAlarm();
+  quiet();
+}
+
+// For the debug line on the alarm screen
+export function alarmState() {
+  const el = backup?.el;
+  return {
+    session: navigator.audioSession?.type || 'none',
+    context: context?.state || 'none',
+    audio: el ? `${el.paused ? 'paused' : 'playing'}, ${el.muted ? 'muted' : 'unmuted'}${backup.ready ? '' : ', no tone yet'}` : 'none',
+    tone: toneOn() ? 'on' : 'off',
+  };
 }

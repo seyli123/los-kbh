@@ -121,6 +121,7 @@ export const SAFEHOUSE = {
     before: 3,          // seconds of audio kept before each sound
     silence: 6,         // seconds of quiet that end a sound
     keepDays: 30,       // how long the tapes stay on the phone
+    debug: false,       // the audio session, the AudioContext and the alarm's <audio> on the night screen
   },
   choices: { before: [2, 3, 5], silence: [6, 10, 20], keepDays: [7, 30, 90] },
   soundMinutes: 30,     // a sleep sound fades out after this

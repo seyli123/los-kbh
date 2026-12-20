@@ -6,7 +6,7 @@ import { canPlay, playJingle, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { allNights, deleteNight, persistOnce, saveNight } from './night-db.js';
-import { canRecord, endNight, isRecording, nightNow, onNight, restartMic, startNight, toggleSound } from './night.js';
+import { canRecord, endNight, isRecording, nightNow, onNight, restartMic, startNight, tapForSound, toggleSound } from './night.js';
 import {
   asleepText, canGoOn, clockOf, cutOff, getChoices, hoursText, isEvening, isOld, morningOf, nightDay, pausedText, plannedMinutes, setChoices, step,
 } from './safehouse.js';
@@ -14,7 +14,7 @@ import { read, remove, write } from './storage.js';
 import { sunset } from './sunset.js';
 import { closeTapes, isTapesOpen, openTapes } from './tapes-screen.js';
 import { title } from './titles.js';
-import { playSound, stopSound, startTone, stopTone } from './tones.js';
+import { armAlarm, playSound, stopSound, startTone, stopTone } from './tones.js';
 
 const $ = (selector) => document.querySelector(selector);
 const saveBox = $('#safehouse');
@@ -179,6 +179,7 @@ async function saveAndSleep(button) {
   if (!canRecord()) { say('This browser can’t record. Tap your hours in Today’s moves instead.'); return; }
   button.disabled = true;
   wakeSound(); // so the morning's jingle can play: iOS wants a tap first
+  armAlarm(getChoices().tone); // still in the tap: the alarm's <audio> element, muted all night
   try {
     await startNight(getChoices());
   } catch (error) {
@@ -240,7 +241,9 @@ function openNightMode() {
         <div class="nm-meter" role="img" aria-label="Room level and the trigger line"><span data-nm="level"></span><i data-nm="line"></i></div>
       </div>
       <button type="button" class="nm-warn" data-nm-do="mic" hidden>The microphone stopped. Tap here to turn it back on.</button>
+      <button type="button" class="nm-tap" data-nm-do="tap" hidden>Tap anywhere for sound</button>
       <p class="nm-listen"><span data-nm="state">Listening</span><span class="spinner" aria-hidden="true"></span></p>
+      ${getChoices().debug && html`<p class="nm-debug" data-nm="debug" aria-hidden="true"></p>`}
       <div class="nm-buttons">
         <button type="button" data-nm-do="sound">Sound on</button>
         <button type="button" data-nm-do="end">End night</button>
@@ -283,6 +286,9 @@ onNight((status) => {
   part('state').textContent = status.ringing ? 'Alarm' : STATES[status.state] || 'Listening';
   nightBox.querySelector('[data-nm-do="mic"]').hidden = status.trouble !== 'mic';
   nightBox.querySelector('[data-nm-do="sound"]').textContent = status.sound ? 'Sound off' : 'Sound on';
+  nightBox.querySelector('[data-nm-do="tap"]').hidden = !status.silent;
+  const a = status.audio;
+  if (part('debug') && a) part('debug').textContent = `session ${a.session} · context ${a.context} · audio ${a.audio} · tone ${a.tone}`;
   nightBox.classList.toggle('ringing', status.ringing);
 });
 
@@ -305,6 +311,9 @@ function closeNight() {
 nightBox.addEventListener('click', async (event) => {
   const target = event.target.closest('[data-nm-do]');
   const action = target?.dataset.nmDo;
+  // Anywhere on the screen while nothing can be heard, I'M AWAKE too
+  const tap = nightBox.querySelector('[data-nm-do="tap"]');
+  if (tap && !tap.hidden) { tapForSound(); tap.hidden = true; }
   if (action === 'sound') toggleSound();
   else if (action === 'awake') finish();
   else if (action === 'mic') { if (!await restartMic()) target.textContent = 'Still no microphone. Tap to try again.'; }
@@ -363,6 +372,7 @@ function openPaused(night) {
 async function resume(button) {
   button.disabled = true;
   wakeSound();
+  armAlarm(getChoices().tone);
   try {
     await startNight(getChoices(), pausedNight);
   } catch {

@@ -11,17 +11,20 @@
 import { NoiseGate } from './noise-gate.js';
 import { newId, saveClip, saveNight } from './night-db.js';
 import { shouldRing, wakeWindow } from './safehouse.js';
-import { audioContext, holdSession, playSound, soundOn, startTone, stopSound, stopTone } from './tones.js';
+import {
+  alarmAudible, alarmState, audioContext, disarmAlarm, holdSession, nudgeAlarm, playSound, ringAlarm, soundOn, stopAlarm, stopSound, unlockAlarm,
+} from './tones.js';
 
 const STEP = 100;          // ms between readings
 const SAVE_EVERY = 30000;  // the night is saved this often, so a cut-off one knows when it was last seen
 const GAP_FROM = 5000;     // hidden this long is a gap
 const BIN = 250;           // ms per level of the gate
+const HEARD_BY = 1000;     // ms after ringing: nothing to hear by then asks for a tap
 const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } };
 
 let run = null;
 let listener = () => {};
-// Told about every reading: { level, threshold, state, sounds, ringing, trouble, sound }
+// Told about every reading: { level, threshold, state, sounds, ringing, silent, trouble, sound, audio }
 export const onNight = (fn) => { listener = fn; };
 export const isRecording = () => Boolean(run);
 export const nightNow = () => run?.night || null;
@@ -77,13 +80,14 @@ async function keepAwake() {
 /* ---------- The night ---------- */
 
 // In the tap on SAVE & SLEEP, because iOS only gives the microphone and sound after one. `resume` is a night that
-// was cut off and goes on. Throws when there's no microphone.
+// was cut off and goes on. Throws when there's no microphone. The tap must call armAlarm() before this, while it is
+// still a tap: this one waits for the microphone.
 export async function startNight(choices, resume = null) {
   if (run) return run.night;
   holdSession('play-and-record');
   audioContext();
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia(MIC); } catch (error) { holdSession(null); throw error; }
+  try { stream = await navigator.mediaDevices.getUserMedia(MIC); } catch (error) { disarmAlarm(); holdSession(null); throw error; }
   const now = Date.now();
   const night = resume
     ? { ...resume, gaps: [...(resume.gaps || []), { from: resume.lastSeen || now, to: now }], lastSeen: now }
@@ -131,6 +135,7 @@ function tick() {
     run.lastSave = now;
     night.lastSeen = now;
     saveNight(night).catch(() => {});
+    nudgeAlarm();
   }
   listener(status());
 }
@@ -138,6 +143,8 @@ function tick() {
 const status = () => ({
   level: run.level, threshold: run.gate.threshold(), state: run.gate.state, sounds: run.night.sounds,
   ringing: Boolean(run.night.rungAt), trouble: run.trouble, sound: Boolean(soundOn()), window: run.night.window,
+  silent: Boolean(run.ringingSince && Date.now() - run.ringingSince >= HEARD_BY && !alarmAudible()),
+  audio: alarmState(),
 });
 
 /* ---------- Tapes ---------- */
@@ -193,17 +200,25 @@ async function endClip(event) {
 
 /* ---------- The alarm, the sound, the microphone ---------- */
 
-// The tape so far is kept, the microphone goes off, and the tone plays as "playback" until I'M AWAKE
+// The tape so far is kept, the microphone goes off, and the tone plays as "playback" until I'M AWAKE. The session
+// is held as "playback" first, before the microphone stops, so it never passes "ambient", which the silent switch
+// mutes. endNight() lets go of it once the tone has stopped.
 function ring(now) {
   const { night } = run;
   night.rungAt = now;
+  run.ringingSince = Date.now();
+  holdSession('playback');
   for (const event of run.gate.flush(now)) handle(event);
   cancelClip();
   stopMic();
   stopSound();
-  holdSession(null);
-  startTone(run.choices.tone);
+  ringAlarm(run.choices.tone);
   saveNight(night).catch(() => {});
+}
+
+// "Tap anywhere for sound": a tap gives the element and the AudioContext what they need
+export function tapForSound() {
+  if (run?.night.rungAt) unlockAlarm(run.choices.tone);
 }
 
 function stopMic() {
@@ -251,10 +266,10 @@ export async function endNight() {
   await Promise.allSettled(ending.pending);
   if (!ending.night.rungAt) stopMic();
   stopSound();
-  stopTone();
+  stopAlarm();
   try { await ending.wake?.release(); } catch { /* released */ }
   run = null;
-  holdSession(null);
+  holdSession(null); // only now, with the tone stopped
   const night = { ...ending.night, end: now, lastSeen: now, status: 'done' };
   await saveNight(night);
   return night;
@@ -267,6 +282,7 @@ globalThis.document?.addEventListener('visibilitychange', () => {
   run.hiddenAt = null;
   audioContext();
   keepAwake();
+  nudgeAlarm();
   const track = run.stream.getAudioTracks()[0];
   if (!run.night.rungAt && (!track || track.readyState === 'ended')) { run.trouble = 'mic'; run.micGone ||= Date.now(); }
   saveNight(run.night).catch(() => {});
