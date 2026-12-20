@@ -198,7 +198,8 @@ const BRAIN = {
 // so every browser shows the same one.
 // &home=, &office=, &name= and &job= save my addresses, my character's name and where I work, which
 // come back in every answer. &costs= are my monthly payments and &money= the changes of my cash, both as
-// JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, when Apple Health doesn't know.
+// JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, tapped in the app, or recorded
+// in the safehouse with &sleepBy=rec. A recorded night wins from Apple Health and a tap; Health wins from a tap.
 // &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params, usedBy) => {
@@ -208,7 +209,7 @@ function doGet(e) {
     saveDone_(params);
     Object.keys(PRIVATE).forEach((name) => { if (params[name] !== undefined) savePrivate_(name, params[name]); });
     const slept = String(params.sleep || '').match(/^(\d{4}-\d\d-\d\d)\.(\d{1,2}(?:\.\d{1,2})?)$/);
-    if (slept) saveSleep_(slept[1], Number(slept[2]), 'tap');
+    if (slept) saveSleep_(slept[1], Number(slept[2]), params.sleepBy === 'rec' ? 'rec' : 'tap');
     if (params.money) saveMoney_(params.money);
     if (params.invite) saveInvites_(params.invite);
     noteDay_(today);
@@ -496,8 +497,9 @@ function checkSetup() {
   check('Character', () => {
     const data = loadAll_();
     const { since, days } = log_(data, today_());
-    const { sleep, off } = days[today_()] || {};
-    return `counting since ${since}, ${sleep ? `${sleep} hours of sleep` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${STAGES.filter((stage) => data.images[stage]).length} of ${STAGES.length} images`;
+    const { sleep, sleepBy, off } = days[today_()] || {};
+    const by = { rec: 'recorded in the safehouse', health: 'from Apple Health', tap: 'tapped' }[sleepBy] || sleepBy;
+    return `counting since ${since}, ${sleep ? `${sleep} hours of sleep, ${by}` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${STAGES.filter((stage) => data.images[stage]).length} of ${STAGES.length} images`;
   });
   // Without the amounts, because Google keeps logs.
   check('Cash', () => {
@@ -822,7 +824,8 @@ function toList_(value) {
 // The script only keeps the facts of each day. The app turns them into Fitness, Energy, Sleep,
 // Hustle and Respect (js/character.js), so a rule can change without losing anything.
 
-// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, off, boss, bossKind } } }
+// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, sleepBy, off, boss, bossKind } } }
+// `sleepBy` is where the hours came from: "rec" (the safehouse), "health" or "tap".
 // since is the first day that counts, date is today. A day without anything is left out. `missions` is how many
 // missions I finished that day, and `meals` which meals I logged, for the weekly recap (js/recap.js).
 function log_(data, today) {
@@ -837,7 +840,7 @@ function log_(data, today) {
     const meal = d.kind === 'meal' && mealOf_(d.at);
     if (meal && !(day.meals || []).includes(meal)) day.meals = (day.meals || []).concat(meal);
   });
-  Object.keys(data.days.sleep).forEach((day) => { on(day).sleep = data.days.sleep[day]; });
+  Object.keys(data.days.sleep).forEach((day) => { on(day).sleep = data.days.sleep[day]; on(day).sleepBy = data.days.sleepBy[day]; });
   // The boss of each day: beaten, missed or picked, and what the mission counted for (`bossKind`)
   Object.keys(data.bosses || {}).forEach((day) => {
     const result = bossResult_(data.bosses[day], data.done, day);
@@ -987,12 +990,15 @@ function bossFor_(data, today) {
 }
 
 // One property per day, for the same reason as the finished missions.
-const SLEEP = 'sleep:'; // "7.4 health" or "7.5 tap"
+const SLEEP = 'sleep:'; // "7.4 health", "7.5 tap" or "7.83 rec"
 const OFF = 'off:';     // "trip" or "free"
 function daysFrom_(all) {
   const pick = (prefix, read) => Object.fromEntries(Object.keys(all).filter((k) => k.startsWith(prefix)).map((k) => [k.slice(prefix.length), read(all[k])]));
   const oldest = addDays_(today_(), -DONE_DAYS);
-  return { since: all.since && all.since < oldest ? oldest : all.since, sleep: pick(SLEEP, parseFloat), off: pick(OFF, String) };
+  return {
+    since: all.since && all.since < oldest ? oldest : all.since, sleep: pick(SLEEP, parseFloat), sleepBy: pick(SLEEP, (v) => String(v).split(' ')[1] || 'tap'),
+    off: pick(OFF, String),
+  };
 }
 
 // Remembers whether today is a trip or a day off, because the calendar forgets. Also the first day.
@@ -1068,10 +1074,14 @@ function shifts_(data, today) {
 }
 
 // Apple Health wins from what I tapped in the app.
+// Where the hours came from, the strongest last: the safehouse's recording ("rec") wins from Apple Health, and Health
+// from a tap. Without an Apple Watch, Health only has what another sleep app wrote, and the safehouse replaces that.
+const SLEEP_FROM = ['tap', 'health', 'rec'];
 function saveSleep_(day, hours, from) {
   const props = PropertiesService.getScriptProperties();
   if (!(hours > 0 && hours <= 24) || day > today_() || day < addDays_(today_(), -2)) return;
-  if (from === 'tap' && /health$/.test(props.getProperty(SLEEP + day) || '')) return;
+  const before = (props.getProperty(SLEEP + day) || '').split(' ')[1];
+  if (SLEEP_FROM.indexOf(before) > SLEEP_FROM.indexOf(from)) return;
   props.setProperty(SLEEP + day, `${Math.round(hours * 100) / 100} ${from}`);
 }
 

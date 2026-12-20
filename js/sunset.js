@@ -12,18 +12,43 @@ const SKIES = {
   sunset: { sky: [[0, '#2b1046'], [0.34, '#7a1f6b'], [0.62, '#ff4f7b'], [0.84, '#ffa53a'], [1, '#ffd23d']], sun: [[0, '#ffd23d'], [1, '#ff8a3c']] },
   // The daily boss
   danger: { sky: [[0, '#24061a'], [0.3, '#6e0f35'], [0.58, '#d8203f'], [0.8, '#ff6a3c'], [1, '#ffb347']], sun: [[0, '#ffd23d'], [0.5, '#ff5a36'], [1, '#c8102e']] },
+  // The safehouse at night: deep purple, hot pink, orange
+  vice: { sky: [[0, '#1c0a33'], [0.38, '#4a1259'], [0.66, '#b0246f'], [0.86, '#ff5c6e'], [1, '#ff9a4a']], sun: [[0, '#ffd23d'], [0.55, '#ff8a3c'], [1, '#ff5c9d']] },
+  // The morning after it
+  sunrise: { sky: [[0, '#231043'], [0.3, '#4b1d63'], [0.55, '#a33a78'], [0.78, '#f2766a'], [1, '#ffc26b']], sun: [[0, '#fff0a8'], [0.6, '#ffc24a'], [1, '#ff7a6b']] },
 };
+
+// A palm, standing at `x` on `ground`, `high` tall, its crown leaning by `lean`: a bent trunk and drooping fronds
+function palm(x, ground, high, lean) {
+  const r = (n) => Number(n.toFixed(1));
+  const [cx, cy] = [x + lean, ground - high];
+  const bend = x + lean * 0.25;
+  const trunk = `M${r(x - 3.2)} ${ground}Q${r(bend - 2.4)} ${r(ground - high * 0.55)} ${r(cx - 1.4)} ${r(cy)}L${r(cx + 1.4)} ${r(cy)}Q${r(bend + 2.4)} ${r(ground - high * 0.55)} ${r(x + 3.2)} ${ground}Z`;
+  const fronds = [-172, -148, -122, -96, -66, -38, -10].map((degrees, i) => {
+    const a = (degrees * Math.PI) / 180;
+    const long = high * (0.42 + (i % 2) * 0.08);
+    const droop = long * 0.42;
+    const tip = [cx + long * Math.cos(a), cy + long * Math.sin(a) + droop];
+    const mid = [cx + long * 0.5 * Math.cos(a), cy + long * 0.5 * Math.sin(a) - long * 0.12];
+    const wide = long * 0.16;
+    return `M${r(cx)} ${r(cy)}Q${r(mid[0] - wide * Math.sin(a))} ${r(mid[1] - wide)} ${r(tip[0])} ${r(tip[1])}Q${r(mid[0])} ${r(mid[1] + wide * 0.6)} ${r(cx)} ${r(cy + 1)}Z`;
+  });
+  return [trunk, ...fronds].join('');
+}
 const stops = (list) => list.map(([at, colour]) => `<stop offset="${at}" stop-color="${colour}"/>`).join('');
 
 // `height` of the drawing at 340 wide, `sun` its radius, `ground` the colour of the city. `inside` is drawn in the
 // top of the sun, above the city, cut by its stripes too: a drawing of 24 by 24. `clear`: no sky, for a page that has it.
-export function sunset(n, { className = 'offer-sky', height = 118, sun = 56, ground = '#1a0b22', palette = 'sunset', inside = '', clear = false } = {}) {
+// `rise` lifts the sun above the city, with its bottom cut off at that height. `palms` puts palms in front, at both sides.
+export function sunset(n, { className = 'offer-sky', height = 118, sun = 56, ground = '#1a0b22', palette = 'sunset', inside = '', clear = false, rise = 0, palms = false } = {}) {
   const colours = SKIES[palette];
   const id = (name) => `sunset-${name}-${n}`;
   const k = sun / 56;
   const at = (n) => Number(n.toFixed(1));
-  const cut = [`<rect width="${WIDE}" height="${at(height - 38 * k)}"/>`,
-    ...STRIPES.map(([up, high]) => `<rect y="${at(height - up * k)}" width="${WIDE}" height="${at(high * k)}"/>`)].join('');
+  const base = height - rise; // where the sun is cut off
+  const cut = [`<rect width="${WIDE}" height="${at(base - 38 * k)}"/>`,
+    ...STRIPES.map(([up, high]) => `<rect y="${at(base - up * k)}" width="${WIDE}" height="${at(high * k)}"/>`)].join('');
+  const trees = palms ? `<path d="${palm(26, height, 108, 14)}${palm(52, height, 74, -10)}${palm(312, height, 98, -16)}${palm(284, height, 64, 9)}" fill="${ground}"/>` : '';
   return raw(`<svg class="${className}" viewBox="0 0 ${WIDE} ${height}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1">${stops(colours.sky)}</linearGradient>
@@ -31,8 +56,9 @@ export function sunset(n, { className = 'offer-sky', height = 118, sun = 56, gro
       <clipPath id="${id('cut')}">${cut}</clipPath>
     </defs>
     ${clear ? '' : `<rect width="${WIDE}" height="${height}" fill="url(#${id('sky')})"/>`}
-    <circle cx="${WIDE / 2}" cy="${at(height - 4 * k)}" r="${sun}" fill="url(#${id('sun')})" clip-path="url(#${id('cut')})"/>
-    ${inside && `<g clip-path="url(#${id('cut')})"><svg x="${at(WIDE / 2 - sun * 0.31)}" y="${at(height - 4 * k - sun * 0.94)}" width="${at(sun * 0.62)}" height="${at(sun * 0.62)}" viewBox="0 0 24 24">${inside}</svg></g>`}
+    <circle cx="${WIDE / 2}" cy="${at(base - 4 * k)}" r="${sun}" fill="url(#${id('sun')})" clip-path="url(#${id('cut')})"/>
+    ${inside && `<g clip-path="url(#${id('cut')})"><svg x="${at(WIDE / 2 - sun * 0.31)}" y="${at(base - 4 * k - sun * 0.94)}" width="${at(sun * 0.62)}" height="${at(sun * 0.62)}" viewBox="0 0 24 24">${inside}</svg></g>`}
     <path d="${SKYLINE}" fill="${ground}"${height === 118 ? '' : ` transform="translate(0 ${height - 118})"`}/>
+    ${trees}
   </svg>`);
 }

@@ -87,10 +87,11 @@ export const setMine = (name, text) => write(MINE[name], { address: text, unsent
 export const getHome = () => getMine('home');
 export const setHome = (address) => setMine('home', address);
 
-// What I tapped for last night, when Apple Health didn't know: { day, hours, unsent }
+// What I tapped for last night, when Apple Health didn't know, or what the safehouse recorded: { day, hours,
+// from, unsent }. `from` is "rec" for a recorded night, which the script keeps over Health and a tap, or "tap".
 const sleptKey = () => SLEPT_KEYS[isLive() ? 'live' : 'demo'];
 export const getSlept = () => read(sleptKey());
-export const setSlept = (day, hours) => write(sleptKey(), { day, hours, unsent: true });
+export const setSlept = (day, hours, from = 'tap') => write(sleptKey(), { day, hours, from, unsent: true });
 
 // What I changed of my cash here, see wallet.js: { id: { at, kind, amount, name, from, undone } }
 const moneyKey = () => MONEY_KEYS[isLive() ? 'live' : 'demo'];
@@ -122,7 +123,8 @@ export async function sync() {
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
     const slept = read(SLEPT_KEYS.live);
     const extra = Object.fromEntries(mine.filter(([, saved]) => saved?.unsent).map(([name, saved]) => [name, saved.address]));
-    if (slept?.unsent) extra.sleep = `${slept.day}.${slept.hours}`;
+    // An older script reads &sleep= as a tap, and doesn't know &sleepBy=
+    if (slept?.unsent) Object.assign(extra, { sleep: `${slept.day}.${slept.hours}` }, slept.from === 'rec' && { sleepBy: 'rec' });
     const money = Object.entries(read(MONEY_KEYS.live) || {}).slice(0, MONEY_AT_ONCE);
     if (money.length) extra.money = JSON.stringify(money.map(([id, entry]) => ({ ...entry, id })));
     const decisions = Object.entries(read(DECISION_KEYS.live) || {}).filter(([, d]) => d.unsent).slice(0, INVITES_AT_ONCE);

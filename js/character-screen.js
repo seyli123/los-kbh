@@ -12,6 +12,7 @@ import { currentTrip, loadBoss, loadLog, nextPlan } from './missions.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
 import { lastRecap } from './recap.js';
+import { lastNight, safehouseCard } from './safehouse-screen.js';
 import { read, write } from './storage.js';
 import { allDone, isDone } from './store.js';
 import { skyNow } from './sun.js';
@@ -27,7 +28,7 @@ const portrait = document.querySelector('#portrait');
 const figure = document.querySelector('#figure');
 const sky = document.querySelector('#sky');
 const info = document.querySelector('#character');
-const more = document.querySelector('#character-more'); // under the radio card: today's moves and the recap link
+const more = document.querySelector('#character-more'); // under the radio card: the safehouse in the evening, today's moves and the recap link
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const today = () => dayOf(new Date());
@@ -141,12 +142,12 @@ export function resetPortrait() {
 
 // The circle is 100 long, so the value is the length of the colour.
 // Energy is orange when it's low, like my cash.
+// Sleep opens the night tapes, once there is a recorded night.
 function ring(name, s) {
   const { label } = STATS[name];
   const value = s[name] === null ? null : Math.round(s[name]);
   const color = name === 'energy' && value <= CHARACTER.lowEnergy ? 'var(--money-low)' : STATS[name].color;
-  return html`
-    <li style="--color:${color}">
+  const meter = html`
       <div class="ring" data-stat="${name}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" ${raw(value === null ? '' : `aria-valuenow="${value}"`)}>
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <circle cx="32" cy="32" r="28.5"/>
@@ -154,7 +155,11 @@ function ring(name, s) {
         </svg>
         <strong>${value ?? '–'}</strong>
       </div>
-      <span class="ring-name" aria-hidden="true">${label}</span>
+      <span class="ring-name" aria-hidden="true">${label}</span>`;
+  const tapes = name === 'sleep' && lastNight();
+  return html`
+    <li style="--color:${color}" class="${value === null && 'empty'}">
+      ${tapes ? html`<button type="button" class="ring-button" data-act="tapes" aria-label="${label}${value !== null && ` ${value}`}, night tapes">${meter}</button>` : meter}
     </li>`;
 }
 
@@ -184,7 +189,9 @@ const move = (name, title, line, side, below) => html`
 
 function moves(s, missions) {
   const slept = getSlept();
-  const isTapped = slept?.day === today() && slept.hours === s.hours;
+  const isTapped = slept?.day === today() && slept.hours === s.hours && slept.from !== 'rec';
+  const night = lastNight();
+  const hasTapes = night?.day === today();
   const lines = advice(s, { isTapped });
   const streak = !s.week.isPaused && streakText(s);
   const isAsking = !s.hours || isChangingSleep;
@@ -201,7 +208,7 @@ function moves(s, missions) {
       canEat ? pillButton('meal', `Ate ${meal.toLowerCase()}`, CHARACTER.perMeal, meal)
         : html`${ate && quietButton('undo-meal', 'Undo', `Undo ${MEAL_NAMES[mealSlot(allDone()[ate].at)]?.toLowerCase() || 'meal'}`)}${meals.length ? doneMark : html`<span class="move-status">Closed</span>`}`),
     move('sleep', 'Sleep', lines.sleep,
-      html`${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
+      html`${hasTapes && quietButton('tapes', 'Tapes', 'Night tapes')}${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
       isAsking && sleepOptions()),
     move('hustle', 'Clock in', lines.hustle,
       s.today.worked ? doneMark : html`<span class="move-status">${s.today.off ? 'Off today' : '17:00'}</span>`),
@@ -242,6 +249,7 @@ export function renderCharacter({ level, missions }) {
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>`;
   const below = html`
+    ${safehouseCard()}
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>
     ${recapLink()}`;

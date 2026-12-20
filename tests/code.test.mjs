@@ -1462,6 +1462,22 @@ test('Apple Health wins from a tap in the app', () => {
   assert.equal(daysOfLog(s)[TODAY].sleep, 8);
   for (const sleep of ['2026-12-15.7', '2026-11-01.7', '2026-12-13.99', '2026-12-13.0', 'x']) s.get({ key: KEY, sleep });
   assert.deepEqual(Object.keys(daysOfLog(s)), [TODAY]);
+  assert.equal(daysOfLog(s)[TODAY].sleepBy, 'health');
+});
+
+test('a night recorded in the safehouse wins from Apple Health and a tap', () => {
+  const s = server();
+  const health = () => s.post({ sleep: [{ start: '2026-12-13T23:00', end: '2026-12-14T07:00', value: 'Core' }] });
+  health();
+  s.get({ key: KEY, sleep: '2026-12-14.5.83', sleepBy: 'rec' });
+  assert.deepEqual([daysOfLog(s)[TODAY].sleep, daysOfLog(s)[TODAY].sleepBy], [5.83, 'rec'], 'over Health that came first');
+  health();
+  s.get({ key: KEY, sleep: '2026-12-14.8.5' });
+  assert.deepEqual([daysOfLog(s)[TODAY].sleep, daysOfLog(s)[TODAY].sleepBy], [5.83, 'rec'], 'and not replaced by Health or a tap after it');
+  s.get({ key: KEY, sleep: '2026-12-14.6.5', sleepBy: 'rec' });
+  assert.equal(daysOfLog(s)[TODAY].sleep, 6.5, 'a later recording of the same night does');
+  s.get({ key: KEY, sleep: '2026-12-13.7', sleepBy: 'anything' });
+  assert.equal(daysOfLog(s)['2026-12-13'].sleepBy, 'tap', 'anything else is a tap');
 });
 
 test('meals are meals, and eating with others stays a plan', () => {

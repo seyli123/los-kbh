@@ -12,6 +12,7 @@
     font-src https://fonts.gstatic.com;
     img-src 'self' blob: data: https://*.scdn.co https://*.spotifycdn.com;
     connect-src 'self' https://script.google.com https://script.googleusercontent.com https://photon.komoot.io https://nominatim.openstreetmap.org https://tiles.openfreemap.org https://accounts.spotify.com https://api.spotify.com;
+    media-src 'self' blob:;
     worker-src 'self' blob:;
     base-uri 'none';
     form-action 'none'">
@@ -30,7 +31,7 @@
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <!-- "print" first, so a slow font server can't keep the screen empty. js/app.js turns it on once
        it's here. The map library's styles come from js/map.js for the same reason. -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&display=swap"
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&family=VT323&display=swap"
         crossorigin media="print" id="fonts">
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/app.js"></script>
@@ -91,6 +92,10 @@
     <div id="radio-wheel" role="dialog" aria-modal="true" aria-labelledby="wheel-title" tabindex="-1" hidden></div>
     <div id="offers" role="dialog" aria-modal="true" aria-labelledby="offers-title" tabindex="-1" hidden></div>
     <div id="offer-undo" role="status" aria-live="polite" inert></div>
+    <div id="safehouse" role="dialog" aria-modal="true" aria-labelledby="safehouse-title" tabindex="-1" hidden></div>
+    <div id="morning" role="dialog" aria-modal="true" aria-labelledby="morning-title" tabindex="-1" hidden></div>
+    <div id="tapes" role="dialog" aria-modal="true" aria-labelledby="tapes-title" tabindex="-1" hidden></div>
+    <div id="night" role="dialog" aria-modal="true" aria-label="Night in the safehouse" tabindex="-1" hidden></div>
 
     <div id="banner" role="status" aria-live="polite"></div>
     <div id="arrival" role="status" aria-live="polite"></div>

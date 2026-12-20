@@ -104,7 +104,42 @@ export const STREAKS = [2, 4, 8]; // perfect weeks in a row, for a stronger glow
 // Points for hours of sleep, with a straight line in between
 export const SLEEP_SCORE = [[3, 20], [4.5, 35], [5.5, 50], [6.5, 72], [7, 100], [9, 100], [10, 85], [12, 60]];
 export const SLEEP_OPTIONS = [[4.5, 'Under 5h'], [5.5, '5–6h'], [6.5, '6–7h'], [7.5, '7–8h'], [8.5, '8h+']];
-export const ASK_SLEEP_FROM = 10; // o'clock, when Apple Health hasn't told by then
+export const ASK_SLEEP_FROM = 10; // o'clock, when neither the safehouse nor Apple Health has told by then
+
+// The safehouse: going to sleep, the recorder of the night, and the morning. See safehouse.js and night.js.
+// `defaults` are what Save game and the settings start with; what I pick is kept on the phone.
+export const SAFEHOUSE = {
+  eveningFrom: '20:00', // the card on the Character tab, until eveningTo the next morning
+  eveningTo: '04:00',
+  defaults: {
+    bedtime: '23:40',
+    wakeFrom: '05:00',  // the alarm rings at the first sound from here, or at wakeTo
+    wakeTo: '05:15',
+    sensitivity: 'medium', // low, medium or high: 18, 12 or 8 dB above the room (noise-gate.js)
+    sound: 'off',       // a key of SLEEP_SOUNDS
+    tone: 'rising',     // a key of WAKE_TONES
+    before: 3,          // seconds of audio kept before each sound
+    silence: 6,         // seconds of quiet that end a sound
+    keepDays: 30,       // how long the tapes stay on the phone
+  },
+  choices: { before: [2, 3, 5], silence: [6, 10, 20], keepDays: [7, 30, 90] },
+  soundMinutes: 30,     // a sleep sound fades out after this
+  soundVolume: 0.5,
+  goalHours: 7,         // an objective of the morning
+  quietSounds: 5,       // at most this many sounds is a quiet night
+  minHours: 1,          // a shorter night doesn't count as one
+  stirSeconds: 30,      // a sound this recent in the wake window rings the alarm
+  medals: [
+    { id: 'gold', from: 3, label: 'Gold', color: '#ffd23d' },
+    { id: 'silver', from: 2, label: 'Silver', color: '#d9dde6' },
+    { id: 'bronze', from: 1, label: 'Bronze', color: '#d08a4a' },
+  ],
+  none: { id: 'none', label: 'None', color: '#8f819e' },
+};
+// Made in code, see tones.js. The order is the order of ‹ ›.
+export const SLEEP_SOUNDS = { off: 'Off', brown: 'Brown noise', pink: 'Pink noise', white: 'White noise', rain: 'Rain', ocean: 'Ocean', fan: 'Fan' };
+export const WAKE_TONES = { rising: 'Rising', beep: 'Classic beep', ring: 'Phone ring', synthwave: 'Synthwave' };
+export const SENSITIVITY = { low: 'Low', medium: 'Medium', high: 'High' };
 export const QUICK = { meal: 20, gym: 300 }; // the game's reward of the quick buttons. Not shown any more
 export const OFFICE = { nearKm: 0.3, from: '07:00', to: '18:00' }; // seen here then: an office day
 

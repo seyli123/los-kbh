@@ -840,3 +840,36 @@ removes the tokens. To take the app's access away completely, go to your Spotify
 - **Spotify's login opens outside the app** (in Safari, or in the Spotify app) and doesn't come back: finish the
   login there, then open the app from the home screen and tap **Connect Spotify** again. The home screen app and
   Safari don't share what they saved, so the login has to start and end in the home screen app.
+
+## 5. The safehouse: record the night
+
+The sleep recorder needs no account and no shortcut. Only the Sleep stat needs the new script: paste `Code.gs`,
+save, and deploy the existing deployment as a new version (see "Update the script later"). An older script takes the
+hours as tapped, so Apple Health could replace them.
+
+### The first night
+
+1. From 20:00 the Character tab has **Tonight's mission · Safehouse**. Tap **SAVE & SLEEP**.
+2. Pick your bedtime, the wake window and the tone. **‹ ›** on a tone or a sleep sound plays a few seconds of it.
+3. Tap **SAVE & SLEEP** again. The iPhone asks for the microphone once: allow it.
+4. Plug the iPhone in and leave the app open. The screen stays on but goes almost black.
+5. In the morning, tap **I'M AWAKE** when the alarm rings, or **End night** twice if you're up before it.
+
+The alarm only rings while the app is open. Recordings stay on this phone, for 30 days unless you change it in
+**Settings → Safehouse**, which also has a microphone test and **Delete all recordings**.
+
+### If something doesn't work
+
+- **The screen locks during the night:** the iPhone didn't keep it on. Set **Settings → Display & Brightness →
+  Auto-Lock** to **Never** for the night. A locked iPhone stops the microphone and the alarm; the morning says when
+  recording paused.
+- **"The microphone stopped"** in night mode: another app took it, for instance a call. Tap the warning to start it
+  again.
+- **No sound from the alarm:** the app sets the iPhone's audio session to "play and record" for the night and to
+  "playback" for the alarm, so it rings with the silent switch on. An iPhone without that (`navigator.audioSession`,
+  iOS 16.4 and later) decides by itself, and the alarm can stay silent with the switch on. Turn the volume up, and
+  try the tone with **‹ ›** before you go to sleep.
+- **Nothing caught:** open **Settings → Safehouse → Test the microphone**. The bar is the room, the pink line is where
+  a sound starts. If the room is above the line, choose a lower sensitivity; if a snore stays under it, a higher one.
+- **Missions Sleep:** you can keep it. A recorded night always wins from Apple Health, and Health from a tap, so on a
+  night without the safehouse Health still counts.

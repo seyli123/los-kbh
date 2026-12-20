@@ -16,7 +16,11 @@ import { createMap } from './map.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
-import { onRadio, startRadio } from './radio.js';
+import { onRadio, pauseRadio, startRadio } from './radio.js';
+import { isEvening } from './safehouse.js';
+import { closeMorning, isSafehouseOpen, openSaveGame, recoverNight, useSafehouse } from './safehouse-screen.js';
+import { isRecording } from './night.js';
+import { openTapes } from './tapes-screen.js';
 import { closeWheel, isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
@@ -195,6 +199,8 @@ function act(action) {
     if (id) { undo(id); afterChange([id]); }
   }
   else if (action === 'change-sleep') { changeSleep(true); renderHud(); }
+  else if (action === 'safehouse') openSaveGame();
+  else if (action === 'tapes') openTapes();
   else if (action === 'cash') openCash({ synced: lastSync() });
   else if (action === 'cash-close') closeCash();
   else if (action === 'cash-salary') enterAmount('salary');
@@ -434,6 +440,36 @@ function askSalary() {
   enterAmount('salary', { focus: false });
 }
 
+/* ---------- The safehouse, see safehouse-screen.js ---------- */
+
+// During the night nothing else asks anything, the map doesn't follow me and the radio doesn't ask Spotify. Once it's
+// over, its hours are my sleep, like a tap, and the script keeps them over Apple Health. Then the morning, and after
+// CONTINUE the questions that waited.
+useSafehouse({
+  started() {
+    closeCard();
+    stopLocation();
+    pauseRadio(true);
+  },
+  ended(night, sleep) {
+    if (sleep) setSlept(sleep.day, sleep.hours, 'rec');
+    changeSleep(false);
+    if (read(LOCATION_KEY) === 'yes') startLocation();
+    pauseRadio(false);
+    renderHud();
+    syncNow();
+  },
+  closed() {
+    renderHud();
+    askCleared();
+    askBoss();
+    askRecap();
+    askInvites();
+    askSalary();
+    askSleep();
+  },
+});
+
 /* ---------- Missions tab ---------- */
 
 let shownStory = '';
@@ -502,9 +538,10 @@ setInterval(refreshSky, 15000);
 // The weekly recap at 20:00 on Sunday, too.
 setInterval(() => { if (!document.hidden && getSettings()) { askRecap(); askInvites(); } }, 15000);
 // At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
-let mealTime = `${characterDay()} ${mealSlot(new Date())}`;
+// At 20:00 the safehouse's card comes, and at 04:00 it goes.
+let mealTime = `${characterDay()} ${mealSlot(new Date())} ${isEvening()}`;
 setInterval(() => {
-  const now = `${characterDay()} ${mealSlot(new Date())}`;
+  const now = `${characterDay()} ${mealSlot(new Date())} ${isEvening()}`;
   if (now !== mealTime) { mealTime = now; renderHud(); }
 }, 15000);
 
@@ -719,6 +756,7 @@ function openLocationHelp() {
 
 // Nothing is open or on its way over the screen, so something can be asked.
 const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen()
+  && !isSafehouseOpen() && !isRecording()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
 
@@ -1031,6 +1069,7 @@ async function changeSettings(options) {
   closeOffers();
   closeRecap();
   closeWheel();
+  closeMorning();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
@@ -1045,7 +1084,7 @@ async function changeSettings(options) {
 document.addEventListener('visibilitychange', () => {
   state.meIsFresh = false; // I can be somewhere else by now
   if (document.hidden || !getSettings()) return;
-  if (read(LOCATION_KEY) === 'yes') startLocation();
+  if (read(LOCATION_KEY) === 'yes' && !isRecording()) startLocation();
   refreshSky();
   if (state.day !== new Date().toDateString()) showMissions();
   syncNow();
@@ -1108,7 +1147,7 @@ app.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
-  if (isOffersOpen() || isRecapOpen() || isWheelOpen()) return; // offers.js, recap-screen.js and radio-screen.js have their own
+  if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
   if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
@@ -1189,6 +1228,7 @@ async function start() {
   if (read(LOCATION_KEY) === 'yes') startLocation();
   else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
   else explainLocation();
+  recoverNight(); // a night that the app didn't see end
   if (!firstRun) syncNow(); // connecting has just done that
   if (!isLive()) { askBoss(); askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();

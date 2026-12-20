@@ -1,5 +1,9 @@
 // The screen where I connect my Apps Script, or choose the demo.
-import { NAME_IMAGE, SKIES, STAGES } from './config.js';
+import { NAME_IMAGE, SAFEHOUSE, SENSITIVITY, SKIES, STAGES } from './config.js';
+import { deleteAll, storageUsed } from './night-db.js';
+import { canRecord, testMic } from './night.js';
+import { getChoices, setChoices } from './safehouse.js';
+import { forgetLastNight } from './safehouse-screen.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
@@ -138,6 +142,71 @@ function loadPlaylists(form) {
     });
 }
 
+/* ---------- The safehouse: the sleep recorder ---------- */
+
+const option = (value, label, now) => html`<option value="${value}" ${raw(String(value) === String(now) ? 'selected' : '')}>${label}</option>`;
+function safehouseSection() {
+  const c = getChoices();
+  return html`<fieldset class="settings-costs safehouse-settings" id="safehouse-settings">
+    <legend>Safehouse</legend>
+    <p class="settings-hint">The sleep recorder. Only the moments with noise are kept, on this phone only: never sent to your script, never synced.</p>
+    <label>Sensitivity
+      <select data-safehouse="sensitivity">${Object.entries(SENSITIVITY).map(([value, label]) => option(value, label, c.sensitivity))}</select>
+    </label>
+    <label>Audio before each sound
+      <select data-safehouse="before">${SAFEHOUSE.choices.before.map((n) => option(n, `${n} seconds`, c.before))}</select>
+    </label>
+    <label>Stop after silence
+      <select data-safehouse="silence">${SAFEHOUSE.choices.silence.map((n) => option(n, `${n} seconds`, c.silence))}</select>
+    </label>
+    <label>Keep recordings
+      <select data-safehouse="keepDays">${SAFEHOUSE.choices.keepDays.map((n) => option(n, `${n} days`, c.keepDays))}</select>
+    </label>
+    <div class="mic-test">
+      <button type="button" class="button" data-do="mic-test">Test the microphone</button>
+      <div class="mic-meter" data-mic hidden><span data-mic-level></span><i data-mic-line></i></div>
+      <p class="settings-hint" data-mic-says role="status">Make a sound: when the bar passes the pink line, the safehouse records.</p>
+    </div>
+    <p class="settings-hint" data-storage>Storage used: …</p>
+    <button type="button" class="button quiet" data-do="delete-recordings">Delete all recordings</button>
+  </fieldset>`;
+}
+
+let stopTest = null; // the mic test, while it runs
+let disarm = 0;       // "Delete all recordings" asks once more for 3 seconds
+function endMicTest(form) {
+  stopTest?.();
+  stopTest = null;
+  const button = form?.querySelector('[data-do="mic-test"]');
+  if (button) { button.textContent = 'Test the microphone'; form.querySelector('[data-mic]').hidden = true; }
+}
+// −80 dBFS on the left, 0 on the right, like night mode
+const across = (db) => `${Math.min(100, Math.max(0, ((db + 80) / 80) * 100)).toFixed(1)}%`;
+async function micTest(form) {
+  if (stopTest) { endMicTest(form); return; }
+  const says = form.querySelector('[data-mic-says]');
+  if (!canRecord()) { says.textContent = 'This browser can’t record.'; return; }
+  try {
+    stopTest = await testMic(getChoices().sensitivity, ({ level, threshold, state }) => {
+      form.querySelector('[data-mic-level]').style.width = across(level);
+      form.querySelector('[data-mic-line]').style.left = across(threshold);
+      says.textContent = state === 'warm' ? 'Listening to the room…'
+        : level < -90 ? 'The microphone hears nothing at all. Is another app using it?'
+          : `Room ${Math.round(level)} dB · the line is at ${Math.round(threshold)} dB${level > threshold ? ' · this would be recorded' : ''}`;
+    });
+  } catch {
+    says.textContent = 'No microphone. Allow it when the iPhone asks, then try again.';
+    return;
+  }
+  form.querySelector('[data-mic]').hidden = false;
+  form.querySelector('[data-do="mic-test"]').textContent = 'Stop the test';
+}
+async function showStorage(form) {
+  const used = await storageUsed();
+  const line = form.querySelector('[data-storage]');
+  if (line) line.textContent = used ? `Storage used by this app: ${used}.` : 'This browser doesn’t say how much storage is used.';
+}
+
 const driveStatus = () => (!hasImages() ? '' : isAllSent() ? 'All images are in your Google Drive too.'
   : 'Not all images are in your Google Drive yet. If this stays, run checkSetup in Apps Script and allow Google Drive.');
 
@@ -204,6 +273,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         <p class="settings-hint" data-images role="status">${driveStatus()}</p>
       </fieldset>`}
       ${!firstRun && radioSection()}
+      ${!firstRun && safehouseSection()}
       <p class="settings-problem" role="alert"></p>
       <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
@@ -219,10 +289,12 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
   if (says) problem.textContent = says;
   if (at) screen.querySelector(`#${at}`)?.scrollIntoView({ block: 'start' });
   loadPlaylists(form);
+  if (!firstRun) showStorage(form);
 
   let imagesChanged = false;
   return new Promise((resolve) => {
     const close = (changed) => {
+      endMicTest(form);
       screen.hidden = true;
       screen.replaceChildren(); // don't leave the key in the page
       document.removeEventListener('keydown', onKey);
@@ -266,6 +338,20 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
       if (up) stationChange((list) => moveUp(list, up));
       if (out) stationChange((list) => removeStation(list, out));
       if (add) stationChange((list) => addStation(list, playlists.find((p) => p.id === add)));
+      if (action === 'mic-test') micTest(form);
+      if (action === 'delete-recordings') {
+        const button = event.target.closest('[data-do]');
+        // Twice, because they can't come back
+        if (!button.classList.contains('armed')) {
+          button.classList.add('armed');
+          button.textContent = 'Tap again to delete every recording';
+          disarm = setTimeout(() => { button.classList.remove('armed'); button.textContent = 'Delete all recordings'; }, 3000);
+        } else {
+          clearTimeout(disarm);
+          button.classList.remove('armed');
+          deleteAll().then(() => { forgetLastNight(); button.textContent = 'All recordings are deleted'; showStorage(form); }, () => { button.textContent = 'Couldn’t delete them. Try again'; });
+        }
+      }
       if (action === 'demo') { useDemo(); close(true); }
       if (action === 'forget') { forget(); close(true); }
     });
@@ -295,6 +381,11 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
     });
     form.addEventListener('change', ({ target }) => {
       if (target.dataset.stage && target.files[0]) changeImage(() => setImage(target.dataset.stage, target.files[0]));
+      const name = target.dataset.safehouse;
+      if (name) {
+        setChoices({ [name]: name === 'sensitivity' ? target.value : Number(target.value) });
+        if (name === 'sensitivity' && stopTest) { endMicTest(form); micTest(form); }
+      }
     });
     form.addEventListener('click', ({ target }) => {
       const stage = target.closest('[data-remove]')?.dataset.remove;

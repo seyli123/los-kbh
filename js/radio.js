@@ -121,8 +121,16 @@ export function checkRadio() {
 }
 
 // Every 10 seconds while the app is in front, and at once when it comes back (after "Open Spotify").
+// During a night in the safehouse it doesn't ask Spotify every 10 seconds
+let paused = false;
+export function pauseRadio(on) {
+  paused = on;
+  if (on) clearInterval(timer); else startRadio();
+}
+
 export function startRadio() {
   clearInterval(timer);
+  if (paused) return;
   if (problem === 'unauthorized') problem = null; // one more try, after Settings or when I come back
   if (!spotify.isConnected()) { tell(); return; }
   checkRadio();

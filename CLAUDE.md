@@ -34,6 +34,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the weekly recap, "Mission passed" | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: the radio, my Spotify on the Character tab | Built (19 December 2026). `Code.gs` didn't change. **The owner has to make a Spotify app and connect it (`SETUP.md`, section 4)** |
 | Extra: the daily boss | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| Extra: the safehouse, the sleep recorder | Built (20 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and sleep a night with it (`SETUP.md`, section 5)** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -341,6 +342,56 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   time. `playHit` in `js/effects.js` is made with Web Audio, like the jingle.
 - **The demo** has the laundry as its boss from 07:00, and beaten, missed and quiet days in its log.
 - **Also fixed:** the app didn't keep `weeks` from the answer, so the recap used the stars this browser saw.
+
+## What came after that: the safehouse (20 December 2026)
+
+- **The sleep recorder** (`js/night.js`, `js/safehouse-screen.js`): from 20:00 to 04:00 (`SAFEHOUSE` in `js/config.js`)
+  the Character tab has "Tonight's mission · Safehouse" above Today's moves. SAVE & SLEEP opens a pause menu (bedtime,
+  wake window, Record noise, Sleep sound, Wake-up tone), then night mode: near black, ● REC, the clock, "N sounds
+  caught", the level and its line, Sound on/off, End night tapped twice.
+- **The noise gate** (`js/noise-gate.js`, from the handoff's `detector.js`, with its tests in `tests/detector.test.mjs`):
+  learns the room for 3 s, then a sound starts 8 to 18 dB above it (Low/Medium/High), and ends after 6, 10 or 20 s of
+  quiet. Under 1.5 s is dropped, over 5 minutes is split. A `DelayNode` before the `MediaRecorder` keeps 2, 3 or 5 s
+  before each sound. Checked with a fake microphone: one tape of 9.7 s, the snore starting at 2.7 s.
+- **The alarm** rings at the first sound once the wake window has opened, or at its end, and keeps going until I'M
+  AWAKE (`shouldRing`). Four tones and six sleep sounds, all made with Web Audio in `js/tones.js`: no files.
+- **The morning** (`#morning`): `mission-passed` on a sunrise, SLEEP +N from `sleepScore`, Time asleep, Woke up, Sounds
+  caught, Objectives (7 h, inside the window, 5 sounds or fewer) and the medal, REPLAY THE NIGHT and CONTINUE.
+- **Night tapes** (`js/tapes-screen.js`): ● CAM 01, the time and length, the waveform that fills while playing, share
+  as a file, delete (twice), and Delete this night. From the morning, the Sleep ring and "Tapes" in the Sleep row.
+- **Kept on the phone** in IndexedDB (`js/night-db.js`, `missions-safehouse`), as plain bytes. The choices are in
+  `missions.safehouse.v1`, the last counted night in `missions.lastNight.v1`. `navigator.storage.persist()` is asked
+  once (`missions.persist.v1`).
+- **The script** has a third source for sleep: `&sleepBy=rec` with `&sleep=`, kept as `sleep:<day>` "7.83 rec", and
+  `sleepBy` in the log. The Sleep row says "from the safehouse".
+- **Settings → Safehouse:** sensitivity, audio before, stop after silence, keep recordings, the mic test, storage used,
+  and Delete all recordings.
+- **The rings glow** in their colour (`drop-shadow`), as the owner asked to try. An empty one doesn't.
+
+### The safehouse
+
+- **A recorded night wins** (owner, 20 December 2026): no Apple Watch, so Health only has what another app wrote, and the
+  safehouse replaces that app. `SLEEP_FROM` in `Code.gs`: a tap, then Health, then the safehouse. A later one of the
+  same rank replaces the earlier.
+- **Time asleep is from SAVE & SLEEP to I'M AWAKE or End night,** as the brief says. The tapes keep their times for a
+  smarter estimate later. Under 1 hour (`minHours`) it isn't a night, and its tapes stay.
+- **A night counts for the day it ends,** in Copenhagen (`nightDay`), like the meals.
+- **The app's pink (#ff5c9d) and teal,** not the mockups' #ff2d95 and #2de2e6. No red for a short night: white under 7 h,
+  green from 7 h. Respect stays violet. The top of the Character tab didn't change.
+- **The evening and the wake window are the phone's clock,** because the alarm is about where I sleep.
+- **Recordings never leave the phone.** No recorder file may use `fetch`, `XMLHttpRequest`, `sendBeacon` or `sync.js`;
+  a test checks it. `sw.js` never touches IndexedDB or `blob:`. The policy has `media-src 'self' blob:` for playing a
+  tape, and nothing else new for it.
+- **The microphone is asked for only on SAVE & SLEEP and the mic test,** never on load.
+- **The audio session** (`navigator.audioSession`): "play-and-record" for the night, held so that a tone or a sleep sound
+  can't change it, "playback" for the alarm, the sounds and the tapes, then "ambient" again for PAYDAY and the jingle.
+  Without it iOS decides, and the alarm can stay silent with the silent switch on. `SETUP.md` says so.
+- **The night pauses the rest:** the location, the radio's polling, other dialogs and a new version's reload (`isClear`).
+- **A night that the app didn't see end** (a reload, iOS closing it): before the end of its wake window, "Pick it up" or
+  "End the night"; after, it ends where the app last saw it (`lastSeen`, saved every 30 s), and the morning says so.
+- **Gaps are kept,** from the screen being off for more than 5 s or the microphone stopping, and the morning lists them.
+- **Old nights go** after the days in the settings, at the next start. An open night never.
+- **VT323** comes with the Google Fonts request, so `sw.js` has a new library cache name (`missions-libraries-v2`).
 
 ## Decisions
 
@@ -825,6 +876,12 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The safehouse:** the owner pastes `Code.gs`, deploys a new version, and sleeps a night with the app (`SETUP.md`, section
+5). Not tried for real: the microphone, the Wake Lock and the audio session of the home screen app on the iPhone,
+MediaRecorder's MP4 there, a whole night (memory, heat, the battery), the alarm with the silent switch on, sharing a tape
+to Files or Messages, and `storage.persist()`. In Chromium with a fake microphone (a made-up WAV); in WebKit only the
+screens, with a stand-in recorder, because Playwright's WebKit on Linux has no MediaRecorder.
+
 **The daily boss:** the owner pastes `Code.gs` and deploys a new version. The first boss is picked at 07:00 after that,
 or at the first sync. Not tried for real: the hit sound on the iPhone, a boss beaten by a real Apple Pay purchase, and a
 boss in another browser. In Chromium only, at 390×844 and 320×568, with the demo.
@@ -969,6 +1026,12 @@ rows and the sheets, CONTINUE and then the job offers, not again after a reload,
 The daily boss was checked in Chromium at 390×844 and 320×568 with the demo at 13:30 and the real map: the card at the
 top, the sheet, BOSS DEFEATED with the stars going from 2 to 0, not again after a reload, the skull and BOSS IN TOWN on
 the map, and the line in the recap. Not in WebKit.
+
+The safehouse was checked in Chromium at 393×852 and 320×568 with `--use-file-for-fake-audio-capture` and a made-up
+WAV (room at −62 dBFS, a 4 s snore at −24 dBFS): one tape of about 10 s with 3 s of quiet before it, the alarm with a
+window a minute away, End night tapped twice, a night cut off by a reload (picked up, and ended), the morning, playing
+and deleting tapes, the Sleep row and ring, and the mic test. In WebKit the same screens, with a stand-in for
+MediaRecorder. Run Playwright from outside the repo: 1.66 fits the browsers in `~/.cache/ms-playwright`.
 
 The radio was checked in Chromium at 390×844 and 320×568 with Spotify faked by `page.route`: the card playing and with
 nothing on, the wheel (hold, slide, let go, RADIO OFF, a tap outside), and the settings (adding up to 7, renaming,

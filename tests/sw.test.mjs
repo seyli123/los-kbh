@@ -91,7 +91,8 @@ test('keeps a font after using it once', async () => {
 
 test('removes old versions, and only its own', async () => {
   const { listeners, stores, version } = worker();
-  for (const name of ['missions-app-old', version, 'missions-libraries-v1', 'another-site']) stores.set(name, new Map());
+  const libraries = read('sw.js').match(/const LIBRARIES = '([^']+)'/)[1];
+  for (const name of ['missions-app-old', version, 'missions-libraries-v1', libraries, 'another-site']) stores.set(name, new Map());
   await new Promise((done) => listeners.activate({ waitUntil: (promise) => promise.then(done) }));
-  assert.deepEqual([...stores.keys()], [version, 'missions-libraries-v1', 'another-site']);
+  assert.deepEqual([...stores.keys()], [version, libraries, 'another-site']);
 });

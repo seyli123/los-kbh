@@ -1248,3 +1248,232 @@ p.settings-hint { font-size: 13px; }
 /* The recap: the bosses of the week, under the objectives */
 .recap-bosses { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 10px 2px 2px; border-top: 1px dashed #4a2148; color: var(--muted); font-size: 14px; font-weight: 600; }
 .recap-bosses strong { margin-left: auto; color: #fff; font: 400 19px/1 var(--display); letter-spacing: .03em; }
+
+/* ---------- The safehouse: the card, Save & sleep, night mode, the morning and the tapes (safehouse-screen.js) ---------- */
+
+:root {
+  --tape: VT323, ui-monospace, Menlo, monospace; /* the security camera's letters */
+  --vice: linear-gradient(90deg, var(--pink), #ff7a3d); /* the slanted buttons */
+  --teal: #2de2c9;
+}
+/* The rings glow in their colour, like neon. Not one without a value. */
+.ring svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color) 75%, transparent)); }
+.rings li.empty .ring svg { filter: none; }
+.ring-button { display: block; width: 100%; border-radius: 12px; }
+.ring-button:active { opacity: .75; }
+
+/* The slanted button: SAVE & SLEEP, CONTINUE, I'M AWAKE. The letters stand straight in it. */
+.sh-go {
+  width: 100%; min-height: 54px; display: grid; place-items: center; transform: skewX(-8deg); background: var(--vice); color: #0a0514;
+  box-shadow: 0 0 22px color-mix(in srgb, var(--pink) 45%, transparent);
+}
+.sh-go > span { display: block; transform: skewX(8deg); font: 400 24px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.sh-go.big { min-height: 58px; }
+.sh-go.big > span { font-size: 26px; }
+.sh-go:active { filter: brightness(.9); }
+.sh-go:disabled { opacity: .6; }
+
+.sh-card {
+  position: relative; margin-top: 26px; padding: 16px; background: linear-gradient(135deg, #2a0d3d, #14081f);
+  border: 2px solid var(--pink); box-shadow: 0 0 24px color-mix(in srgb, var(--pink) 35%, transparent);
+}
+.sh-card-top { display: flex; align-items: center; gap: 12px; }
+.sh-blip {
+  flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--pink); color: var(--bg);
+  box-shadow: 0 0 14px var(--pink);
+}
+.sh-card-name { flex: 1; min-width: 0; }
+.sh-kicker { color: var(--teal); font: 400 12px/1.2 var(--display); letter-spacing: .16em; text-transform: uppercase; }
+.sh-name { font: italic 400 30px/1.05 var(--display); letter-spacing: .01em; text-transform: uppercase; }
+.sh-bedtime { color: var(--star); font: 400 22px/1 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.sh-line { margin: 10px 0 14px; font-size: 14px; }
+.sh-line b, .sh-objective .pink { color: var(--pink); font-weight: 700; }
+.sh-objective .teal { color: var(--teal); font-weight: 700; }
+.sh-card .sh-go { width: calc(100% - 8px); margin: 0 4px; }
+
+/* Save & sleep: a cutscene, with black bars at the top and the bottom */
+#safehouse {
+  position: absolute; inset: 0; z-index: 9; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  background: var(--bg); outline: none;
+}
+#safehouse::-webkit-scrollbar, #morning::-webkit-scrollbar, #tapes::-webkit-scrollbar { display: none; }
+.sh-scene { position: absolute; inset: 0 0 auto; height: calc(env(safe-area-inset-top) + 400px); }
+.sh-scene::after { content: ""; position: absolute; inset: auto 0 0; height: 110px; background: linear-gradient(rgb(13 10 20 / 0), var(--bg)); }
+.sh-sky, .tp-sky, .mo-sky { display: block; width: 100%; height: 100%; }
+.letterbox { position: fixed; left: 0; right: 0; z-index: 3; background: #000; pointer-events: none; }
+.letterbox.top { top: 0; height: max(44px, env(safe-area-inset-top)); }
+.letterbox.bottom { bottom: 0; height: calc(env(safe-area-inset-bottom) + 30px); }
+@media (min-width: 481px) { .letterbox { left: calc(50% - 240px); right: calc(50% - 240px); } }
+.sh-in { position: relative; padding: calc(max(44px, env(safe-area-inset-top)) + 10px) var(--gutter) 200px; }
+.sh-top { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
+.sh-back { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 3px rgb(0 0 0 / .6)); }
+.sh-title { font: italic 400 40px/1 var(--display); letter-spacing: .01em; text-transform: uppercase; color: #fff; text-shadow: 0 2px 0 #000, 0 0 16px rgb(255 92 157 / .5); }
+.sh-dial { position: relative; width: 232px; margin: 8px auto 0; filter: drop-shadow(0 0 16px color-mix(in srgb, var(--pink) 55%, transparent)); }
+.sh-dial-svg { display: block; width: 100%; height: auto; }
+.sh-dial-hours { font: 400 14px/1 var(--display); text-anchor: middle; dominant-baseline: central; }
+.sh-dial-mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.sh-dial-mid strong { font: 400 22px/1 var(--display); letter-spacing: .02em; }
+.sh-dial-mid span { margin-top: 4px; color: var(--muted); font-size: 11px; }
+.sh-objective { margin-top: 10px; padding: 8px 10px; background: rgb(0 0 0 / .78); color: #fff; font-size: 16px; font-weight: 600; text-align: center; }
+/* The pause menu */
+.pause-menu { margin-top: 16px; }
+.pause-head { height: 40px; display: flex; align-items: center; padding: 0 14px; background: var(--pink); color: #fff; font: 400 20px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.pause-row {
+  position: relative; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 3px; padding: 0 14px;
+  background: rgb(0 0 0 / .62); color: #fff; cursor: pointer;
+}
+.pause-row > span:first-child { font-size: 15px; font-weight: 600; }
+.pause-row.on { background: #fff; color: #0a0514; }
+.pause-row b, .pause-row .time span { font: 400 19px/1 var(--display); letter-spacing: .03em; font-variant-numeric: tabular-nums; font-weight: 400; }
+.pause-row .time { position: relative; display: block; min-height: 44px; display: grid; place-items: center; }
+.pause-row .time input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.pause-row .pair { display: flex; align-items: center; gap: 6px; }
+.pause-row .pair i { font: 400 19px/1 var(--display); font-style: normal; }
+.pick { display: flex; align-items: center; }
+.pick button { width: 30px; min-height: 44px; font: 400 22px/1 var(--display); }
+.pick b { min-width: 72px; text-align: center; }
+.sh-foot {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; padding: 30px 26px calc(env(safe-area-inset-bottom) + 38px);
+  background: linear-gradient(rgb(13 10 20 / 0), var(--bg) 38%);
+}
+@media (min-width: 481px) { .sh-foot { left: calc(50% - 240px); right: calc(50% - 240px); } }
+.sh-print { margin-top: 12px; color: var(--muted); font-size: 12.5px; text-align: center; }
+.sh-print.small { margin-top: 4px; font-size: 11.5px; opacity: .8; }
+@media (prefers-reduced-motion: no-preference) {
+  #safehouse.play .letterbox.top { animation: bar-down .5s var(--ease) backwards; }
+  #safehouse.play .letterbox.bottom { animation: bar-up .5s var(--ease) backwards; }
+  #safehouse.play .sh-dial { animation: rise .6s var(--ease) .15s backwards; }
+  #safehouse.play .pause-menu, #safehouse.play .sh-objective { animation: rise .5s var(--ease) .3s backwards; }
+}
+@keyframes bar-down { from { transform: translateY(-100%); } }
+@keyframes bar-up { from { transform: translateY(100%); } }
+
+/* Night mode: almost black all night, like a security camera */
+#night { position: absolute; inset: 0; z-index: 12; overflow: hidden; background: #000; color: #8b8fae; outline: none; transition: background 2s; }
+.nm-in { position: absolute; inset: 0; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top) + 28px) 24px calc(env(safe-area-inset-bottom) + 36px); transition: translate 2s; }
+.nm-top { display: flex; justify-content: space-between; font: 400 22px/1 var(--tape); letter-spacing: .02em; }
+.nm-rec { display: flex; align-items: center; gap: 8px; }
+.nm-rec i { width: 13px; height: 13px; border-radius: 50%; background: var(--minus); animation: rec 2s steps(1) infinite; }
+.nm-rec.paused i { background: var(--star-off); animation: none; }
+@keyframes rec { 50% { opacity: .25; } }
+.nm-clock { margin-top: 110px; text-align: center; }
+.nm-clock strong { display: block; color: #5d5f80; font: 400 96px/1 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; transition: color 2s; }
+.nm-clock p { margin-top: 8px; color: #6d7192; font: 400 16px/1.2 var(--display); letter-spacing: .12em; text-transform: uppercase; }
+.nm-mid { margin-top: 110px; text-align: center; }
+.nm-mid p { color: #7b80a3; font: 400 24px/1 var(--tape); letter-spacing: .03em; text-transform: uppercase; }
+.nm-meter { position: relative; width: 240px; height: 8px; margin: 14px auto 0; background: #15162a; }
+.nm-meter span { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #3b3f66; transition: width .2s linear; }
+.nm-meter i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--pink); }
+.nm-warn { margin: 22px auto 0; padding: 12px 16px; border: 1px solid #5a2533; background: #1a0a10; color: #e08a98; font-size: 15px; }
+.nm-warn[hidden] { display: none; }
+.nm-paused { margin-top: 90px; color: #9ba0c4; font-size: 17px; text-align: center; }
+.nm-listen { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: auto; color: #9ba0c4; font-size: 15px; }
+/* The loading spinner: a ring with a brighter part that goes round */
+.spinner { width: 22px; height: 22px; border: 2.5px solid #2b2d4a; border-top-color: #9ba0c4; border-radius: 50%; animation: spin 1.1s linear infinite; }
+@keyframes spin { to { rotate: 1turn; } }
+.nm-buttons { display: flex; gap: 12px; margin-top: 28px; }
+.nm-buttons button { flex: 1; height: 56px; background: #0f1020; border: 1px solid #23253f; color: #9ba0c4; font-size: 17px; }
+.nm-buttons button.on { color: #d8d2e6; border-color: #3b3f66; }
+.nm-awake { display: none; margin-top: 28px; }
+/* The alarm: the screen gets light, and there is only I'M AWAKE */
+#night.ringing { background: linear-gradient(#2a1046, #8a2a6a 55%, #ff7a5a); }
+#night.ringing .nm-clock strong { color: #fff; text-shadow: 0 0 30px rgb(255 92 157 / .6); }
+#night.ringing .nm-clock p, #night.ringing .nm-top, #night.ringing .nm-listen { color: #ffe1ee; }
+#night.ringing .nm-buttons, #night.ringing .nm-mid { display: none; }
+#night.ringing .nm-awake { display: grid; }
+#night.ringing .spinner { border-color: rgb(255 255 255 / .25); border-top-color: #fff; }
+@media (prefers-reduced-motion: reduce) { .spinner, .nm-rec i { animation: none; } }
+
+/* The morning: MISSION PASSED at sunrise */
+#morning { position: absolute; inset: 0; z-index: 9; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; background: #231043; outline: none; }
+.mo-scene { position: absolute; inset: 0; min-height: 100%; }
+.mo-scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(10 5 20 / .25), rgb(10 5 20 / .5)); }
+.mo-in { position: relative; display: flex; flex-direction: column; min-height: 100%; padding: calc(env(safe-area-inset-top) + 100px) 0 calc(env(safe-area-inset-bottom) + 160px); }
+.mo-band { padding: 20px 0 16px; background: rgb(0 0 0 / .72); text-align: center; }
+.mo-band .title { --h: auto; width: min(320px, 86%); height: auto; margin: 0 auto; object-position: center; filter: drop-shadow(0 4px 0 #000); }
+.mo-gain { margin-top: 6px; color: var(--color); font: 400 26px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 0 14px color-mix(in srgb, var(--color) 60%, transparent); }
+.mo-list { margin: 50px var(--gutter) 0; padding: 12px 16px; background: rgb(0 0 0 / .72); }
+.mo-row { width: 100%; height: 40px; display: flex; align-items: baseline; gap: 8px; color: #fff; text-align: left; }
+.mo-row dt { font-size: 15px; font-weight: 600; }
+.mo-row i { flex: 1; border-bottom: 2px dotted rgb(255 255 255 / .3); transform: translateY(-4px); }
+.mo-row dd { margin: 0; font: 400 20px/1 var(--display); letter-spacing: .03em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.mo-row dd.ok { color: var(--cash); }
+.mo-row dd.medal { color: var(--medal); }
+.mo-more dd::after { content: " ›"; color: var(--muted); }
+.mo-more[aria-expanded="true"] dd::after { content: " ⌄"; }
+.mo-objectives { margin: 0 0 8px; padding: 0 0 0 4px; }
+.mo-objectives li { display: flex; gap: 10px; padding: 3px 0; color: var(--muted); font-size: 14px; }
+.mo-objectives li span { width: 14px; color: var(--muted); }
+.mo-objectives li.ok, .mo-objectives li.ok span { color: var(--cash); }
+.mo-note { margin: 12px var(--gutter) 0; padding: 8px 12px; background: rgb(0 0 0 / .55); color: #e6dcf2; font-size: 13px; }
+.mo-replay {
+  height: 50px; margin: 26px 26px 0; display: grid; place-items: center; transform: skewX(-8deg); background: rgb(0 0 0 / .75);
+  border: 2px solid var(--teal); color: #fff;
+}
+.mo-replay span { display: flex; align-items: center; gap: 10px; transform: skewX(8deg); font: italic 400 20px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.mo-replay svg { color: var(--teal); }
+.mo-in > .sh-go { width: auto; margin: 16px 26px 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #morning.play .mo-band { animation: band-in .45s var(--ease) backwards; }
+  #morning.play .mo-band .title { animation: recap-slam .7s ease-out .25s backwards; }
+  #morning.play .mo-gain { animation: rise .4s var(--ease) .75s backwards; }
+  #morning.play .mo-list { animation: rise .45s var(--ease) .9s backwards; }
+  #morning.play .mo-replay, #morning.play .mo-in > .sh-go, #morning.play .mo-note { animation: fade-in .4s 1.2s backwards; }
+}
+@keyframes band-in { from { transform: scaleY(0); } }
+
+/* Night tapes: CCTV tapes with VHS lines */
+#tapes { position: absolute; inset: 0; z-index: 10; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; background: var(--bg); outline: none; }
+.tp-scene { position: absolute; inset: 0 0 auto; height: calc(env(safe-area-inset-top) + 230px); }
+.tp-scene::after { content: ""; position: absolute; inset: auto 0 0; height: 80px; background: linear-gradient(rgb(13 10 20 / 0), var(--bg)); }
+.tp-in { position: relative; padding: calc(env(safe-area-inset-top) + 50px) var(--gutter) calc(env(safe-area-inset-bottom) + 32px); }
+.tp-span { margin: 2px 0 0 48px; color: #fff; font: 400 22px/1 var(--tape); text-shadow: 0 1px 3px #000; text-transform: uppercase; white-space: nowrap; }
+.tp-list { margin-top: 62px; }
+.tape {
+  margin-top: 12px; padding: 12px; border: 1px solid var(--border);
+  background: repeating-linear-gradient(0deg, #120a1c 0 2px, #18102a 2px 4px);
+}
+.tape.playing { border-color: var(--pink); box-shadow: 0 0 16px color-mix(in srgb, var(--pink) 30%, transparent); }
+.tape-top { display: flex; justify-content: space-between; color: #d8d2e6; font: 400 20px/1 var(--tape); }
+.tape-cam { display: flex; align-items: center; gap: 8px; }
+.tape-cam i { width: 11px; height: 11px; border-radius: 50%; background: var(--minus); }
+.tape-body { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.tape-play { flex: none; width: 46px; height: 46px; display: grid; place-items: center; transform: skewX(-8deg); background: #2a1d3d; color: #fff; }
+.tape-play svg { transform: skewX(8deg); }
+.tape.playing .tape-play { background: var(--pink); color: #fff; }
+.tape-wave { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; margin-left: 4px; }
+.tape-wave i { flex: 1; height: calc(var(--h) * 28px + 2px); background: var(--star-off); transition: background .15s; }
+.tape-wave i.on { background: var(--pink); }
+.tape-icon { flex: none; width: 36px; height: 44px; display: grid; place-items: center; color: #b3a8c4; }
+.tape-icon.armed { color: var(--minus); }
+.tp-empty { margin-top: 62px; color: var(--muted); }
+.tp-note { margin-top: 16px; color: var(--muted); font-size: 13px; }
+.tp-delete { min-height: 44px; margin-top: 4px; color: var(--red); font-size: 14px; font-weight: 700; }
+.tp-delete.armed { color: var(--minus); }
+.tp-others { margin-top: 20px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.tp-nights button { width: 100%; min-height: 44px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); font: 400 20px/1 var(--tape); color: #d8d2e6; }
+.tp-nights button span:last-child { color: var(--muted); }
+
+/* A short screen (an iPhone SE): a smaller dial and clock, so the pause menu and the meter keep their room */
+@media (max-height: 700px) {
+  .sh-dial { width: 176px; margin-top: 2px; }
+  .sh-dial-mid strong { font-size: 18px; }
+  .sh-title { font-size: 34px; }
+  .sh-foot { padding: 20px 22px calc(env(safe-area-inset-bottom) + 34px); }
+  .sh-go.big { min-height: 52px; }
+  .sh-in { padding-bottom: 190px; }
+  .nm-clock { margin-top: 48px; }
+  .nm-clock strong { font-size: 80px; }
+  .nm-mid { margin-top: 56px; }
+  .nm-paused { margin-top: 40px; }
+  .mo-in { padding-top: calc(env(safe-area-inset-top) + 48px); }
+  .mo-list { margin-top: 26px; }
+}
+
+/* The mic test in the settings, like the bar in night mode */
+.mic-test { display: grid; gap: 8px; }
+.mic-meter { position: relative; height: 10px; margin: 6px 0 2px; background: #15162a; border-radius: 2px; }
+.mic-meter[hidden] { display: none; }
+.mic-meter span { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #6d72b0; transition: width .1s linear; }
+.mic-meter i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--pink); }
+.settings-in .button.armed { color: var(--minus); }

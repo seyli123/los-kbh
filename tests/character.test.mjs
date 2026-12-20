@@ -217,6 +217,14 @@ test('seven to nine hours of sleep is the sweet spot', () => {
   assert.equal(advice(s).sleep, '7h 24m from Health · aim\u00a07–9h');
   assert.equal(advice({ ...s, hours: 7 }, { isTapped: true }).sleep, '7h, by tap · aim\u00a07–9h');
   assert.equal(advice(after([])).sleep, 'How’d you sleep?');
+  const recorded = stats({ since: MONDAY, days: { [MONDAY]: { sleep: 7.5, sleepBy: 'rec' } }, today: MONDAY });
+  assert.equal(advice(recorded).sleep, '7h 30m from the safehouse · aim\u00a07–9h');
+  assert.equal(advice({ ...recorded, sleepBy: 'tap' }).sleep, '7h 30m, by tap · aim\u00a07–9h', 'tapped in another browser');
+  // A recorded night on this phone, not sent yet, is the safehouse's too
+  const here = collect({ log: null, done: {}, slept: { day: MONDAY, hours: 6.2, from: 'rec', unsent: true }, today: MONDAY });
+  assert.deepEqual(here.days[MONDAY], { sleep: 6.2, sleepBy: 'rec' });
+  const sent = collect({ log: { since: MONDAY, date: MONDAY, days: { [MONDAY]: { sleep: 6.2, sleepBy: 'rec' } } }, done: {}, slept: null, today: MONDAY });
+  assert.deepEqual(sent.days[MONDAY], { sleep: 6.2, sleepBy: 'rec' });
   assert.equal(after([]).sleep, null, 'not known is not bad');
 });
 

@@ -48,12 +48,19 @@ node tools/stamp.mjs
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
 | `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
 | `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
-| `js/sunset.js` | The sunset, striped sun and skyline of the job offers, the weekly recap and the daily boss |
+| `js/sunset.js` | The sunset, striped sun, skyline and palms of the job offers, the weekly recap, the daily boss and the safehouse |
 | `js/boss.js` | The daily boss: whether it's beaten, the time left, why it's the boss, the month and the streak |
 | `js/boss-screen.js` | The boss card at the top of the list and as a sheet from the map, and BOSS DEFEATED |
 | `js/spotify.js` | My Spotify from the phone: the login with PKCE, the tokens, and the Web API |
 | `js/radio.js` | The radio: my playlists as stations, what's on, and the controls |
 | `js/radio-screen.js` | The radio card on the Character tab, and the wheel of stations |
+| `js/safehouse.js` | The safehouse's rules: the evening, the wake window and when the alarm rings, which day a night counts for, the morning's objectives and medal |
+| `js/safehouse-screen.js` | The card on the Character tab, Save & sleep, night mode, the alarm and the morning |
+| `js/night.js` | The night: the microphone, the noise gate, the tapes with the seconds before each sound, the alarm, gaps |
+| `js/noise-gate.js` | Decides when a sound starts and ends, from the level of the room |
+| `js/night-db.js` | The nights and their tapes in IndexedDB, on this phone only |
+| `js/tones.js` | The sleep sounds and the four wake-up tones, made with Web Audio, and the iPhone's audio session |
+| `js/tapes-screen.js` | Night tapes: playing, sharing and deleting the tapes of a night |
 | `js/arrival.js` | Which mission I'm at, so it finishes by itself |
 | `js/images.js` | The character, skyline and name images: IndexedDB, and sharing them through the script and Google Drive |
 | `js/cutout.js` | Cuts the character out of a plain dark background |
@@ -77,7 +84,7 @@ node tools/stamp.mjs
 | `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner |
 | `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages and `sw.js` |
+| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages, the safehouse and its noise gate, and `sw.js` |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -145,7 +152,7 @@ all start at 50. The numbers are in `CHARACTER` in `js/config.js`.
 | --- | --- | --- |
 | Fitness | 1.5 for each gym day, up to 4 a week | 1 for each day under 4, on Sunday night. Not in a week with 3 or more days of a trip, or the week it began |
 | Energy | Only about today. 50 at midnight, then 25 + 25 for each meal: breakfast before 11:00, lunch until 15:00, dinner until 22:00 | 25 from 11:00 without breakfast. A later meal, or a second one in the same slot, doesn't count |
-| Sleep | 7 to 9 hours is 100 | It's only about last night |
+| Sleep | 7 to 9 hours is 100. A night in the safehouse wins from Apple Health, and both from a tap | It's only about last night |
 | Hustle | 2 for "Clock in", 1 for another work mission | 1 for a missed weekday. Not on trips, public holidays and days off |
 | Respect | 6 for each finished plan, 3 for each payment, 5 for an overdue one, 12 for the daily boss instead of its own | 0.5 a day, after 14 days without a plan |
 
@@ -172,6 +179,18 @@ Finished before 22:00 (`BOSS_UNTIL`) that day, by any route, it's beaten: +12 Re
 and one wanted star less for the rest of that day. Not beaten: nothing is lost, and it's a normal mission again. The
 log has `boss` for each day, for the weekly recap ("Bosses beaten 4 / 6") and BOSS DEFEATED ("5 bosses down this month ·
 3-day streak"; a day without a boss doesn't break the streak).
+
+## The safehouse
+
+The sleep recorder, on the Character tab from 20:00 to 04:00 (`SAFEHOUSE` in `js/config.js`). SAVE & SLEEP starts the
+night: the microphone listens, and only the moments with noise are kept as tapes, with a few seconds before each, for 30
+days. Nothing of it leaves the phone. The screen stays on but black, so the iPhone has to stay plugged in with the app
+open.
+
+The alarm rings at the first sound once the wake window has opened, or at its end, until I'M AWAKE. The time from SAVE &
+SLEEP to I'M AWAKE (or End night) is the time asleep, and from an hour it is the Sleep stat of the day it ended. The
+morning shows three objectives: 7 hours, awake inside the window, and a quiet night (5 sounds or fewer). 3 is gold, 2
+silver, 1 bronze.
 
 ## Cash
 
@@ -331,8 +350,12 @@ has to be added there too. `CLAUDE.md` has the rules, under "Security".
 This repo holds only code and made-up sample data. Never commit real missions, the
 Apps Script URL, the secret key, my employer's name, my monthly payments or the images.
 
+Recordings of the night stay in IndexedDB on the phone. They are never sent to the script, never synced and never
+committed. Sharing a tape is something I do by hand, as a file.
+
 ## Credits
 
 Map: [MapLibre GL JS](https://maplibre.org), [OpenFreeMap](https://openfreemap.org),
 © [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io) and [Nominatim](https://nominatim.org), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
-Icons: [Lucide](https://lucide.dev) (ISC). Fonts: Anton and Inter (OFL).
+Icons: [Lucide](https://lucide.dev) (ISC). Fonts: Anton, Inter and VT323 (OFL).
+The wake-up tones and sleep sounds are made with Web Audio for this app.

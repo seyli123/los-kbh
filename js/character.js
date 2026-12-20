@@ -44,8 +44,8 @@ export const isMission = (id, { reward, kind, dropped }) => !dropped && !/^(gym|
 export function collect({ log, done, slept, today, boss = null }) {
   const known = log?.date || '';
   const days = {};
-  for (const [day, { sleep, off, ...counts }] of Object.entries(log?.days || {})) {
-    days[day] = { ...(day < known && counts), ...(sleep && { sleep }), ...(off && { off }) };
+  for (const [day, { sleep, sleepBy, off, ...counts }] of Object.entries(log?.days || {})) {
+    days[day] = { ...(day < known && counts), ...(sleep && { sleep, ...(sleepBy && { sleepBy }) }), ...(off && { off }) };
   }
   for (const [id, finished] of Object.entries(done)) {
     const { at, kind } = finished;
@@ -59,7 +59,8 @@ export function collect({ log, done, slept, today, boss = null }) {
     const slot = kind === 'meal' && mealSlot(at);
     if (slot && !days[day].meals?.includes(slot)) days[day].meals = [...(days[day].meals || []), slot];
   }
-  if (slept && (slept.unsent || !days[slept.day]?.sleep)) days[slept.day] = { ...days[slept.day], sleep: slept.hours };
+  // `from` is "rec" for a night recorded in the safehouse, else it was tapped
+  if (slept && (slept.unsent || !days[slept.day]?.sleep)) days[slept.day] = { ...days[slept.day], sleep: slept.hours, sleepBy: slept.from || 'tap' };
   if (boss && boss.date >= known) {
     days[boss.date] = { ...days[boss.date], boss: boss.status, ...(boss.kind && { bossKind: boss.kind }) };
   }
@@ -128,6 +129,7 @@ export function stats({ since, days, known = '', today, trip = null, now = null 
     fitness, energy, hustle, respect,
     sleep: facts.sleep ? sleepScore(facts.sleep) : null,
     hours: facts.sleep || null,
+    sleepBy: facts.sleep ? facts.sleepBy || null : null, // "rec", "health" or "tap", or null from an older script
     stage: STAGES.findLast((stage) => fitness >= stage.from).id,
     week: { count: week.count, goal: C.gymGoal, isPaused: !isPerfect && tripDays.length >= C.tripPauses },
     streak: streak + (isPerfect ? 1 : 0),
@@ -152,7 +154,8 @@ const weeks = (n) => `${n} perfect ${n === 1 ? 'week' : 'weeks'}`;
 export const streakText = (s) => (s.streak > 0 ? weeks(s.streak) : null);
 
 // The line under each of today's moves. Never what I did wrong. `isTapped` is whether I picked the
-// hours of sleep myself.
+// hours of sleep myself, in this browser. Otherwise `sleepBy` says where they came from; an older script
+// doesn't say, and then it was Apple Health.
 export function advice(s, { isTapped = false } = {}) {
   return { fitness: aboutGym(s), energy: aboutMeals(s), sleep: aboutSleep(s, isTapped), hustle: aboutWork(s), respect: aboutFriends(s) };
 }
@@ -170,11 +173,12 @@ function aboutMeals({ today: { meals, slot } }) {
   const so = meals.length ? `${named(meals.join(' and '))} in` : slot === 'lunch' ? 'Breakfast skipped' : 'Nothing yet';
   return `${so} · ${now}`;
 }
-function aboutSleep({ hours }, isTapped) {
+const SLEEP_FROM = { rec: ' from the safehouse', tap: ', by tap', health: ' from Health' };
+function aboutSleep({ hours, sleepBy }, isTapped) {
   if (!hours) return 'How’d you sleep?';
   const minutes = Math.round(hours * 60);
   const slept = `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
-  return `${slept}${isTapped ? ', by tap' : ' from Health'} · aim\u00a07–9h`;
+  return `${slept}${SLEEP_FROM[isTapped ? 'tap' : sleepBy] || SLEEP_FROM.health} · aim\u00a07–9h`;
 }
 function aboutWork({ today }) {
   if (today.worked) return 'Clocked out. Nice work today.';
