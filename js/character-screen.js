@@ -178,14 +178,18 @@ export const sleepOptions = () => html`<div class="sleep-options">
 let isChangingSleep = false;
 export function changeSleep(on) { isChangingSleep = on; }
 
-// One row: the stat it's for, a title, the line under it, what's on the right, and more below.
-const move = (name, title, line, side, below) => html`
+// One row: the stat it's for, a title, the line under it, what's on the right, and more below. With `open`
+// ({ act, label }), the icon and the words are one button: the Sleep row opens Save & sleep at any hour.
+const move = (name, title, line, side, below, open = null) => {
+  const main = html`<span class="move-icon">${svg(STATS[name].icon, 20, 2.2)}</span>
+    <div class="move-text"><h4>${title}${open && html` <span class="move-go">${svg('back', 14, 2.6)}</span>`}</h4><p>${line}</p></div>`;
+  return html`
   <li class="move" style="--color:${STATS[name].color}">
-    <span class="move-icon">${svg(STATS[name].icon, 20, 2.2)}</span>
-    <div class="move-text"><h4>${title}</h4><p>${line}</p></div>
+    ${open ? html`<button type="button" class="move-open" data-act="${open.act}" aria-label="${open.label}">${main}</button>` : main}
     <div class="move-side">${side}</div>
     ${below}
   </li>`;
+};
 
 function moves(s, missions) {
   const slept = getSlept();
@@ -209,7 +213,7 @@ function moves(s, missions) {
         : html`${ate && quietButton('undo-meal', 'Undo', `Undo ${MEAL_NAMES[mealSlot(allDone()[ate].at)]?.toLowerCase() || 'meal'}`)}${meals.length ? doneMark : html`<span class="move-status">Closed</span>`}`),
     move('sleep', 'Sleep', lines.sleep,
       html`${hasTapes && quietButton('tapes', 'Tapes', 'Night tapes')}${isTapped && !isAsking && quietButton('change-sleep', 'Change', 'Change hours of sleep')}${s.hours && doneMark}`,
-      isAsking && sleepOptions()),
+      isAsking && sleepOptions(), { act: 'safehouse', label: 'Sleep: save and sleep, set the alarm' }),
     move('hustle', 'Clock in', lines.hustle,
       s.today.worked ? doneMark : html`<span class="move-status">${s.today.off ? 'Off today' : '17:00'}</span>`),
     move('respect', 'Plan with a friend', plan ? `Next: ${plan.title}` : lines.respect,

@@ -366,6 +366,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   `sleepBy` in the log. The Sleep row says "from the safehouse".
 - **Settings → Safehouse:** sensitivity, audio before, stop after silence, keep recordings, the mic test, storage used,
   and Delete all recordings.
+- **The Sleep row opens Save & sleep at any hour** (owner, 20 December 2026): its icon and words are one button
+  (`move-open`, with a chevron), so a nap or an early night has the alarm too. The card stays evening-only. Tapes, Change
+  and the hour buttons stay beside it.
 - **The rings glow** in their colour (`drop-shadow`), as the owner asked to try. An empty one doesn't.
 
 ### The safehouse
