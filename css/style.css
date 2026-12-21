@@ -368,6 +368,10 @@ ul { list-style: none; padding: 0; }
   position: absolute;
   inset: auto 10px calc(var(--tabs) + 10px);
   z-index: 5;
+  /* On a small phone the boss is taller than the screen. Then it scrolls, or its close button is out of reach. */
+  max-height: calc(100% - var(--tabs) - 20px - env(safe-area-inset-top));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding: 16px;
   background: var(--card);
   border: 1px solid var(--border);
@@ -610,7 +614,7 @@ button.spend:active { opacity: .75; }
 .cash-buttons .button { flex: 1; }
 .vault-card { display: flex; align-items: center; gap: 14px; color: var(--vault); }
 .vault-card div { flex: 1; min-width: 0; }
-.vault-card strong { display: block; font: 400 26px/1.25 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.vault-card strong { display: block; white-space: nowrap; font: 400 26px/1.25 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .vault-card .button { color: var(--text); }
 .cash-last { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding-left: 2px; color: var(--muted); font-size: 13px; }
 .cash-last button { flex: none; color: var(--pink); }
@@ -1334,7 +1338,7 @@ p.settings-hint { font-size: 13px; }
 .pause-row .pair { display: flex; align-items: center; gap: 6px; }
 .pause-row .pair i { font: 400 19px/1 var(--display); font-style: normal; }
 .pick { display: flex; align-items: center; }
-.pick button { width: 30px; min-height: 44px; font: 400 22px/1 var(--display); }
+.pick button { width: 44px; margin: 0 -7px; min-height: 44px; font: 400 22px/1 var(--display); }
 .pick b { min-width: 72px; text-align: center; }
 .sh-foot {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; padding: 30px 26px calc(env(safe-area-inset-bottom) + 38px);
@@ -1452,7 +1456,7 @@ p.settings-hint { font-size: 13px; }
 .tape-wave { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 2px; margin-left: 4px; }
 .tape-wave i { flex: 1; height: calc(var(--h) * 28px + 2px); background: var(--star-off); transition: background .15s; }
 .tape-wave i.on { background: var(--pink); }
-.tape-icon { flex: none; width: 36px; height: 44px; display: grid; place-items: center; color: #b3a8c4; }
+.tape-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: #b3a8c4; }
 .tape-icon.armed { color: var(--minus); }
 .tp-empty { margin-top: 62px; color: var(--muted); }
 .tp-note { margin-top: 16px; color: var(--muted); font-size: 13px; }

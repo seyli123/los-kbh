@@ -186,3 +186,5 @@ box.addEventListener('click', ({ target }) => {
   else if (tpNight) { stop(); openTapes(tpNight); }
 });
 box.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); closeTapes(); } });
+// A tape stops when I leave the app, like everything else
+document.addEventListener('visibilitychange', () => { if (document.hidden) player?.audio.pause(); });

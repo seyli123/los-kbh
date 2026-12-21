@@ -9,7 +9,7 @@ export function swipeDown(element, onClose) {
   element.addEventListener('touchstart', (event) => {
     const list = event.target.closest('.card-list');
     const { clientX: x, clientY: y } = event.touches[0];
-    from = event.touches.length > 1 || list?.scrollTop > 0 ? null : { x, y, at: event.timeStamp, pulling: false };
+    from = event.touches.length > 1 || list?.scrollTop > 0 || element.scrollTop > 0 ? null : { x, y, at: event.timeStamp, pulling: false };
   }, { passive: true });
 
   element.addEventListener('touchmove', (event) => {

@@ -763,6 +763,7 @@ function openCard(id) {
 
 // `swapped`: the card was already open with something else in it.
 function showCard(swapped) {
+  card.scrollTop = 0; // on a small phone it can scroll
   if (swapped) {
     for (const part of card.children) animate(part, { opacity: [0, 1], translate: ['0 10px', '0 0'] }, { duration: 260, easing: 'ease-out' });
   }
