@@ -34,9 +34,10 @@ function subline(recap) {
   return `${recap.passed} of ${recap.total} objectives${recap.isBest ? ' · best week this month' : ''}`;
 }
 
+const stateOf = ({ passed }) => (passed === null ? 'skipped' : passed ? 'passed' : 'failed');
 const row = (objective, i) => html`
-  <li><button type="button" class="recap-row ${objective.passed ? 'passed' : 'failed'}" data-recap-row="${objective.id}" style="--d:${ROWS_FROM + i * ROW_GAP}ms">
-    <span class="recap-tick" role="img" aria-label="${objective.passed ? 'Done' : 'Missed'}">${svg(objective.passed ? 'check' : 'close', 15, 3.2)}</span>
+  <li><button type="button" class="recap-row ${stateOf(objective)}" data-recap-row="${objective.id}" style="--d:${ROWS_FROM + i * ROW_GAP}ms">
+    <span class="recap-tick" role="img" aria-label="${{ passed: 'Done', failed: 'Missed', skipped: 'Doesn’t count this week' }[stateOf(objective)]}">${svg({ passed: 'check', failed: 'close', skipped: 'dash' }[stateOf(objective)], 15, 3.2)}</span>
     <span class="recap-label">${objective.label}</span>
     <span class="recap-value">${objective.value}</span>
   </button></li>`;
@@ -145,7 +146,7 @@ function openSheet(id) {
         <h3 id="recap-sheet-title">${objective.label}</h3>
         <button type="button" class="recap-sheet-close" data-recap="sheet-close" aria-label="Close">${svg('close', 20, 2.4)}</button>
       </div>
-      <p class="recap-sheet-value ${objective.passed === false && 'failed'}">${objective.value}</p>
+      <p class="recap-sheet-value ${objective.passed !== undefined && stateOf(objective)}">${objective.value}</p>
       ${rows.length ? html`<ul>${rows.map((r) => html`
         <li class="${r.passed === true ? 'passed' : r.passed === false ? 'failed' : ''}"><span>${r.label}</span><strong>${r.value}</strong></li>`)}</ul>`
         : html`<p class="recap-sheet-empty">${objective.empty || 'Nothing this week'}</p>`}

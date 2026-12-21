@@ -16,6 +16,7 @@ import { isLive } from './sync.js';
 const RECAP_KEYS = { demo: 'missions.recaps.demo.v1', live: 'missions.recaps.v1' }; // { since, list }
 const STAR_KEYS = { demo: 'missions.weekstars.demo.v1', live: 'missions.weekstars.v1' }; // what this browser saw
 const STAR_WEEKS = 6;
+const RULES = 2; // of the medals and what counts. A recap keeps the ones it was made with
 
 export { momentOf };
 
@@ -51,12 +52,13 @@ export const starsText = (n) => (n > 0 ? '★'.repeat(n) : '0');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const kr = (n) => `${Math.round(n).toLocaleString('en-US')} kr`;
 
-export const medalOf = (passed) => RECAP.medals.find((medal) => passed >= medal.from) || RECAP.none;
+export const medalOf = (missed) => RECAP.medals.find((medal) => missed <= medal.missed) || RECAP.none;
 
 // The recap of the week that begins on `monday`.
 // `days`: { "2026-12-14": { missions, gym, meals: ["breakfast", …], plans, pay, paylate, off } }
 // `week`: { start, end, overdue } from the script or this browser; what's missing comes from now:
 // `starsNow`, and `overdueNow`, the payments that are overdue now and were before Sunday.
+// An objective's `passed` is null when it doesn't count that week: neither done nor missed.
 // `entries`: my cash's log. `heists`: my savings goals. `past`: the recaps before, for "best week this month".
 export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0, entries = [], heists = [], past = [], now = new Date() }) {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
@@ -85,7 +87,7 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
       rows: facts.map((f) => ({ label: dayLabel(f.day), value: f.missions ? plural(f.missions, 'mission') : '—', passed: f.missions > 0 })),
     },
     {
-      id: 'gym', label: `Hit the gym ${CHARACTER.gymGoal} times`, passed: isPaused || gymDays.length >= CHARACTER.gymGoal,
+      id: 'gym', label: `Hit the gym ${CHARACTER.gymGoal} times`, passed: isPaused ? null : gymDays.length >= CHARACTER.gymGoal,
       value: isPaused ? 'Trip' : `${gymDays.length} / ${CHARACTER.gymGoal}`,
       rows: facts.map((f) => ({ label: dayLabel(f.day), value: f.gym ? 'Gym' : f.off === 'trip' ? 'Trip' : '—', passed: Boolean(f.gym) })),
     },
@@ -114,7 +116,7 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
     },
     {
       id: 'wanted', label: 'Lose the wanted level', passed: end === 0,
-      value: start === null ? starsText(end) : `${starsText(start)} → ${starsText(end)}`,
+      value: start === null ? starsText(end) : start === 0 && end === 0 ? 'Clean' : `${starsText(start)} → ${starsText(end)}`,
       rows: [
         { label: 'When the week began', value: start === null ? 'Not known' : starsText(start), passed: start === 0 },
         { label: week.end === undefined ? 'Now' : `Sunday at ${RECAP.endsAt}`, value: starsText(end), passed: end === 0 },
@@ -123,12 +125,14 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
   ];
 
   const passed = objectives.filter((o) => o.passed).length;
-  const medal = medalOf(passed);
+  const total = objectives.filter((o) => o.passed !== null).length;
+  const missed = total - passed;
+  const medal = medalOf(missed);
   const month = addDays(monday, 6).slice(0, 7);
   const others = past.filter((r) => r.monday !== monday && addDays(r.monday, 6).slice(0, 7) === month && r.monday < monday);
   return {
-    monday, number: weekNumber(monday), span: spanOf(monday), passed, total: objectives.length, medal: medal.id,
-    isBest: medal !== RECAP.none && others.length > 0 && others.every((r) => passed > r.passed),
+    monday, number: weekNumber(monday), span: spanOf(monday), passed, total, medal: medal.id, rules: RULES,
+    isBest: medal !== RECAP.none && others.length > 0 && others.every((r) => { const theirs = (r.total ?? objectives.length) - r.passed; return missed < theirs || (missed === theirs && passed > r.passed); }),
     objectives,
     respect: plans * CHARACTER.perPlan + onTime * CHARACTER.perPay + late * CHARACTER.perLatePay
       + dates.reduce((n, day) => n + bossRespect(days[day] || {}), 0),
@@ -158,6 +162,8 @@ export function dueWeek(now = new Date()) {
 }
 
 export const pastRecaps = () => saved()?.list || [];
+// One made with older rules, for when it comes back because I didn't tap CONTINUE: it stays as it was
+export const olderRecap = (monday) => pastRecaps().find((r) => r.monday === monday && r.rules !== RULES) || null;
 export const lastRecap = () => pastRecaps().at(-1) || null;
 
 export function keepRecap(recap) {

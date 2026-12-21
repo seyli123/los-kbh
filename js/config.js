@@ -181,9 +181,9 @@ export const RECAP = {
   plans: 2,      // plans finished, also invites I was in on
   keep: 26,      // recaps kept on the phone
   medals: [
-    { id: 'gold', from: 5, label: 'Gold medal', color: '#ffd23d' },
-    { id: 'silver', from: 4, label: 'Silver medal', color: '#d9dde6' },
-    { id: 'bronze', from: 3, label: 'Bronze medal', color: '#d08a4a' },
+    { id: 'gold', missed: 0, label: 'Gold medal', color: '#ffd23d' }, // of the objectives that count, see recap.js
+    { id: 'silver', missed: 1, label: 'Silver medal', color: '#d9dde6' },
+    { id: 'bronze', missed: 2, label: 'Bronze medal', color: '#d08a4a' },
   ],
   none: { id: 'none', label: 'Tough week', color: '#5d5568' },
 };

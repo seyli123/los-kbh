@@ -12,7 +12,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
 
 const {
-  continueRecap, dueWeek, endOf, keepRecap, lastRecap, lastWeek, medalOf, noteStars, recapOf, spanOf, starsOf, weekNumber,
+  continueRecap, dueWeek, endOf, keepRecap, lastRecap, lastWeek, medalOf, noteStars, olderRecap, recapOf, spanOf, starsOf, weekNumber,
 } = await import('../js/recap.js');
 const { collect } = await import('../js/character.js');
 
@@ -50,14 +50,14 @@ test('a good week is gold, with the value of each row', () => {
 });
 
 test('silver, bronze and no medal', () => {
-  assert.deepEqual([6, 5, 4, 3, 2, 1, 0].map((n) => medalOf(n).id), ['gold', 'gold', 'silver', 'bronze', 'none', 'none', 'none']);
-  assert.equal(medalOf(2).label, 'Tough week');
+  assert.deepEqual([0, 1, 2, 3, 6].map((missed) => medalOf(missed).id), ['gold', 'silver', 'bronze', 'none', 'none']);
+  assert.equal(medalOf(3).label, 'Tough week');
   const days = (change) => week(Object.values(GOOD).map((f) => ({ ...f, ...change })));
   const medal = (change, end = 0) => recapOf({ monday: MONDAY, days: days(change), week: { start: 0, end, overdue: 0 } });
   assert.deepEqual([medal({}).passed, medal({}).medal], [6, 'gold']);
-  assert.deepEqual([medal({ missions: 0 }).passed, medal({ missions: 0 }).medal], [5, 'gold']);
-  assert.deepEqual([medal({ missions: 0, gym: 0 }).passed, medal({ missions: 0, gym: 0 }).medal], [4, 'silver']);
-  assert.deepEqual([medal({ missions: 0, gym: 0, plans: 0 }).passed, medal({ missions: 0, gym: 0, plans: 0 }).medal], [3, 'bronze']);
+  assert.deepEqual([medal({ missions: 0 }).passed, medal({ missions: 0 }).medal], [5, 'silver']);
+  assert.deepEqual([medal({ missions: 0, gym: 0 }).passed, medal({ missions: 0, gym: 0 }).medal], [4, 'bronze']);
+  assert.deepEqual([medal({ missions: 0, gym: 0, plans: 0 }).passed, medal({ missions: 0, gym: 0, plans: 0 }).medal], [3, 'none']);
   const tough = medal({ missions: 0, gym: 0, plans: 0, meals: [] }, 1);
   assert.deepEqual([tough.passed, tough.medal], [1, 'none']);
 });
@@ -65,7 +65,11 @@ test('silver, bronze and no medal', () => {
 test('a week with a trip has no gym goal', () => {
   const away = week([{ gym: 1 }, {}, {}, {}, { off: 'trip' }, { off: 'trip' }, { off: 'trip' }]);
   const gym = byId(recapOf({ monday: MONDAY, days: away })).gym;
-  assert.deepEqual([gym.passed, gym.value], [true, 'Trip']);
+  assert.deepEqual([gym.passed, gym.value], [null, 'Trip'], 'neither passed nor failed');
+  // The medal and the total are of the five that count
+  const onTrip = (change = {}, end = 0) => recapOf({ monday: MONDAY, days: week(Object.values(GOOD).map((f, i) => ({ ...f, gym: 0, ...(i > 3 && { off: 'trip' }), ...change }))), week: { start: 0, end, overdue: 0 } });
+  const results = [onTrip(), onTrip({ missions: 0 }), onTrip({ missions: 0, meals: [] }), onTrip({ missions: 0, meals: [] }, 1)];
+  assert.deepEqual(results.map((r) => [r.passed, r.total, r.medal]), [[5, 5, 'gold'], [4, 5, 'silver'], [3, 5, 'bronze'], [2, 5, 'none']]);
   // Two days away isn't enough, and 4 gym days are just 4 gym days
   assert.equal(byId(recapOf({ monday: MONDAY, days: week([{ gym: 1 }, {}, {}, {}, {}, { off: 'trip' }, { off: 'trip' }]) })).gym.passed, false);
   const both = week([{ gym: 1 }, { gym: 1 }, { gym: 1 }, { gym: 1 }, { off: 'trip' }, { off: 'trip' }, { off: 'trip' }]);
@@ -108,6 +112,7 @@ test('the wanted level from when the week began to Sunday at 20:00', () => {
   const wanted = (more) => byId(recapOf({ monday: MONDAY, days: {}, ...more })).wanted;
   assert.deepEqual([wanted({ week: { start: 2, end: 0 } }).value, wanted({ week: { start: 2, end: 0 } }).passed], ['★★ → 0', true]);
   assert.deepEqual([wanted({ week: { start: 0, end: 3 } }).value, wanted({ week: { start: 0, end: 3 } }).passed], ['0 → ★★★', false]);
+  assert.deepEqual([wanted({ week: { start: 0, end: 0 } }).value, wanted({ week: { start: 0, end: 0 } }).passed], ['Clean', true]);
   // Without Sunday: now. Without the start: only now.
   assert.equal(wanted({ week: { start: 1 }, starsNow: 2 }).value, '★ → ★★');
   assert.equal(wanted({ starsNow: 0 }).value, '0');
@@ -145,6 +150,9 @@ test('best week this month, only with a medal and more than the weeks before', (
   assert.equal(recapOf({ ...gold, past }).isBest, true, 'November’s 6 is another month');
   assert.equal(recapOf({ ...gold, past: [...past, { monday: '2026-12-07', passed: 6 }].slice(1) }).isBest, false);
   assert.equal(recapOf({ ...gold, past: [] }).isBest, false, 'the first week of a month has nothing to beat');
+  // A perfect week with a trip is better than one with something missed, but not than a perfect one of six
+  const trip = { ...gold, days: week(Object.values(GOOD).map((f, i) => ({ ...f, gym: 0, ...(i > 3 && { off: 'trip' }) }))) };
+  assert.deepEqual([5, 6].map((passed) => recapOf({ ...trip, past: [{ monday: '2026-12-07', passed, total: 6 }] }).isBest), [true, false]);
   const tough = recapOf({ monday: MONDAY, days: {}, week: { end: 2 }, past: [{ monday: '2026-12-07', passed: 0 }] });
   assert.equal(tough.isBest, false);
 });
@@ -179,6 +187,18 @@ test('shows once after Sunday at 20:00, also when I first open the app on Tuesda
   continueRecap('2026-12-21');
   assert.equal(dueWeek(at('2026-12-30', '08:00')), null);
   assert.deepEqual(JSON.parse(saved.get('missions.recaps.demo.v1')).list.map((r) => [r.monday, r.continued]), [[MONDAY, true], ['2026-12-21', true]]);
+});
+
+test('a recap that was saved before keeps its medal and its rows, also when it comes back', () => {
+  saved.clear();
+  const old = { monday: MONDAY, number: 51, span: '14 – 20 Dec', passed: 5, total: 6, medal: 'gold', isBest: false, objectives: [{ id: 'gym', label: 'Hit the gym 4 times', passed: true, value: 'Trip', rows: [] }, { id: 'wanted', label: 'Lose the wanted level', passed: true, value: '0 → 0', rows: [] }], respect: 9, spent: 100, spending: [], at: at(SUNDAY, '20:00').toISOString() };
+  saved.set('missions.recaps.demo.v1', JSON.stringify({ since: at(MONDAY, '08:00').toISOString(), list: [old] }));
+  assert.equal(dueWeek(at('2026-12-21', '08:00')), MONDAY, 'not continued yet');
+  assert.deepEqual(olderRecap(MONDAY), old);
+  continueRecap(MONDAY);
+  keepRecap(recapOf({ monday: '2026-12-21', days: {} }));
+  assert.deepEqual(JSON.parse(saved.get('missions.recaps.demo.v1')).list[0], { ...old, continued: true });
+  assert.equal(olderRecap('2026-12-21'), null, 'a new one is worked out again until CONTINUE, as before');
 });
 
 test('the bosses are a line under the objectives, not a seventh one, and their Respect counts once', () => {

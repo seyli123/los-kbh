@@ -18,7 +18,7 @@ import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js'
 import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
-import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, pastRecaps, recapOf, starsOf } from './recap.js';
+import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
 import { createQueue } from './queue.js';
 import { onRadio, pauseRadio, startRadio, watchRadio } from './radio.js';
@@ -382,8 +382,9 @@ const clearOf = (m) => getLog().find((e) => e.kind === 'clear' && !e.undone && m
 
 function showRecap({ canSkip }) {
   const monday = dueWeek();
-  const recap = weekRecap(monday);
-  keepRecap(recap);
+  const older = olderRecap(monday);
+  const recap = older || weekRecap(monday);
+  if (!older) keepRecap(recap);
   openRecap(recap, { continued: () => { continueRecap(monday); renderHud(); }, canSkip });
 }
 

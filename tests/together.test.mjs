@@ -117,7 +117,8 @@ test('the pardon of the boss, the WANTED card, the script and the recap agree, a
   await w.sync();
   const wanted = recap();
   assert.equal(getCached().weeks[MONDAY].end, sunday);
-  assert.equal(row(wanted, 'wanted').value.split(' → ')[1], sunday ? '★'.repeat(sunday) : '0');
+  const { value } = row(wanted, 'wanted');
+  assert.equal(value === 'Clean' ? '0' : value.split(' → ')[1], sunday ? '★'.repeat(sunday) : '0');
   assert.equal(row(wanted, 'wanted').passed, sunday === 0);
 });
 

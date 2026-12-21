@@ -1038,6 +1038,9 @@ p.settings-hint { font-size: 13px; }
 .recap-label { font-size: 15px; font-weight: 600; }
 .recap-value { font: 400 19px/1 var(--display); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
 .recap-row.failed .recap-value { color: var(--red); }
+/* A goal that a trip skipped: neither done nor missed */
+.recap-row.skipped .recap-tick { color: var(--muted); background: #2a2531; box-shadow: inset 0 0 0 1px rgb(179 168 196 / .25); }
+.recap-row.skipped .recap-value, .recap-sheet-value.skipped { color: var(--muted); }
 
 .recap-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .recap-tile { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: #10091a; border: 1px solid #3a1d3d; border-radius: 14px; text-align: left; }
