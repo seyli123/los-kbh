@@ -39,7 +39,6 @@ async function use(names, mode, work) {
 export const newId = () => Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => (n % 36).toString(36)).join('');
 
 export const saveNight = (night) => use(['nights'], 'readwrite', (nights) => nights.put(night));
-export const getNight = (id) => use(['nights'], 'readonly', (nights) => nights.get(id));
 // The newest first
 export const allNights = async () => ((await use(['nights'], 'readonly', (nights) => nights.getAll())) || []).sort((a, b) => b.start - a.start);
 
@@ -51,11 +50,6 @@ export const deleteClip = (id) => use(['clips'], 'readwrite', (clips) => clips.d
 export async function deleteNight(id) {
   const ids = (await clipsOf(id)).map((clip) => clip.id);
   await use(['nights', 'clips'], 'readwrite', (nights, clips) => { ids.forEach((clip) => clips.delete(clip)); return nights.delete(id); });
-}
-// Only the tapes: the night stays, because its hours count in the game
-export async function deleteTapes(nightId) {
-  const ids = (await clipsOf(nightId)).map((clip) => clip.id);
-  await use(['clips'], 'readwrite', (clips) => { ids.forEach((clip) => clips.delete(clip)); });
 }
 export const deleteAll = () => use(['nights', 'clips'], 'readwrite', (nights, clips) => { clips.clear(); return nights.clear(); });
 

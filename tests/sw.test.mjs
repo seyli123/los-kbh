@@ -1,6 +1,6 @@
 // Tests for sw.js: complete, up to date, and keeping its hands off my missions.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { current, stamped } from '../tools/stamp.mjs';
@@ -38,6 +38,18 @@ function worker() {
 
 test('sw.js has the newest files. If not, run: node tools/stamp.mjs', () => {
   assert.ok(current() === stamped(), 'sw.js is behind, so phones would keep the old version. Run: node tools/stamp.mjs');
+});
+
+test('everything the app asks for is kept on the phone, so it opens offline', async () => {
+  const files = new Set([...current().matchAll(/^  '([^']+)': 'sha256-/gm)].map(([, path]) => path));
+  const code = ['index.html', ...readdirSync(new URL('../js/', import.meta.url)).map((f) => `js/${f}`)].map(read).join('\n');
+  const { TITLES } = await import('../js/titles.js');
+  const images = readdirSync(new URL('../images/titles/', import.meta.url)).map((f) => f.replace(/\.png$/, ''));
+  assert.deepEqual(Object.keys(TITLES).sort(), images.sort(), 'each title image has its width in js/titles.js, and the other way round');
+  const asked = [...code.matchAll(/['"`(](?:\.\/)?((?:js|css|sounds|images\/titles)\/[\w/-]+\.\w+)['"`)]/g)].map(([, path]) => path);
+  assert.ok(asked.length > 5);
+  for (const path of [...asked, ...images.map((name) => `images/titles/${name}.png`)]) assert.ok(files.has(path), path);
+  for (const [, path] of code.matchAll(/from '\.\/([\w-]+\.js)'/g)) assert.ok(files.has(`js/${path}`), path);
 });
 
 test('index.html has no modulepreload, and the libraries match', () => {
