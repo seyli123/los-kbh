@@ -62,6 +62,22 @@ test('on track, or behind with how much is short', () => {
   assert.equal(now('2027-04-01', entry('extra', 10000, TODAY)).isHit, true);
 });
 
+test('it starts on its first payday, until something is in the take', () => {
+  const at = (today, entries = [], more = {}) => heistNow({ heist: { ...HEIST, ...more }, entries, today }).startsOn;
+  assert.deepEqual([at(TODAY), at('2026-12-22'), at('2026-12-23'), at('2026-12-24')], ['2026-12-23', '2026-12-23', null, null]);
+  assert.equal(at(TODAY, [entry('extra', 5, TODAY)]), null, 'on track then');
+  assert.equal(at(TODAY, [entry('extra', 500, TODAY), entry('correction', -500, TODAY)]), '2026-12-23', 'corrected to nothing');
+  assert.equal(at('2027-01-10', [], { started: '2027-01-02' }), '2027-01-25', 'the first payday of this heist');
+  assert.equal(at(TODAY, [], { deadline: '2026-12-20' }), null, 'no payday before the deadline');
+});
+
+test('a step has what it cost once it is paid', () => {
+  const mission = `heist-${HEIST.id}-hotel001`;
+  const paid = (...entries) => heistNow({ heist: HEIST, entries, today: TODAY, isDone: (id) => id === mission }).steps.map((step) => step.paid);
+  const prep = entry('prep', 2875, TODAY, { id: `prep-${mission}`, mission });
+  assert.deepEqual([paid(), paid(prep), paid({ ...prep, undone: true }), paid({ ...prep, pocket: true })], [[null, null], [2875, null], [null, null], [2875, null]]);
+});
+
 test('the bar has a tick for every payday, and the steps know what is next', () => {
   const now = heistNow({ heist: HEIST, entries: [], today: '2027-01-26', isDone: (id) => id === 'heist-rome0001-route001' });
   assert.deepEqual(now.ticks, [{ at: 0.25, label: 'Dec', passed: true }, { at: 0.5, label: 'Jan', passed: true }, { at: 0.75, label: 'Feb', passed: false }, { at: 1, label: 'Mar', passed: false }]);

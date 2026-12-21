@@ -7,7 +7,7 @@
 /* FILES */
 const FILES = {
   './': 'sha256-kzi13BJhBziZbX7bw1qyUWuP2YgjbtKj6JDibIqpEUI=',
-  'css/style.css': 'sha256-njFGQs/UtC+ixI3y2CaeNN/Ba9Q74Ab6cTQT6ILh0Ag=',
+  'css/style.css': 'sha256-cdvFVDF7BM7+DAyIWE0CQvGcrM+GaoPjUHo0N3jJmek=',
   'js/app.js': 'sha256-/6aXHPpPNvivTldsfDkodCwjgAKE6Zee27SptUdYzWw=',
   'js/arrival.js': 'sha256-oh4VuJ0xXtCMaR+cIeiFHlNgOZWuXMRVP+fI++Hngok=',
   'js/boss-screen.js': 'sha256-t+JwbxKJqcirH8PB+0YqBKbFv1tObN9P88bUoPnidH4=',
@@ -22,8 +22,8 @@ const FILES = {
   'js/effects.js': 'sha256-mIPvGMTL62eqqiVkmsiJiYfXTTzeQ+aCWLKJMfM4OB4=',
   'js/every.js': 'sha256-WstcsHt6kyWw2cI8nX1/0zMcY6/bciOyKy+axDuAmGI=',
   'js/geo.js': 'sha256-C5FV2GSdvHyPzfqlgBiZ7DMAvwlr3QC4jm5geZh387Q=',
-  'js/heist-screen.js': 'sha256-Dsqp59zmNpYEi/sZrp7bCPMqYyMiDFbaIvkunkAeRGY=',
-  'js/heist.js': 'sha256-X0nPXcs3Wsn/lMu5yYLQAjxX4oihI8o99qUBZVjAKdM=',
+  'js/heist-screen.js': 'sha256-/L8bdmF4oF3gXWuXYBO3TdGPG50QkkmyIu6KoZziYIc=',
+  'js/heist.js': 'sha256-V5TV9Bl+7c8GsSNLATwqiTCfirV2NsDuhxmMMSyPxwU=',
   'js/html.js': 'sha256-u0TfN4HSq3xNhu2HPw+LoQMq4/YlvdMBFJT1osnAwu8=',
   'js/icons.js': 'sha256-lNG5SYLhjIlpGqjnx5kkPz7ulLtwoE9gaiII4Qi+Dn0=',
   'js/images.js': 'sha256-CLdZCQACZTzxjELtdJ78EunU3oY8Ov9nFTk0HrREhr0=',

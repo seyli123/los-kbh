@@ -37,6 +37,9 @@ export function suggestCut({ target, deadline }, take, today) {
   return { left, cut: left ? Math.max(0, Math.ceil((target - take) / left)) : null };
 }
 
+// What a step really cost, once it's paid, or null
+const paidFor = (entries, mission) => entries.find((e) => e.id === prepId(mission) && !e.undone)?.amount ?? null;
+
 // Everything the board shows. `isDone(missionId)` tells which steps are done.
 export function heistNow({ heist, entries, today, isDone = () => false }) {
   const take = takeOf(entries, heist.id);
@@ -49,7 +52,7 @@ export function heistNow({ heist, entries, today, isDone = () => false }) {
   const isHit = take >= heist.target;
   const next = paydays.find((day) => day > today || (day === today && !cutOf(day))) || null;
   const last = paydays.findLast((day) => day <= today);
-  const steps = heist.steps.map((step) => ({ ...step, mission: stepMission(heist, step), isDone: Boolean(step.done) || isDone(stepMission(heist, step)) }));
+  const steps = heist.steps.map((step) => ({ ...step, mission: stepMission(heist, step), isDone: Boolean(step.done) || isDone(stepMission(heist, step)), paid: paidFor(entries, stepMission(heist, step)) }));
   return {
     take, isHit, passed, next, steps, started,
     latest: lastChange(entries, heist.id),
@@ -58,6 +61,8 @@ export function heistNow({ heist, entries, today, isDone = () => false }) {
     daysLeft: Math.max(0, daysBetween(today, heist.deadline)),
     short: ore(Math.max(0, should - take)),
     onTrack: take >= should,
+    // Nothing was planned to be in yet, so it isn't on track or behind
+    startsOn: take <= 0 && paydays[0] > today ? paydays[0] : null,
     done: steps.filter((step) => step.isDone).length,
     nextStep: steps.filter((step) => !step.isDone).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0] || null,
     // Without a transfer of its own, a payday that I didn't fund yet

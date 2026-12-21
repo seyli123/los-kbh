@@ -31,7 +31,7 @@ function bar(now, { ticks = false } = {}) {
     ${ticks && now.ticks.length > 0 && html`<div class="heist-months" aria-hidden="true">${now.ticks.map((tick) => tick.label && html`<span class="${tick.passed && 'passed'} ${tick.at > 0.95 && 'last'}" style="left:${(tick.at * 100).toFixed(2)}%">${tick.label}</span>`)}</div>`}`;
 }
 
-const status = (now) => (now.onTrack ? html`<span class="heist-chip ok">On track</span>` : html`<span class="heist-chip behind">Behind · ${kr(now.short)} short</span>`);
+const status = (now) => (now.startsOn ? html`<span class="heist-chip starts">Starts ${dayText(now.startsOn)}</span>` : now.onTrack ? html`<span class="heist-chip ok">On track</span>` : html`<span class="heist-chip behind">Behind · ${kr(now.short)} short</span>`);
 
 /* ---------- On the Cash screen and the Character tab ---------- */
 
@@ -95,7 +95,7 @@ function stepLine(step) {
 const stepRow = (step) => html`<li><button type="button" class="heist-step ${step.isDone && 'done'}" data-act="heist-step" data-step="${step.mission}" aria-pressed="${step.isDone}">
     <span class="heist-box">${step.isDone && svg('check', 16, 3.4)}</span>
     <span class="heist-step-text"><strong>${step.title}</strong><span>${stepLine(step)}</span></span>
-    ${step.estimate && html`<span class="heist-cost">≈ ${kr(step.estimate)}</span>`}
+    ${step.paid ? html`<span class="heist-cost paid">−${kr(step.paid)}</span>` : step.estimate && html`<span class="heist-cost">≈ ${kr(step.estimate)}</span>`}
   </button></li>`;
 
 // What the last change did to the take, and to my cash when a correction moved some
