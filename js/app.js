@@ -30,7 +30,7 @@ import { isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
-  isLate, isLocked, leaveText, loadBoss, loadMissions, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
+  isLate, isLocked, leaveText, loadBoss, loadMissions, mapTitle, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
@@ -59,6 +59,7 @@ const state = {
   selectedId: null, // a mission id, or SAFEHOUSE, OFFICE, LOCATION or SLEEP while that card is open
   from: null,       // SAFEHOUSE or OFFICE, when the open mission was picked from that list
   me: null,
+  mapAt: getLastPosition(), // where the map opened, for its title. null is Copenhagen
   meIsFresh: false, // a position from since I opened the app or came back to it
   locationOff: false,
   locationHelpSeen: false, // then the pill has made its point
@@ -97,6 +98,26 @@ const LOCATION_KEY = 'missions.location.v1'; // 'yes' or 'no', once I've read wh
 const openCurrentGame = () => openGame(isLive() ? 'live' : 'demo');
 openCurrentGame();
 
+// Copenhagen's image, or the name of the city I'm in. A long one gets smaller, so it never touches the cash, which can
+// change its width too. 6 px for the outline and the shadow.
+const city = $('#city');
+function renderMapTitle() {
+  const name = mapTitle(state.mapAt, state.trip);
+  $('#hud-title img[data-for="map"]').hidden = Boolean(name);
+  city.hidden = !name;
+  city.firstElementChild.textContent = name || '';
+  fitCity();
+}
+function fitCity() {
+  const text = city.firstElementChild;
+  text.style.fontSize = '';
+  const room = city.clientWidth - 6;
+  const { width } = text.getBoundingClientRect();
+  if (room > 0 && width > room) text.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(text).fontSize) * (room / width) * 2) / 2}px`;
+}
+new ResizeObserver(fitCity).observe(city);
+document.fonts?.load('34px Anton').then(fitCity, () => {});
+
 function renderHud() {
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   app.classList.toggle('has-boss', Boolean(activeBoss()));
@@ -120,6 +141,7 @@ function renderHud() {
   refreshCash({ synced: lastSync() });
   refreshBoard();
   renderTrip();
+  renderMapTitle();
   renderPill();
 }
 
@@ -1305,6 +1327,7 @@ async function loadMap() {
       start: getLastPosition(),
       onBlip: openCard,
       onBackground: closeCard,
+      onOpen: (spot) => { state.mapAt = spot; renderMapTitle(); },
     });
   } catch (error) {
     console.error('The map could not load', error);

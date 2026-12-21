@@ -167,10 +167,18 @@ ul { list-style: none; padding: 0; }
 .title-xl { --h: 52px; }
 /* Next to text, the letters stand on its line: 58 of the 335 pixels are below them */
 .title.inline { display: inline-block; vertical-align: calc(var(--h) * -58 / 335); }
-#hud-title .title { display: none; }
-#app[data-tab="map"] #hud-title [data-for="map"],
+#hud-title [data-for] { display: none; }
+#app[data-tab="map"] #hud-title [data-for="map"]:not([hidden]),
 #app[data-tab="missions"] #hud-title [data-for="missions"],
 #app[data-tab="character"] #hud-title [data-for="character"] { display: block; }
+/* The map somewhere else (mapTitle): the city as text, in the same band as the images. It has all the room up to the
+   cash, and app.js makes a long name smaller to fit in it. The letters stay on their line. */
+#app[data-tab="map"] .hud-left { flex: 1; }
+.city {
+  height: 44px; color: #fff; font: 400 34px/44px var(--display); text-transform: uppercase;
+  -webkit-text-stroke: 3px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
+}
+.city span { display: inline-block; line-height: 1; }
 /* My own name, from settings or Google Drive */
 .name-image { display: block; width: 100%; height: auto; }
 

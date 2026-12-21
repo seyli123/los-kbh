@@ -195,6 +195,14 @@ export function currentTrip() {
   return trip ? { ...trip, label: `${trip.place} · ${dayRange(trip.from, trip.to)}`, isNow: daysFromToday(trip.from) <= 0 } : null;
 }
 
+// The title of the map, by the spot it opened on: null for Copenhagen, which has its image, and else the city of the
+// trip I'm on, or "Out of town". Without a spot, the map opens on Copenhagen.
+export function mapTitle(spot, trip) {
+  const { south, north, west, east } = LOOKUP.box;
+  if (!spot || (spot.lat >= south && spot.lat <= north && spot.lng >= west && spot.lng <= east)) return null;
+  return trip?.isNow ? trip.place : 'Out of town';
+}
+
 // "18–22 Dec", "30 Dec – 2 Jan", "18 Dec"
 function dayRange(from, to) {
   const text = (iso) => parseDay(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });

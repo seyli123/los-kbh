@@ -44,7 +44,8 @@ async function loadLibrary() {
   return window.maplibregl;
 }
 
-export async function createMap(container, { start, onBlip, onBackground }) {
+// `onOpen(spot)`: it now opens there instead of on `start`, with null for Copenhagen. Not when I pan it.
+export async function createMap(container, { start, onBlip, onBackground, onOpen }) {
   const maplibregl = await loadLibrary();
   const map = new maplibregl.Map({
     container,
@@ -212,11 +213,12 @@ export async function createMap(container, { start, onBlip, onBackground }) {
       if (me.heading !== null) meMarker.setRotation(me.heading);
       drawWaypoint();
       if (firstFix && selected) frameSelected();
-      else if (firstFix && !hasMoved) map.jumpTo({ center: lngLat(me) });
+      else if (firstFix && !hasMoved) { map.jumpTo({ center: lngLat(me) }); onOpen(me); }
     },
 
     recenter() {
       hasMoved = false;
+      onOpen(me);
       map.easeTo({ center: me ? lngLat(me) : MAP.fallbackCenter, zoom: MAP.zoom, duration: 600 });
     },
   };

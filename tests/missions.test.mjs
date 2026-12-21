@@ -8,10 +8,10 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   setItem: (k, v) => saved.set(k, v),
   removeItem: (k) => saved.delete(k),
 } });
-const { CATEGORIES } = await import('../js/config.js');
+const { CATEGORIES, LOOKUP, MAP } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadMissions, nextPlan, nextShift, noticeOffice, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadMissions, mapTitle, nextPlan, nextShift, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
@@ -101,6 +101,26 @@ test('one that is still to come, without a place or a time, is only its day', ()
     const [m] = loadMissions();
     assert.deepEqual([m.upcoming, countdown(m), whenWhere(m)], [true, 'Fri 18 Dec', '']);
   });
+});
+
+test('the title of the map follows where it opens', () => {
+  const lisbon = { lat: 38.72, lng: -9.14 };
+  const now = { place: 'Lisbon', isNow: true };
+  assert.equal(mapTitle(lisbon, now), 'Lisbon');
+  assert.equal(mapTitle(lisbon, null), 'Out of town');
+  assert.equal(mapTitle(lisbon, { ...now, isNow: false }), 'Out of town', 'a trip that is still to come');
+  // Copenhagen has its image: without GPS, at home, and on the edge of the box, also during a trip
+  const { south, north, west, east } = LOOKUP.box;
+  for (const spot of [null, undefined, LOOKUP.center, { lat: south, lng: west }, { lat: north, lng: east }, { lng: MAP.fallbackCenter[0], lat: MAP.fallbackCenter[1] }]) {
+    assert.equal(mapTitle(spot, now), null);
+    assert.equal(mapTitle(spot, null), null);
+  }
+  for (const spot of [{ lat: south - 0.01, lng: west }, { lat: north + 0.01, lng: west }, { lat: south, lng: west - 0.01 }, { lat: south, lng: east + 0.01 }]) assert.equal(mapTitle(spot, null), 'Out of town');
+  // With a trip as the script sends it
+  synced([], [], HOME, [{ place: 'Lisbon', from: '2026-12-13', to: '2026-12-16' }]);
+  assert.equal(on('2026-12-14', () => mapTitle(lisbon, currentTrip())), 'Lisbon');
+  assert.equal(on('2026-12-12', () => mapTitle(lisbon, currentTrip())), 'Out of town');
+  assert.equal(on('2026-12-17', () => mapTitle(lisbon, currentTrip())), 'Out of town');
 });
 
 test('the safehouse is where the home address is found, without the floor', () => {

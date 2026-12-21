@@ -6,9 +6,9 @@
 
 /* FILES */
 const FILES = {
-  './': 'sha256-HKuAjGnLRE01KXqy+ZyyIDZKOm6/8GOPENEAgaaFwHk=',
-  'css/style.css': 'sha256-PzCbQjyP8pvgqTGjjUS3rWE63RvYYI4icUkwtVN66as=',
-  'js/app.js': 'sha256-H0nZmOpgiLAQbwIqhaKG+4wUXEsfLt9CBhzBvDhMY4A=',
+  './': 'sha256-kzi13BJhBziZbX7bw1qyUWuP2YgjbtKj6JDibIqpEUI=',
+  'css/style.css': 'sha256-R7GBLzzcyy84PFBu3SY5tpZawXXwTvxE9UbihFBTYfM=',
+  'js/app.js': 'sha256-tLNk6pxJDm1OlpfoPFnDdPrnrvW838mCnlTE3mMyo8I=',
   'js/arrival.js': 'sha256-oh4VuJ0xXtCMaR+cIeiFHlNgOZWuXMRVP+fI++Hngok=',
   'js/boss-screen.js': 'sha256-t+JwbxKJqcirH8PB+0YqBKbFv1tObN9P88bUoPnidH4=',
   'js/boss.js': 'sha256-Gf9BWrYWWq8JCyf2Wvv7ekT3KLhET+9XJhvyn4Cpp+8=',
@@ -28,8 +28,8 @@ const FILES = {
   'js/images.js': 'sha256-CLdZCQACZTzxjELtdJ78EunU3oY8Ov9nFTk0HrREhr0=',
   'js/invites.js': 'sha256-rmLC9SnjgT8yCyqJw++R3hV3ILE0tt9g6l1ulbOeGOQ=',
   'js/map-style.js': 'sha256-20+W99/P/pDhDfbtiKgx4PAorJAmgDCKb+0nIOuS8so=',
-  'js/map.js': 'sha256-cz5pdjNqrcbE5FnpfiJJckdddJCyP647D9Z1wHEAXAA=',
-  'js/missions.js': 'sha256-FeRNfzx6SBgpOUKKmD0mgpKjznyKhcto/cI+fdiJsYk=',
+  'js/map.js': 'sha256-K7iGjVu/f6VRM3Qbgqab+63GXWn24BfIQ75b9oFx3gA=',
+  'js/missions.js': 'sha256-hl1ghITKAElphDxr7yPu8rHWeIe+GdAsjpUqb8PrIos=',
   'js/money.js': 'sha256-O7Faj6bj2rVFwLvAW3R+fM3+jkQerANbQn9IPgz/gfs=',
   'js/night-db.js': 'sha256-q/HCifITkenpmqJUT0canWK1poyzHbhCXc06kncs3i0=',
   'js/night.js': 'sha256-MW/+ZFqVFOdUdu7+WQPIyyx29nO84ybAk0MquuLLMJg=',
