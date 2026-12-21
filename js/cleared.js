@@ -5,7 +5,7 @@ import { getStats } from './character-screen.js';
 import { CHARACTER, STATS } from './config.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { kr } from './money.js';
+import { kr, originalOf } from './money.js';
 import { read, write } from './storage.js';
 import { skipButton } from './queue.js';
 import { title } from './titles.js';
@@ -38,7 +38,7 @@ const row = (entry) => html`
     <span class="cleared-check">${svg('check', 16, 3)}</span>
     <div class="cleared-text"><strong>${entry.name}</strong><span>${howCleared(entry)}</span></div>
     <div class="cleared-side">
-      ${entry.amount > 0 && html`<span class="minus">−${kr(entry.amount, { exact: true })}</span>`}
+      ${entry.amount > 0 && html`<span class="minus">−${kr(entry.amount, { exact: true })}</span>${originalOf(entry) && html`<span class="original">${originalOf(entry)}</span>`}`}
       <span class="respect">${respectText(gainOf(entry))}</span>
     </div>
   </li>`;

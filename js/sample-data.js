@@ -255,6 +255,7 @@ export function sampleMoney() {
     entry('4', 'buy', 164, 'Bookshop', at(8.3)),
     entry('5', 'buy', 86, 'Bakery', at(5.6)),
     entry('6', 'buy', 79, 'FILMSTREAM.COM', at(30.2)),
+    entry('7', 'buy', 93, 'Café de la Gare', at(2.4), { original: 12.5, currency: 'EUR', rate: 7.46 }),
     // That purchase paid a payment mission from an email, see clearByPurchase_ in Code.gs
     { id: `clear-sample-${today}-film`, kind: 'clear', amount: 79, name: 'Filmstream', mission: `mail-sample-${today}-film`, via: 'purchase', at: at(30.2) },
   ].filter((e) => e.kind !== 'buy' || e.at >= startOf(last));

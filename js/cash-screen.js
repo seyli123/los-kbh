@@ -6,7 +6,7 @@ import { CASH } from './config.js';
 import { heistCard, paydayText } from './heist-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
-import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
+import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf, originalOf } from './money.js';
 import { isLive } from './sync.js';
 import { skipButton } from './queue.js';
 import { title } from './titles.js';
@@ -121,6 +121,8 @@ function moment(at) {
 
 const doneMark = html`<span class="move-done" role="img" aria-label="Done">${svg('check', 16, 3)}</span>`;
 const minus = (amount) => html`<span class="minus">−${kr(amount, { exact: true })}</span>`;
+// Abroad: " · €12.50", small and muted after the kroner
+export const original = (entry) => originalOf(entry) && html`<span class="original"> · ${originalOf(entry)}</span>`;
 
 // "19:40", "yesterday" or "Sat 13 Dec"
 function shortly(at) {
@@ -142,7 +144,7 @@ export function revolutLine(revolut) {
 const cleared = (entry) => html`
   <li class="move">
     <span class="move-icon">${svg('banknote', 20, 2.2)}</span>
-    <div class="move-text"><h4>${entry.name}</h4><p>${entry.amount > 0 && html`${minus(entry.amount)} · `}${howCleared(entry)}</p></div>
+    <div class="move-text"><h4>${entry.name}</h4><p>${entry.amount > 0 && html`${minus(entry.amount)}${original(entry)} · `}${howCleared(entry)}</p></div>
     <div class="move-side"><button type="button" class="move-quiet" data-unclear="${entry.id}" aria-label="Undo: ${entry.name}">Undo</button>${doneMark}</div>
   </li>`;
 
@@ -190,13 +192,13 @@ function renderScreen(w, synced) {
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>
       ${heistCard()}
-      ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span></p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
+      ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span>${original(w.latest)}</p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
       <h2 class="cash-head">${title('this-months-missions', 'This month’s missions', 'title-s')}</h2>
       ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
       <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
-        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong class="minus">${amountOf(entry)}</strong></li>`)}</ul>`
+        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with Missions Purchase and Missions Revolut.</p>`}
     </div>`;
   if (content.value === shownScreen) return;

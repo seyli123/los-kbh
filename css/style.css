@@ -665,6 +665,8 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .buys li { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 0; }
 .buys li + li { border-top: 1px solid var(--border); }
 .buys strong { flex: none; font: 400 17px/1.2 var(--display); letter-spacing: .02em; }
+/* What it cost abroad, after the kroner: small and muted */
+.original { color: var(--muted); font: 500 12px/1.2 Inter, -apple-system, system-ui, sans-serif; letter-spacing: 0; text-shadow: none; white-space: nowrap; }
 .cash-empty { color: var(--muted); font-size: 14px; }
 .cash-empty button { min-height: 44px; color: var(--pink); font-weight: 600; }
 

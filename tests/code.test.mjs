@@ -1032,8 +1032,11 @@ test('explainEmails and checkSetup agree, and only count what is left', () => {
   assert.match(check1, /Email errands found 2/);
 });
 
-test('contacts no other service, and clears places saved by an earlier version', () => {
-  assert.doesNotMatch(CODE, /UrlFetchApp|Maps\./);
+test('contacts no other service than the exchange rates, and clears places saved by an earlier version', () => {
+  assert.doesNotMatch(CODE, /Maps\./);
+  // Only the rate of a currency, with only its code in the address (the stand-in in server.mjs checks every one)
+  assert.deepEqual(CODE.match(/UrlFetchApp\.\w+\([^;]*/g), ['UrlFetchApp.fetch(`${RATES_URL}?from=${currency}&to=DKK`, { muteHttpExceptions: true })']);
+  assert.match(CODE, /const RATES_URL = 'https:\/\/api\.frankfurter\.app\/latest';/);
   const s = server();
   s.props.set('places', '1').set('places.0', '{}');
   s.context.refresh();
@@ -2042,14 +2045,12 @@ test('a Revolut notification that is not a payment is ignored and counted', () =
   assert.doesNotMatch(s.logged(), /Kiosk|Alex|Premium|800|4[.,]75/);
 });
 
-test('a Revolut payment in another currency, or a notification that is wrong, is refused and changes nothing', () => {
+test('a Revolut notification that is wrong is refused and changes nothing', () => {
   const s = server();
   for (const [body, reason] of [
-    [{ title: 'Café', body: '⚒ Paid €4.50 at Secret Café\nEUR Balance: €10.00', time: at('08:50') }, /not in kroner/],
-    [{ title: 'Café', body: 'Paid 4,50 EUR at Secret Café', time: at('08:50') }, /not in kroner/],
-    [{ title: 'Shop', body: 'Paid $9.99 at Secret Shop. DKK Balance: 900 kr' }, /not in kroner/],
     [{ title: 'Shop', body: ['Paid 10 kr. at Secret Shop'] }, /no body/],
     [{ title: 'Shop', body: `Paid 10 kr. at ${'Secret '.repeat(300)}` }, /too big/],
+    [{ title: 'Shop', body: 'Paid €0 at Secret Shop' }, /too big, or nothing/],
   ]) {
     const answer = s.post(body);
     has(answer, { ok: false, error: 'refused' });
@@ -2821,4 +2822,132 @@ test('the script and the app have the same limits, and the same take and paydays
   context.entries = entries;
   assert.equal(vm.runInContext("takeOf_(entries, 'rome0001')", context), 479.75);
   assert.equal(takeOf(entries, 'rome0001'), 479.75);
+});
+
+/* ---------- Other currencies ---------- */
+
+// The rates are made up, like the stores: a euro is 7.4612 kr, a dollar 6.41, a pound 8.53 and a krona 0.66 in server()
+const buyOf = (answer) => ({ amount: answer.amount, original: answer.original, currency: answer.currency });
+
+test('a purchase in euros, dollars or pounds comes off in whole kroner, with the original kept', () => {
+  const s = server();
+  has(wallet(s, 'Boulangerie Exemple', '€12.50', at('08:10')), { ok: true, store: 'Boulangerie Exemple', amount: 93, original: 12.5, currency: 'EUR', isNew: true });
+  has(revolut(s, '⚒ Paid 12,50 € at Marché Exemple', at('08:20')), { amount: 93, original: 12.5, currency: 'EUR' });
+  has(revolut(s, 'Paid €4,20 at Café Exemple\nEUR Balance: €10.00', at('08:30')), { amount: 31, original: 4.2, currency: 'EUR' });
+  assert.deepEqual(buyOf(wallet(s, 'Diner Example', '$8.40', at('08:40'))), { amount: 54, original: 8.4, currency: 'USD' });
+  assert.deepEqual(buyOf(wallet(s, 'Diner Example', 'US$ 1,250.00', at('08:41'))), { amount: 8013, original: 1250, currency: 'USD' });
+  assert.deepEqual(buyOf(revolut(s, 'Paid £3.20 at Corner Shop', at('08:50'))), { amount: 27, original: 3.2, currency: 'GBP' });
+  assert.deepEqual(buyOf(wallet(s, 'Kiosk Exempel', '100 SEK', at('09:00'))), { amount: 66, original: 100, currency: 'SEK' });
+  has(buysOf(s)[0], { amount: 93, name: 'Boulangerie Exemple', original: 12.5, currency: 'EUR', rate: 7.4612 });
+  assert.equal(s.get().money.revolut, null, 'a balance in euros is not the Revolut balance in kroner');
+  assert.doesNotMatch(s.logged(), /Exemple|Example|12[.,]5/);
+});
+
+test('kroner purchases are as before, and never ask for a rate', () => {
+  const s = server();
+  assert.deepEqual(wallet(s, 'Netto', '86,50 kr.', at('08:10')), { ok: true, store: 'Netto', amount: 86.5, isNew: true });
+  assert.deepEqual(revolut(s, 'Paid 12 kr. at Kiosk\nDKK Balance: 300 kr.', at('08:20')), { ok: true, store: 'Kiosk', amount: 12, isNew: true });
+  assert.deepEqual(Object.keys(buysOf(s)[0]).sort(), ['amount', 'at', 'id', 'kind', 'name']);
+  assert.deepEqual(s.fetched, []);
+  assert.throws(() => s.context.kroner_('€12.50'), /not in kroner/, 'kroner_ is still only kroner');
+});
+
+test('a rate is asked once a day for each currency, and kept', () => {
+  const s = server();
+  wallet(s, 'Boulangerie Exemple', '€12.50', at('08:10'));
+  wallet(s, 'Marché Exemple', '€3', at('08:20'));
+  wallet(s, 'Diner Example', '$5', at('08:30'));
+  s.get();
+  assert.deepEqual(s.fetched.map((url) => new URL(url).searchParams.get('from')), ['EUR', 'USD']);
+  assert.equal(s.props.get('rate:EUR'), `${TODAY} 7.4612`);
+  s.later(86400000);
+  s.rates.EUR = 7.4588;
+  assert.equal(wallet(s, 'Marché Exemple', '€10', `${TODAY.slice(0, 8)}15T08:00:00+01:00`).amount, 75);
+  assert.equal(s.fetched.length, 3, 'the next day, once more');
+  assert.equal(s.props.get('rate:EUR'), '2026-12-15 7.4588');
+});
+
+test('without an answer: the last rate, then 7.46 for a euro', () => {
+  const s = server();
+  s.props.set('rate:EUR', '2026-12-10 7.4501').set('rate:USD', '2026-12-10 6.5');
+  s.ratesDown = true;
+  has(wallet(s, 'Boulangerie Exemple', '€100', at('08:10')), { amount: 745, rate: undefined });
+  has(buysOf(s)[0], { amount: 745, rate: 7.4501 });
+  assert.equal(wallet(s, 'Diner Example', '$10', at('08:20')).amount, 65);
+  assert.equal(s.props.get('rate:EUR'), '2026-12-10 7.4501', 'an old rate stays old');
+  const fresh = server();
+  fresh.ratesDown = true;
+  has(wallet(fresh, 'Boulangerie Exemple', '€12.50', at('08:10')), { amount: 93, original: 12.5, currency: 'EUR' });
+  has(buysOf(fresh)[0], { rate: 7.46 });
+  assert.match(fresh.logged(), /No exchange rate for EUR/);
+  assert.doesNotMatch(fresh.logged(), /Exemple|12[.,]5/);
+});
+
+test('another currency without any rate is kept, and gets one at the next sync', () => {
+  const s = server({ rates: { EUR: 7.4612 } });
+  const answer = wallet(s, 'Market Example', 'THB 500', at('08:10'));
+  assert.deepEqual(answer, { ok: true, store: 'Market Example', amount: 0, original: 500, currency: 'THB', needsRate: true, isNew: true });
+  has(buysOf(s)[0], { amount: 0, original: 500, currency: 'THB', needsRate: true });
+  assert.deepEqual(wallet(s, 'Market Example', 'THB 500', at('08:10')).isNew, false, 'a retry is the same one');
+  s.get();
+  assert.equal(buysOf(s)[0].needsRate, true, 'still no rate');
+  s.rates.THB = 0.19;
+  const [settled] = buysOf(s);
+  assert.equal(settled.amount, 95);
+  assert.equal(settled.rate, 0.19);
+  assert.equal(settled.needsRate, undefined);
+  assert.equal(buysOf(s).length, 1);
+  s.context.checkSetup();
+  assert.match(s.logged(), /1 in another currency\. Rates: EUR 7\.46 today, THB 0\.19 today/);
+});
+
+test('Wallet and Revolut about one purchase in euros count once', () => {
+  // Both in euros, in either order
+  for (const first of ['wallet', 'revolut']) {
+    const s = server();
+    const fromWallet = () => wallet(s, 'Boulangerie Exemple Paris', '12,50 €', at('08:50'));
+    const fromRevolut = () => revolut(s, '⚒ Paid €12.50 at Boulangerie Exemple', at('08:52'), 'Boulangerie Exemple');
+    if (first === 'wallet') { fromWallet(); has(fromRevolut(), { merged: true, amount: 93, currency: 'EUR' }); } else { fromRevolut(); has(fromWallet(), { merged: true }); }
+    assert.equal(buysOf(s).length, 1, first);
+    has(buysOf(s)[0], { amount: 93, name: 'Boulangerie Exemple', via: 'both' });
+  }
+  // Wallet with the kroner the bank took, Revolut in euros: within 3%
+  const s = server();
+  wallet(s, 'Boulangerie Exemple', '94,10 kr.', at('08:50'));
+  has(revolut(s, 'Paid €12.50 at Boulangerie Exemple', at('08:51')), { merged: true });
+  assert.equal(buysOf(s).length, 1);
+  // Another amount in euros is another purchase, also when the kroner are close
+  const t = server();
+  wallet(t, 'Boulangerie Exemple', '€12.50', at('08:50'));
+  has(revolut(t, 'Paid €12.80 at Boulangerie Exemple', at('08:51')), { isNew: true });
+  assert.equal(buysOf(t).length, 2);
+  // And kroner that are more than 3% off too
+  const u = server();
+  wallet(u, 'Boulangerie Exemple', '97 kr.', at('08:50'));
+  has(revolut(u, 'Paid €12.50 at Boulangerie Exemple', at('08:51')), { isNew: true });
+});
+
+test('a payment in euros clears its mission, and a receipt in euros comes off once in kroner', () => {
+  const s = server({ mails: [failedMail()] }); // 99 kr
+  s.context.refresh();
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '€14.00' }).cleared, undefined, '104 kr is too far');
+  assert.equal(s.post({ store: 'MUSIK.COM', amount: '€13.40' }).cleared, 'Musik', '100 kr is within 3%');
+  has(clearsOf(s)[0], { amount: 100, original: 13.4, currency: 'EUR', via: 'purchase' });
+  const mails = [failedMail({ body: 'We could not charge €13.30.' })];
+  const r = server({ mails });
+  r.context.refresh();
+  r.later(2 * 3600000);
+  mails.push({ ...MUSIK, id: 'p', thread: 'two', day: TODAY, at: '09:30', subject: 'Payment received', body: 'Amount: €13.30' });
+  r.context.refresh();
+  has(clearsOf(r)[0], { amount: 99, original: 13.3, currency: 'EUR', via: 'receipt', charge: true });
+  assert.equal(r.post({ store: 'MUSIK.COM', amount: '€13.30' }).cleared, undefined, 'the same payment');
+  assert.equal(clearsOf(r)[0].charge, undefined);
+});
+
+test('a heist step paid in dollars matches on the kroner', () => {
+  const s = server();
+  plan(s);
+  has(s.post({ store: 'HOTEL BELLAVISTA', amount: 'USD 470' }), { amount: 3013, currency: 'USD' });
+  has(money(s, 'prep')[0], { mission: HOTEL, amount: 3013 });
+  assert.equal(s.get().done[HOTEL].kind, 'pay');
 });

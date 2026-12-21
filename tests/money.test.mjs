@@ -155,3 +155,13 @@ test('a payment that cleared by itself only takes something off with a receipt',
   assert.deepEqual(look([start, ...byPurchase, receipt]).cleared.map((e) => e.mission), ['mail-b', 'mail-a']);
   assert.deepEqual(changesBetween([start], [start, receipt]).deltas, [-450]);
 });
+
+test('a purchase abroad shows its kroner, and what it cost there', async () => {
+  const { amountOf, originalOf } = await import('../js/money.js');
+  const buy = (more) => ({ kind: 'buy', amount: 93, at: '2026-12-21T08:00:00.000Z', ...more });
+  assert.equal(amountOf(buy({ original: 12.5, currency: 'EUR' })), '−93 kr');
+  assert.deepEqual([['EUR', 12.5], ['USD', 8.4], ['GBP', 3], ['THB', 500], ['SEK', 1250.5]].map(([currency, original]) => originalOf(buy({ currency, original }))),
+    ['€12.50', '$8.40', '£3', '500 THB', '1,250.50 SEK']);
+  assert.equal(originalOf(buy()), '', 'nothing in kroner');
+  assert.equal(amountOf(buy({ amount: 0, original: 500, currency: 'THB', needsRate: true })), '−? kr', 'waiting for a rate');
+});

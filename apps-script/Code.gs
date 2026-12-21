@@ -78,6 +78,10 @@ const CLEAR_KR = 2;               // a purchase pays a mission when the amounts 
 const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
 const SAME_BUY_MINUTES = 15;      // a Wallet purchase and a Revolut payment of the same amount and store, this close, are one
 const SAME_BUY_ANY_NAME = 3;      // and this close, also when the names don't fit
+// Purchases in another currency, see "Other currencies"
+const RATES_URL = 'https://api.frankfurter.app/latest'; // the European Central Bank's rates, free and without a key
+const EURO_PEG = 7.46;            // kroner for a euro when there is no rate at all: the krone is pegged to the euro
+const FOREIGN_SLACK = 0.03;       // two amounts converted from another currency are one when this close, or CLEAR_KR
 // Heists, my big savings goals, see "Heists"
 const MAX_HEISTS = 6;             // that aren't over
 const MAX_STEPS = 12;             // prep steps in one
@@ -223,6 +227,7 @@ function doGet(e) {
     if (params.invite) saveInvites_(params.invite);
     if (params.heist) saveHeist_(params.heist, today);
     noteDay_(today);
+    settleRates_();
     chargeCosts_(today);
     noteHeists_(today);
     noteWeek_(today);
@@ -252,7 +257,7 @@ function doGet(e) {
 // for the 7:00 notification, and "completeReminders": the ones I finished or dropped in
 // the app, which the Shortcut then marks as completed on the phone.
 // Missions Purchase sends one purchase: { store, amount, time }. The amount may be a whole text, like "Paid
-// 86,00 kr.", and has to be in kroner. Without a time, it's now. The same one twice counts once. The answer
+// 86,00 kr." or "€12.50"; another currency is converted (priced_). Without a time, it's now. The same one twice counts once. The answer
 // has `cleared`, the store, when it paid a payment mission (clearByPurchase_).
 // Missions Revolut sends a Revolut notification: { title, body, time }, see saveBank_.
 // Missions Messages sends { from, verdict, time, app }, see saveChat_.
@@ -476,6 +481,7 @@ function refresh() {
     noteDay_(today_());
     forgetOldDone_();
     forgetOldInvites_();
+    settleRates_();
     chargeCosts_(today_());
     noteHeists_(today_());
     noteBossNow_(today_()); // before the week, so Sunday's stars have the pardon
@@ -531,7 +537,7 @@ function checkSetup() {
     const bought = money.filter((m) => m.kind === 'buy').map((m) => m.at).sort();
     const cleared = money.filter((m) => m.kind === 'clear' && !m.undone).length;
     const next = paydays_(today_()).find((day) => day > today_());
-    return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves`;
+    return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves. ${ratesSummary_(money)}`;
   });
   check('Heists', () => heistSummary_(today_()));
   check('Revolut', () => bankSummary_(today_()));
@@ -1295,11 +1301,12 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, original, currency, rate, needsRate } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
     mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
     heist: heist || undefined, pocket: pocket || undefined, back: back || undefined,
+    original: currency ? original : undefined, currency: currency || undefined, rate: currency ? rate || undefined : undefined, needsRate: needsRate || undefined,
   }));
 }
 
@@ -1339,10 +1346,10 @@ const ore_ = (amount) => Math.round(amount * 100) / 100;
 
 function savePurchase_(body) {
   if (JSON.stringify(body).length > PURCHASE_MAX) refuse_('The purchase is too big');
-  const amount = kroner_(body.amount);
+  const price = priced_(body.amount);
   const at = purchasedAt_(body.time);
   const store = (typeof body.store !== 'object' && clean_(body.store, 40)) || 'Purchase';
-  return saveBuy_({ store, amount, at, isRevolut: false });
+  return saveBuy_(Object.assign({ store, at, isRevolut: false }, price));
 }
 
 // One purchase, from Wallet or from Revolut. Both tell about the same Apple Pay purchase with a Revolut card,
@@ -1350,8 +1357,13 @@ function savePurchase_(body) {
 // same amount, within 15 minutes and with a name that fits, or within 3 minutes with any name, is the same one:
 // it gets Revolut's name, and `twin` remembers the other id, so a retry of either counts once. It stays one entry,
 // so Undo undoes both, also when the second comes after it.
-function saveBuy_({ store, amount, at, isRevolut }) {
-  const id = `buy-${hash_((isRevolut ? ['revolut'] : []).concat(store.toLowerCase(), amount, at.slice(0, 16)).join('|'))}`;
+// In another currency, the amount is in kroner and the original is kept (see priced_). Its id has the original, so a
+// retry on another day, with another rate, is still the same one.
+function saveBuy_(buy) {
+  const { store, amount, at, isRevolut, currency } = buy;
+  const what = currency ? `${buy.original} ${currency}` : amount;
+  const id = `buy-${hash_((isRevolut ? ['revolut'] : []).concat(store.toLowerCase(), what, at.slice(0, 16)).join('|'))}`;
+  const foreign = currency ? { original: buy.original, currency } : {};
   // They come at the same moment. Not the script lock: the email scan holds that one for a while.
   const lock = LockService.getUserLock();
   const isLocked = lock.tryLock(10000);
@@ -1359,20 +1371,22 @@ function saveBuy_({ store, amount, at, isRevolut }) {
     const props = PropertiesService.getScriptProperties();
     const entries = moneyFrom_(props.getProperties());
     const known = entries.find((m) => m.id === id || m.twin === id);
-    if (known) return { store: known.name, amount, isNew: false };
-    const twin = twinOf_(entries, { amount, at, name: store, isRevolut });
+    if (known) return Object.assign({ store: known.name, amount }, foreign, { isNew: false });
+    const twin = twinOf_(entries, Object.assign({}, buy, { name: store }));
     if (twin) {
       const name = isRevolut ? store : twin.name;
       putMoney_(twin.id, Object.assign(twin, { name, via: 'both', twin: id }));
       // Revolut's name can fit a payment mission that the other one didn't.
       const hasCleared = entries.some((m) => m.kind === 'clear' && m.via !== 'receipt' && m.at === twin.at && m.amount === twin.amount);
-      const cleared = !twin.undone && !hasCleared ? clearByPurchase_({ id: twin.id, at: twin.at, amount: twin.amount, name }, 'revolut') : null;
-      return Object.assign({ store: name, amount, isNew: false, merged: true }, cleared ? { cleared } : {});
+      const cleared = !twin.undone && !hasCleared && !twin.needsRate ? clearByPurchase_(Object.assign({}, twin, { name }), 'revolut') : null;
+      return Object.assign({ store: name, amount }, foreign, { isNew: false, merged: true }, cleared ? { cleared } : {});
     }
     if (entries.length >= MONEY_ENTRIES) refuse_('Too many purchases');
-    putMoney_(id, { at, kind: 'buy', amount, name: store, via: isRevolut ? 'revolut' : null });
-    const cleared = clearByPurchase_({ id, at, amount, name: store }, isRevolut ? 'revolut' : 'purchase');
-    return Object.assign({ store, amount, isNew: true }, cleared ? { cleared } : {});
+    const entry = Object.assign({ at, kind: 'buy', amount, name: store, via: isRevolut ? 'revolut' : null }, foreign, { rate: buy.rate, needsRate: buy.needsRate });
+    putMoney_(id, entry);
+    // Without a rate, nobody knows yet what it paid. settleRates_ does it at the next sync.
+    const cleared = buy.needsRate ? null : clearByPurchase_(Object.assign({ id }, entry), isRevolut ? 'revolut' : 'purchase');
+    return Object.assign({ store, amount }, foreign, buy.needsRate ? { needsRate: true } : {}, { isNew: true }, cleared ? { cleared } : {});
   } finally {
     if (isLocked) lock.releaseLock();
   }
@@ -1381,14 +1395,25 @@ function saveBuy_({ store, amount, at, isRevolut }) {
 // The purchase from the other source that is this one, or null. The closest one, when there are more.
 function twinOf_(entries, buy) {
   const at = Date.parse(buy.at);
-  const ore = (n) => Math.round(n * 100);
   return entries
-    .filter((m) => m.kind === 'buy' && !m.twin && (m.via === 'revolut') !== buy.isRevolut && Math.abs(ore(m.amount) - ore(buy.amount)) <= 1)
+    .filter((m) => m.kind === 'buy' && !m.twin && (m.via === 'revolut') !== buy.isRevolut && sameBuyAmount_(m, buy))
     .map((m) => ({ m, apart: Math.abs(Date.parse(m.at) - at) }))
     .filter(({ m, apart }) => apart <= SAME_BUY_ANY_NAME * 60000 || (apart <= SAME_BUY_MINUTES * 60000 && sameMerchant_(m.name, buy.name)))
     .sort((a, b) => a.apart - b.apart)
     .map(({ m }) => m)[0] || null;
 }
+
+// The same amount of one purchase. In kroner to the øre. In one other currency, the originals to the cent. Converted,
+// the kroner within 3% or 2 kr: Wallet can tell the kroner the bank took, and that rate isn't the day's.
+function sameBuyAmount_(a, b) {
+  const ore = (n) => Math.round(n * 100);
+  if (a.currency && a.currency === b.currency) return Math.abs(ore(a.original) - ore(b.original)) <= 1;
+  if (a.needsRate || b.needsRate) return false;
+  if (a.currency || b.currency) return Math.abs(a.amount - b.amount) <= slack_(Math.max(a.amount, b.amount), true);
+  return Math.abs(ore(a.amount) - ore(b.amount)) <= 1;
+}
+// How far apart two amounts of one payment can be
+const slack_ = (amount, isForeign) => (isForeign ? Math.max(CLEAR_KR, amount * FOREIGN_SLACK) : CLEAR_KR);
 
 // Looser than sameStore_, because the amount and the time say a lot already: "Musikbox Eu" is "Musikbox", and
 // "LYDBOGPAY" is "Lydbog", because one contains the other.
@@ -1403,7 +1428,8 @@ function sameMerchant_(a, b) {
 
 // Missions Revolut sends each notification of the Revolut app: { title, body, time }. Only a payment counts:
 //   title "Musikbox", body "⚒ Paid 12,50 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr."
-// It is a purchase, like one from Wallet (saveBuy_). The rest (money in, top-ups, offers) is ignored, and only
+// It is a purchase, like one from Wallet (saveBuy_), also in another currency ("Paid €12.50 at Boulangerie"). Then there
+// may be no balance in kroner, and nothing changes the balance. The rest (money in, top-ups, offers) is ignored, and only
 // counted for checkSetup. "DKK Balance" is kept as Revolut's latest balance, for the Cash screen. The body
 // itself is never kept, and nothing of it is logged.
 const PAID_AT = /(?<!\p{L})paid\s+(.+?)\s+at(?:\s+(.*))?$/iu;
@@ -1420,13 +1446,13 @@ function saveBank_(body) {
     noteBank_({ at, balance, isIgnored: true });
     return { ignored: true };
   }
-  const amount = kroner_(paid[1]); // another currency is refused, like a purchase
+  const price = priced_(paid[1]); // in kroner, also from another currency
   const title = typeof body.title === 'string' ? body.title : '';
   // On one line, the balance can come right after the store.
   const store = clean_((paid[2] || '').replace(/\s*(?:\p{Extended_Pictographic}|(?<!\p{L})(?:[a-z]{3}\s+)?balance(?!\p{L})).*$/iu, '')
     .replace(/[\s.,;:!·•-]+$/u, ''), 40) || clean_(title, 40) || 'Revolut';
   noteBank_({ at, balance });
-  return saveBuy_({ store, amount, at, isRevolut: true });
+  return saveBuy_(Object.assign({ store, at, isRevolut: true }, price));
 }
 
 // "DKK Balance: 345,67 kr." to 345.67, or null. Only in kroner: a pocket in euros is something else.
@@ -1472,22 +1498,111 @@ function mondayOf_(today) {
   return addDays_(today, -((weekday + 6) % 7));
 }
 
-// "86", "kr 1.249,00", "-86.50 DKK" or "Paid 86,00 kr. at Netto" to a number. The first amount in the
-// text counts: after it can come what is left on the card.
-const FOREIGN = '[€$£]|(?:eur|usd|gbp|sek|nok|chf|pln|czk|huf|isk|ron|bgn|try|thb|jpy|cad|aud)(?!\\p{L})';
+// "86", "kr 1.249,00", "-86.50 DKK" or "Paid 86,00 kr. at Netto" to { value, currency }: "DKK", "EUR"... The first
+// amount in the text counts: after it can come what is left on the card. "kr" is always Danish, "$" is US dollars.
+const FOREIGN = '(?:us)?\\$|[€£]|(?:eur|usd|gbp|sek|nok|chf|pln|czk|huf|isk|ron|bgn|try|thb|jpy|cad|aud)(?!\\p{L})';
+const SIGNS = { '€': 'EUR', $: 'USD', us$: 'USD', '£': 'GBP' };
 const KRONER = 'kr(?:oner)?(?!\\p{L})\\.?|dkk(?!\\p{L})|,-';
 const PAID_AMOUNT = new RegExp(`(?<!\\p{L})(${KRONER}|${FOREIGN})\\s*[-−]?\\s*(\\d+(?:[.,]\\d+)*)|(?<![\\d.,])(\\d+(?:[.,]\\d+)*)\\s*(${KRONER}|${FOREIGN})`, 'iu');
-function kroner_(value) {
+function amountIn_(value) {
   const text = clean_(String(value === undefined || value === null ? '' : value).replace(/(\d)[\u00a0\u2009\u202f](?=\d{3})/g, '$1'));
   const [, plain] = text.match(/^[-−+]?\s*(\d+(?:[.,]\d+)*)$/) || [];
   const [, before, first, second, after] = (!plain && text.match(PAID_AMOUNT)) || [];
   if (!plain && !first && !second) refuse_('There is no amount in "amount"');
-  if (!plain && !new RegExp(`^(?:${KRONER})$`, 'iu').test(before || after)) refuse_('The amount is not in kroner');
-  // 1 or 2 digits after the last sign are øre. 3 are thousands
+  const sign = plain ? 'kr' : (before || after).toLowerCase();
+  const currency = new RegExp(`^(?:${KRONER})$`, 'iu').test(sign) ? 'DKK' : SIGNS[sign] || sign.toUpperCase();
+  // 1 or 2 digits after the last sign are øre or cents. 3 are thousands
   const [, whole, part] = (plain || first || second).match(/^(.*?)(?:[.,](\d{1,2}))?$/);
   const amount = Number(`${whole.replace(/[.,]/g, '')}.${part || 0}`);
   if (!(amount > 0 && amount < 1e6)) refuse_('The amount is too big, or nothing');
+  return { value: amount, currency };
+}
+// The same, only in kroner
+function kroner_(value) {
+  const { value: amount, currency } = amountIn_(value);
+  if (currency !== 'DKK') refuse_('The amount is not in kroner');
   return amount;
+}
+
+/* ---------- Other currencies ---------- */
+
+// A purchase in any currency: { amount } in kroner, or { amount, original, currency, rate } with the amount converted
+// and rounded to whole kroner. Without any rate it's { amount: 0, original, currency, needsRate: true }, kept until
+// settleRates_ finds one. "Correct it" in the app fixes a rate that is a bit off.
+function priced_(value) {
+  const { value: original, currency } = amountIn_(value);
+  if (currency === 'DKK') return { amount: original };
+  const rate = rateOf_(currency);
+  return rate ? { amount: Math.round(original * rate), original, currency, rate } : { amount: 0, original, currency, needsRate: true };
+}
+// The same for a text from an email: { amount, isForeign }, or null without an amount or a rate
+function inKroner_(text) {
+  if (!text) return null;
+  try {
+    const price = priced_(text);
+    return price.needsRate ? null : { amount: price.amount, isForeign: Boolean(price.currency) };
+  } catch (error) { return null; } // no amount
+}
+
+// Kroner for one of the currency, from frankfurter.app once a day, kept as "rate:EUR" with "2026-12-21 7.4612".
+// Only the currency's code is sent, nothing else. When it can't be reached: the last rate, then 7.46 for a euro.
+// Null for another currency without any rate.
+const RATE = 'rate:';
+function rateOf_(currency) {
+  const props = PropertiesService.getScriptProperties();
+  const [day, saved] = String(props.getProperty(RATE + currency) || '').split(' ');
+  const last = Number(saved) > 0 ? Number(saved) : null;
+  if (day === today_() && last) return last;
+  const fresh = fetchRate_(currency);
+  if (fresh) {
+    props.setProperty(RATE + currency, `${today_()} ${fresh}`);
+    return fresh;
+  }
+  return last || (currency === 'EUR' ? EURO_PEG : null);
+}
+function fetchRate_(currency) {
+  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  try {
+    const answer = UrlFetchApp.fetch(`${RATES_URL}?from=${currency}&to=DKK`, { muteHttpExceptions: true });
+    const rate = answer.getResponseCode() === 200 ? Number(((JSON.parse(answer.getContentText()) || {}).rates || {}).DKK) : NaN;
+    if (rate > 0 && rate < 10000) return rate;
+    console.warn('No exchange rate for %s: the answer was %s', currency, answer.getResponseCode());
+  } catch (error) {
+    console.warn('No exchange rate for %s. Run checkSetup and allow it to connect to an external service. %s', currency, error.message);
+  }
+  return null;
+}
+
+// The purchases that are waiting for a rate get one when there is one, and can then finish a payment mission.
+function settleRates_() {
+  const waiting = () => moneyFrom_(PropertiesService.getScriptProperties().getProperties()).filter((m) => m.needsRate && !m.undone);
+  if (!waiting().length) return;
+  const lock = LockService.getUserLock(); // like saveBuy_
+  const isLocked = lock.tryLock(10000);
+  try {
+    waiting().forEach((m) => {
+      const rate = rateOf_(m.currency);
+      if (!rate) return;
+      const settled = Object.assign(m, { amount: Math.round(m.original * rate), rate, needsRate: false });
+      putMoney_(m.id, settled);
+      clearByPurchase_(settled, ['revolut', 'both'].includes(m.via) ? 'revolut' : 'purchase');
+    });
+  } finally {
+    if (isLocked) lock.releaseLock();
+  }
+}
+
+// For checkSetup: "2 in another currency (1 waiting for a rate). Rates: EUR 7.46 today, USD 6.41 on 2026-12-20"
+function ratesSummary_(money) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const foreign = money.filter((m) => m.kind === 'buy' && m.currency);
+  const waiting = foreign.filter((m) => m.needsRate && !m.undone).length;
+  if (!all[RATE + 'EUR']) rateOf_('EUR'); // also to see that the script may connect
+  const rates = Object.keys(PropertiesService.getScriptProperties().getProperties()).filter((k) => k.startsWith(RATE)).sort().map((k) => {
+    const [day, rate] = PropertiesService.getScriptProperties().getProperty(k).split(' ');
+    return `${k.slice(RATE.length)} ${Number(rate).toFixed(2)} ${day === today_() ? 'today' : `on ${day}`}`;
+  });
+  return `${foreign.length} in another currency${waiting ? ` (${waiting} waiting for a rate)` : ''}. Rates: ${rates.join(', ') || `none yet, a euro is ${EURO_PEG}`}`;
 }
 
 // Shortcuts can send its dates in any format. One that is far from now is a misunderstanding.
@@ -1625,12 +1740,20 @@ function sameStore_(a, b) {
   return short.join('').length >= 3 && short.every((w) => long.includes(w));
 }
 // A purchase and a receipt of one payment: the same store, about the same amount, a few days apart.
-const samePayment_ = (entry, store, amount, at) => sameStore_(entry.name, store) && Math.abs(entry.amount - amount) <= CLEAR_KR
+// In another currency, within 3%.
+const samePayment_ = (entry, store, amount, at, isForeign) => sameStore_(entry.name, store)
+  && Math.abs(entry.amount - amount) <= slack_(Math.max(entry.amount, amount), isForeign || Boolean(entry.currency))
   && Math.abs(Date.parse(entry.at) - Date.parse(at)) <= SAME_PAYMENT_DAYS * 86400000;
+
+// { original, currency, rate } of a text in another currency, to keep with the entry
+function originalOf_(text) {
+  const { value, currency } = amountIn_(text);
+  return { original: value, currency, rate: rateOf_(currency) };
+}
 
 function kronerOrNull_(text) {
   if (!text) return null;
-  try { return kroner_(text); } catch (error) { return null; } // another currency, or no amount
+  try { return kroner_(text); } catch (error) { return null; } // another currency, or no amount. For a balance
 }
 
 // A receipt in my email settled a payment mission: it's finished, and its amount comes off my cash once.
@@ -1645,10 +1768,12 @@ function recordClears_(items) {
   items.filter((item) => item.cleared && item.cleared.at > oldest && !all[MONEY + clearId_(item.id)]).forEach((item) => {
     const at = new Date(item.cleared.at).toISOString();
     const store = storeOf_(item);
-    const amount = kronerOrNull_(item.cleared.cost) || kronerOrNull_(item.cost);
-    const isTaken = !amount || fixed.some((cost) => sameStore_(cost.name, store)) || buys.some((buy) => samePayment_(buy, store, amount, at));
+    const price = inKroner_(item.cleared.cost) || inKroner_(item.cost);
+    const amount = price && price.amount;
+    const isTaken = !amount || fixed.some((cost) => sameStore_(cost.name, store)) || buys.some((buy) => samePayment_(buy, store, amount, at, price.isForeign));
     const late = isOverdue_(item, day_(new Date(item.cleared.at)));
-    putMoney_(clearId_(item.id), { at, kind: 'clear', amount: amount || 0, name: store || item.title, mission: item.id, via: 'receipt', late, charge: !isTaken });
+    const original = price && price.isForeign ? originalOf_(item.cleared.cost || item.cost) : {};
+    putMoney_(clearId_(item.id), Object.assign({ at, kind: 'clear', amount: amount || 0, name: store || item.title, mission: item.id, via: 'receipt', late, charge: !isTaken }, original));
     if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${at} 0 ${late ? 'paylate' : 'pay'}`);
   });
 }
@@ -1661,7 +1786,7 @@ function clearByPurchase_(buy, via) {
   const all = props.getProperties();
   // A receipt came first: this is the same payment, so that one takes nothing off any more.
   const receipt = moneyFrom_(all).find((m) => m.kind === 'clear' && m.via === 'receipt' && (m.charge || String(m.mission).startsWith('heist-')) && !m.undone
-    && samePayment_(m, buy.name, buy.amount, buy.at));
+    && samePayment_(m, buy.name, buy.amount, buy.at, Boolean(buy.currency)));
   if (receipt) {
     putMoney_(receipt.id, Object.assign(receipt, { charge: false }));
     const prep = readMoney_(prepId_(receipt.mission), all[MONEY + prepId_(receipt.mission)]);
@@ -1672,8 +1797,9 @@ function clearByPurchase_(buy, via) {
   const ids = (item) => [item.id].concat(item.aliases || []);
   const left = currentItems_(data, today_()).filter((item) => !item.cleared && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
   const open = left.filter((item) => isPaymentItem_(item) && ids(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name));
-  const near = open.filter((item) => kronerOrNull_(item.cost) === null || Math.abs(kronerOrNull_(item.cost) - buy.amount) <= CLEAR_KR);
-  const exact = near.filter((item) => kronerOrNull_(item.cost) !== null);
+  const costOf = (item) => inKroner_(item.cost);
+  const near = open.filter((item) => !costOf(item) || Math.abs(costOf(item).amount - buy.amount) <= slack_(buy.amount, Boolean(buy.currency) || costOf(item).isForeign));
+  const exact = near.filter((item) => costOf(item));
   // A heist's step only has my guess of the amount, so an exact one goes first.
   const steps = left.filter((item) => stepFits_(item, buy.name, buy.amount) && !near.includes(item));
   const list = exact.length ? exact : near.concat(steps);
@@ -1681,7 +1807,8 @@ function clearByPurchase_(buy, via) {
   const item = list[0];
   const late = isOverdue_(item, day_(new Date(buy.at)));
   const store = (!item.heist && storeOf_(item)) || buy.name;
-  putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: via || 'purchase', late });
+  const original = buy.currency ? { original: buy.original, currency: buy.currency, rate: buy.rate } : {};
+  putMoney_(clearId_(item.id), Object.assign({ at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: via || 'purchase', late }, original));
   if (item.heist) putPrep_(item, buy.at, buy.amount, true);
   if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${buy.at} 0 ${late ? 'paylate' : 'pay'}`);
   return store;
@@ -1827,15 +1954,17 @@ function recordStepReceipts_(closers) {
     const heist = data.heists.find((h) => !h.over);
     if (!heist || day_(new Date(c.at)) < (heist.started || today_())) return;
     const at = new Date(c.at).toISOString();
-    const amount = kronerOrNull_(c.cost);
+    const price = inKroner_(c.cost);
+    const amount = price && price.amount;
+    const isForeign = Boolean(price && price.isForeign);
     const isKnown = data.money.some((m) => m.kind === 'clear' && !m.undone && sameStore_(m.name, c.store) && Math.abs(Date.parse(m.at) - c.at) <= SAME_PAYMENT_DAYS * 86400000
-      && (!amount || Math.abs(m.amount - amount) <= CLEAR_KR));
+      && (!amount || Math.abs(m.amount - amount) <= slack_(amount, isForeign || Boolean(m.currency))));
     const fits = isKnown ? [] : currentItems_(data, today_()).filter((item) => stepFits_(item, c.store, amount)
       && ![item.id].concat(item.aliases || []).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
     if (fits.length !== 1) return;
     const [item] = fits;
     const paid = amount || item.amount || 0;
-    const isBought = data.money.some((m) => m.kind === 'buy' && !m.undone && samePayment_(m, c.store, paid, at));
+    const isBought = data.money.some((m) => m.kind === 'buy' && !m.undone && samePayment_(m, c.store, paid, at, isForeign));
     const late = isOverdue_(item, day_(new Date(c.at)));
     // From the savings, it never comes off what I can spend. Without an amount in the email, nobody knows how much.
     putMoney_(clearId_(item.id), { at, kind: 'clear', amount: paid, name: c.store, mission: item.id, via: 'receipt', late, charge: Boolean(amount) && !isBought && !item.pocket });

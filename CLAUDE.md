@@ -40,6 +40,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -252,7 +253,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 - **`Missions Revolut`** posts `{ title, body, time }` (`saveBank_`): a Revolut notification. A line with "Paid <amount> at
   <store>" is a purchase (`PAID_AT`); the store is the title when the line has none. Anything else is answered with
-  `{ ok, ignored: true }` and counted for `checkSetup` ("Revolut: ..."). Another currency is refused, like a purchase.
+  `{ ok, ignored: true }` and counted for `checkSetup` ("Revolut: ..."). Since 21 December 2026 another currency counts,
+  see "Other currencies".
 - **The Revolut balance** ("DKK Balance: ...", `balanceIn_`) is kept in `bank` with its time, from any notification, and
   shown under the spendable card on the Cash screen (`revolutLine` in `js/cash-screen.js`). Nothing is corrected by it.
 - **One purchase from Wallet and Revolut** (`saveBuy_`, `twinOf_`, `sameMerchant_`): see "Revolut" under Decisions.
@@ -569,6 +571,10 @@ Where these differ from the original brief, these win.
   it isn't found any more.
 - **Accepted:** `GmailApp` and `DriveApp` have no smaller permission. GitHub Pages can't send headers, so another site
   could show the app in a frame. Whoever has the GitHub account can change the app and `Code.gs`.
+- **The script fetches only the exchange rates** (`fetchRate_`, since 21 December 2026): `https://api.frankfurter.app/latest`
+  with the currency's code and nothing else. A test checks that it is the only `UrlFetchApp` call, and the stand-in in
+  `tests/server.mjs` refuses any other address. It needs the permission "Connect to an external service"; without it the
+  fetch fails like an outage, and the fallbacks below take over.
 - **All sites on `seyli123.github.io` share one `localStorage`,** also with the key in it. Ask the owner before
   turning on Pages for another repo.
 
@@ -762,7 +768,7 @@ Where these differ from the original brief, these win.
 - **The salary counts from the start of payday,** so a late answer doesn't lose what was spent in between. One
   that came early counts from that moment. `set` ("Correct it") also counts from that moment.
 - **"Set your cash" and "Correct it"** weren't asked for. Without a first number there is nothing to subtract
-  from before the first payday, and purchases in another currency need it.
+  from before the first payday, and a rate that is a bit off needs it.
 - **Payday moves back from a weekend and from a Danish bank closing day** (`isBankClosed_`), as the owner asked on
   15 December 2026. That list isn't `isHoliday_`, which is about work and has `EXTRA_DAYS_OFF`: banks also close
   the Friday after Ascension. December's payday is then the 23rd or earlier. The salary can still be entered up
@@ -774,7 +780,8 @@ Where these differ from the original brief, these win.
 - **A payment that I make myself is a normal `bill` mission.** `toggle` and `pay` in `js/app.js` do both: the game
   and the log. An unpaid one is overdue like any bill, with a star. The Cash screen can finish it early.
 - **The first amount in the text counts,** because the balance can come after it. Not in kroner: refused,
-  because taking the next number would be wrong. Never guess a rate.
+  because taking the next number would be wrong. Since 21 December 2026 another currency is converted, see "Other
+  currencies"; a balance still has to be in kroner.
 - **What changed while I was on another tab moves when I get there** (`seen` in `js/cash-screen.js`).
 - **The sound uses Web Audio as "ambient",** so the silent switch mutes it. An `<audio>` element would play
   anyway. It was made with a script for this app, so there is no licence. It needs a tap first (`wakeSound`),
@@ -840,6 +847,36 @@ Where these differ from the original brief, these win.
 - **The balance is only shown, never used.** Spendable is Revolut and Danske together. It's in the app's format
   ("345.67 kr"), like every other amount, not in the notification's.
 - **A negative balance is ignored,** and 0 is kept.
+
+### Other currencies
+
+The owner asked for it on 21 December 2026, for purchases abroad. The tests use made-up stores and rates.
+
+- **Every purchase source takes any currency in `FOREIGN`** (`amountIn_`, `priced_`): Wallet, Revolut ("Paid €12.50 at",
+  "Paid 12,50 € at", "Paid $8.40 at") and receipt emails (`inKroner_`). "kr" is always Danish, and "$" US dollars.
+  `kroner_` is still only kroner, for what has to be: the Revolut balance.
+- **The rate is the day's,** from frankfurter.app (the European Central Bank's), kept as `rate:EUR` with "day rate", so it's
+  asked once a day per currency (`rateOf_`). Without an answer: the last rate, then 7.46 for a euro (`EURO_PEG`, the peg).
+  Another currency without any rate is kept with `needsRate` and `amount: 0`, and `settleRates_` gives it one at the next
+  GET or trigger run, and then lets it clear a payment mission. Never refused.
+- **Whole kroner,** `Math.round(original × rate)`. The entry keeps `original`, `currency` and `rate`. Kroner purchases
+  are exactly as before: no new keys, no fetch.
+- **Its id has the original,** not the kroner, so a retry on another day with another rate is the same purchase.
+- **Wallet and Revolut about one purchase** (`sameBuyAmount_`): both in one currency, the originals to the cent;
+  otherwise, with a currency on either side, the kroner within 3% or 2 kr (`FOREIGN_SLACK`, `slack_`), because Wallet
+  can tell the kroner the bank took. The same time windows and names as before. One waiting for a rate only merges by
+  its original.
+- **Clears and heist steps** use the kroner, with the same 3% when a currency is involved (`samePayment_`,
+  `clearByPurchase_`, `recordStepReceipts_`); a step still has its 25%. A mission whose own cost is in euros is
+  compared in kroner too now, instead of taking any amount.
+- **A receipt in another currency** settles its bill only when the email rules see the same amount text (`settle_`, not
+  changed): a euro bill and a euro receipt.
+- **The app shows "−93 kr · €12.50"** (`originalOf` in `js/money.js`, `.original`) on the Cash screen's purchases, the
+  last change, cleared payments and the "Payments cleared" card. One waiting for a rate is "−? kr". Everything that adds
+  up (spendable, the floating −X, the recap's Spent) uses `amount`, so kroner.
+- **Correct it** stays the way to fix a rate that's a bit off, as the owner said.
+- **`checkSetup`'s Cash line** ends with "N in another currency (N waiting for a rate). Rates: EUR 7.46 today, ...". It
+  asks for the euro's rate when there is none for today, so it also shows that the permission works.
 
 ### Being there
 
@@ -1011,6 +1048,11 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**Other currencies:** the owner pastes `Code.gs`, runs `checkSetup` (Google asks for "Connect to an external service"),
+and deploys a new version. Not tried for real: frankfurter.app from Apps Script, a real Revolut notification in euros
+(its exact words, and whether it has a balance line), what Wallet's Amount is for a purchase abroad (euros, or the
+kroner the bank took), and a receipt email in euros. A notification that is read wrong goes in `tests/code.test.mjs`.
 
 **The clean-up:** the owner opens the app a few times: on a day with more than one screen due, after a purchase, and on
 payday (23 December 2026). Not tried for real: the battery, and the speed on the iPhone.

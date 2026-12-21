@@ -352,7 +352,8 @@ last day.
     07:00. `rule` is `overdue`, `deadline` or `avoided`, `days` how many (overdue, until the deadline, or waiting), and
     `status` `picked`, `beaten` (with `at` and `kind`) or `missed`. See "The daily boss".
   - `money` is `{ entries, paydays, revolut }`. An entry is `{ id, at, kind, amount, name, from, undone }`, see "My cash"
-    in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `clear` also has `mission`,
+    in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `buy` or `clear` in another
+    currency has `original`, `currency` and `rate`; `amount` is always kroner. `needsRate` is one still without a rate. A `clear` also has `mission`,
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
     `revolut` is `{ balance, at }` from the last Revolut notification, or null.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
@@ -391,14 +392,16 @@ last day.
   - `{ "sleep": [{ start, end, value }] }` has the samples from Apple Health, and returns
     `{ ok, sleep, samples }`: the hours asleep last night, or null, and how many samples came in.
   - `{ "store": "Netto", "amount": "86,00 kr.", "time": "2026-12-14T12:30" }` is a purchase, at most 2,000
-    characters. `amount` can be a whole text; the first amount counts, and it has to be in kroner. Without a
-    time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`. `isNew` is false when the same
+    characters. `amount` can be a whole text; the first amount counts, in kroner or another currency ("€12.50",
+    "12,50 €", "$8.40", "SEK 100"). That is converted to whole kroner at the day's rate, see "Other currencies" in
+    `Code.gs`. Without a time that makes sense, it's now. It returns `{ ok, store, amount, isNew }`, and
+    `original` and `currency` for another currency, with `needsRate: true` and `amount: 0` while it has no rate. `isNew` is false when the same
     store, amount and minute was there already. `cleared` is the store of the payment mission it finished, if any.
   - `{ "title": "Shop", "body": "⚒ Paid 12,50 kr. at Shop\n⚠️ DKK Balance: 345,67 kr.", "time": "2026-12-14T12:30" }` is a
     Revolut notification, at most 2,000 characters. A line with "Paid <amount> at <store>" is a purchase, with the
     title as the store when the line has none. It returns what a purchase does, and `merged: true` when it's the same
     one as a Wallet purchase (the same amount within 15 minutes with a name that fits, or within 3 minutes). Anything
-    else returns `{ ok, ignored: true }`. Another currency is `refused`. "DKK Balance" is kept with its time, and the
+    else returns `{ ok, ignored: true }`. Another currency counts, like a purchase. "DKK Balance" is kept with its time, and the
     GET has it in `money.revolut` as `{ balance, at }`. The body is never kept.
   - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30", "app": "WhatsApp" }` is a
     message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300, `app` 30 and optional).

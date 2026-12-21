@@ -12,7 +12,9 @@ export const NOW = Date.parse(`${TODAY}T08:00:00Z`);
 
 // `job`: with the "Clock in" mission of every working day. Off, so the other tests don't see it.
 // `drive`: false is before I allowed the script to use Google Drive. `cache`: false is when Google's is down.
-export function server({ mails = [], now = NOW, job = false, drive = true, cache = true } = {}) {
+// `rates`: what frankfurter.app answers, kroner for one of each currency; made up. A currency that isn't there gets a
+// 404, and with `s.ratesDown = true` nothing answers. `s.fetched` has every address that was asked.
+export function server({ mails = [], now = NOW, job = false, drive = true, cache = true, rates = { EUR: 7.4612, USD: 6.41, GBP: 8.53, SEK: 0.66 } } = {}) {
   const props = new Map([['KEY', KEY]]);
   const userProps = new Map();
   const log = { searches: [], triggers: [], console: [] };
@@ -56,8 +58,22 @@ export function server({ mails = [], now = NOW, job = false, drive = true, cache
     put: (k, value, seconds) => { assert.equal(typeof value, 'string'); assert.ok(seconds <= 21600); cached.set(k, { value, until: now + seconds * 1000 }); },
   };
   const output = (text) => ({ text, setMimeType(type) { this.type = type; return this; } });
+  const web = { down: false, fetched: [] };
+  const UrlFetchApp = {
+    fetch: (url, options) => {
+      assert.match(url, /^https:\/\/api\.frankfurter\.app\/latest\?from=[A-Z]{3}&to=DKK$/, 'the script only asks for a rate');
+      assert.equal(options.muteHttpExceptions, true);
+      web.fetched.push(url);
+      if (web.down) throw new Error('Address unavailable');
+      const from = new URL(url).searchParams.get('from');
+      const rate = rates[from];
+      const answer = rate ? { amount: 1, base: from, date: '2026-12-11', rates: { DKK: rate } } : { message: 'not found' };
+      return { getResponseCode: () => (rate ? 200 : 404), getContentText: () => JSON.stringify(answer) };
+    },
+  };
   const context = vm.createContext({
     DriveApp,
+    UrlFetchApp,
     Date: FakeDate,
     console: Object.fromEntries(['log', 'warn', 'error'].map((l) => [l, (...a) => log.console.push([l, ...a])])),
     PropertiesService: { getScriptProperties: () => store, getUserProperties: () => storeOf(userProps) },
@@ -109,7 +125,9 @@ export function server({ mails = [], now = NOW, job = false, drive = true, cache
   if (!job) vm.runInContext('WORK.days = []', context);
   const call = (name, event) => JSON.parse(context[name](event).text);
   return {
-    context, props, userProps, log, files,
+    context, props, userProps, log, files, rates,
+    get fetched() { return web.fetched; },
+    set ratesDown(on) { web.down = on; },
     allowDrive: () => { drive = true; },
     later: (ms) => { now += ms; },
     logged: () => log.console.map(([, text, ...args]) => args.reduce((all, arg) => all.replace('%s', () => arg), String(text))).join('\n'),

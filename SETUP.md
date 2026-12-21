@@ -248,8 +248,8 @@ There is no fake money any more: missions raise your stats, and your cash only c
 1. Update the script first, see "Update the script later". Until then, the Cash screen says that your cash
    is only on this phone.
 2. Press **Set your cash** and type what is on your Revolut and Danske accounts together now. Spendable is
-   always both balances combined. Later, **Correct it** does the same, for example after paying with MobilePay
-   or in another currency.
+   always both balances combined. Later, **Correct it** does the same, for example after paying with MobilePay,
+   or when the rate of a purchase abroad was a bit off.
 3. Press **Update** next to the vault and type your savings.
 4. Press **Add your monthly payments**, or go to **Missions → Settings → Cash**. Each has a name,
    an amount, and when:
@@ -633,7 +633,10 @@ Good to know:
 - **A Revolut purchase comes twice,** from Wallet and from Revolut's notification, often with another name ("Shop Eu"
   and "Shop"). The script makes them one: the same amount, within 15 minutes and with a name that fits, or within
   3 minutes with any name. It keeps Revolut's name. Undo on the Cash screen undoes it once.
-- The amount has to be in kroner. In another currency, the answer is `refused`, and you use **Correct it**.
+- **Abroad,** a purchase in euros, dollars, pounds, Swedish kronor and the like comes off in kroner, at the day's rate
+  of the European Central Bank (from frankfurter.app, once a day per currency). The Cash screen shows "−93 kr · €12.50".
+  Without an answer from there it uses the last rate it had, or 7.46 for a euro. A currency it has no rate for at all
+  waits ("−? kr") and gets one at the next sync. Your bank's rate is a little different: **Correct it** fixes that.
 - The same store, amount and minute counts once, so it doesn't matter if iOS sends it twice.
 - A purchase you don't see in the app wasn't sent. The phone has to be online at that moment.
 
@@ -673,7 +676,8 @@ Good to know:
 - **The Revolut balance** from the last notification is under the spendable card on the Cash screen, like "Revolut
   balance 345.67 kr · 19:40". It's only there to compare: spendable is Revolut and Danske together, so nothing is
   corrected by it.
-- **Another currency** is `refused`, like in Missions Purchase. Use **Correct it**.
+- **Another currency** ("Paid €12.50 at …") counts in kroner, like in Missions Purchase. Such a notification often has
+  no balance in kroner; then the balance on the Cash screen stays as it was.
 - The answer has `"merged":true` when Wallet sent the same purchase already, and `"cleared"` with the store when it
   finished a payment mission.
 - In `checkSetup`: "Revolut: 2 payments this week (1 also from Wallet), 3 notifications ignored, last at 19:40".

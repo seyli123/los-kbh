@@ -148,6 +148,14 @@ export function nameOf(entry) {
   return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected' }[entry.kind]
     || entry.name || (entry.kind === 'extra' ? 'Heist' : 'Payment');
 }
-export const amountOf = (entry) => (isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+export const amountOf = (entry) => (entry.needsRate ? '−? kr' : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+// What a purchase abroad cost there: "€12.50", "$8.40", "£3" or "500 THB". Empty in kroner. The amount is in kroner
+// already, converted by the script (priced_ in Code.gs); `needsRate` is one that is still waiting for a rate.
+const SIGNS = { EUR: '€', USD: '$', GBP: '£' };
+export function originalOf(entry) {
+  if (!entry.currency || typeof entry.original !== 'number') return '';
+  const n = entry.original.toLocaleString('en-US', Number.isInteger(entry.original) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return SIGNS[entry.currency] ? `${SIGNS[entry.currency]}${n}` : `${n} ${entry.currency}`;
+}
 // Whether it's money going out, for the red
 export const isMinus = (entry) => effect(entry) < 0 || entry.kind === 'clear';
