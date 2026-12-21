@@ -1,8 +1,10 @@
 // My cash in this browser: what the script or the demo has, with my own changes on top.
 import { dayOf } from './character.js';
+import { activeOf, heistNow, paydayCut, prepId, takeOf } from './heist.js';
 import { overview, withChanges } from './money.js';
-import { sampleMoney } from './sample-data.js';
-import { getCached, getMine, getMoneyChanges, isLive, noteMoney } from './sync.js';
+import { sampleHeists, sampleMoney } from './sample-data.js';
+import { isDone, isDropped } from './store.js';
+import { getCached, getHeistChanges, getMine, getMoneyChanges, isLive, noteMoney } from './sync.js';
 
 const today = () => dayOf(new Date());
 
@@ -39,7 +41,8 @@ export function setVault(amount) { note(newId(), { at: now(), kind: 'vault', amo
 // For the payday that has been, or the one that's coming when it's early.
 export function addSalary(amount) {
   const { salaryDue, last } = getWallet();
-  note(newId(), { at: now(), kind: 'salary', amount, ...(salaryDue && { from: last }) });
+  // On payday also the very first one, or a heist's cut of that morning wouldn't come off it.
+  note(newId(), { at: now(), kind: 'salary', amount, ...((salaryDue || last === today()) && { from: last }) });
 }
 export const notePaid = ({ id, amount, name }) => note(id, { at: now(), kind: 'paid', amount, name });
 export function undoEntry(id) {
@@ -54,4 +57,45 @@ export function paymentOf(missionId) {
   const [, costId] = missionId.match(/^pay-([a-z0-9]+)-\d{4}-\d\d-\d\d$/) || [];
   const cost = getCosts().find((c) => c.id === costId);
   return cost ? { id: missionId, name: cost.name, amount: cost.amount } : null;
+}
+
+/* ---------- Heists, see heist.js ---------- */
+
+// All of them, in the order I made them, with my own changes on top. What the script keeps itself stays.
+export function getHeists() {
+  if (!isLive()) return sampleHeists();
+  const all = new Map((getCached()?.heists || []).map((heist) => [heist.id, heist]));
+  for (const [id, change] of Object.entries(getHeistChanges())) {
+    if (change.gone) { all.delete(id); continue; }
+    const { started, over, autoSince } = all.get(id) || {};
+    if (!over) all.set(id, { ...change, id, started, autoSince: autoSince || today() });
+  }
+  return [...all.values()].sort((a, b) => String(a.created).localeCompare(String(b.created)));
+}
+export const getHeist = () => activeOf(getHeists());
+export const getTake = (id) => takeOf(getLog(), id);
+const isStepDone = (id) => isDone(id) && !isDropped(id);
+// The active heist with everything the board shows: { heist, take, percent, … }, or null
+export function getHeistNow() {
+  const heist = getHeist();
+  return heist && { heist, ...heistNow({ heist, entries: getLog(), today: today(), isDone: isStepDone }) };
+}
+// The script is from before heists, so what I change waits here.
+export const needsHeistScript = () => isLive() && Boolean(getCached()) && !Array.isArray(getCached().heists);
+
+export const cutOnPayday = (salary) => paydayCut({ heist: getHeist(), entries: getLog(), salary, spendable: getWallet().spendable, today: today() });
+export function fundHeist(payday, amount) { const { id } = getHeist(); note(`cut-${id}-${payday}`, { at: now(), kind: 'cut', amount, heist: id }); }
+export function addToTake(amount, name) { note(newId(), { at: now(), kind: 'extra', amount, name, heist: getHeist().id }); }
+export function correctTake(amount) {
+  const { id } = getHeist();
+  const difference = Math.round((amount - getTake(id)) * 100) / 100;
+  if (difference) note(newId(), { at: now(), kind: 'correction', amount: difference, heist: id });
+}
+
+// The step that a mission is, of the active heist, or null
+export const stepOf = (missionId) => getHeistNow()?.steps.find((step) => step.mission === missionId) || null;
+// Finished by hand, so what it cost is what I guessed. A purchase or a receipt knows better, see putPrep_ in Code.gs.
+export function notePrep(step) {
+  if (!step.estimate) return;
+  note(prepId(step.mission), { at: now(), kind: 'prep', amount: step.estimate, name: step.title, heist: getHeist().id, mission: step.mission, ...(step.pocket && { pocket: true }) });
 }

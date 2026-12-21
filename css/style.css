@@ -1485,3 +1485,167 @@ p.settings-hint { font-size: 13px; }
 .mic-meter span { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #6d72b0; transition: width .1s linear; }
 .mic-meter i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--pink); }
 .settings-in .button.armed { color: var(--minus); }
+
+/* ---------- Heists: the board, its card, the strip and the big moments (heist-screen.js) ---------- */
+
+:root {
+  --heist: linear-gradient(90deg, #ffd84a, #ff9440 35%, #ff2e88 75%, #b07cff);
+  --take: #4fd16a;
+}
+/* The mask on a mission that prepares a heist */
+.disc { position: relative; }
+.heist-badge {
+  position: absolute; right: -5px; bottom: -4px; width: 19px; height: 19px; display: grid; place-items: center; border: 1.5px solid #000; border-radius: 50%;
+  background: linear-gradient(#ffd84a, #ff2e88); color: #1a0610;
+}
+.blip .heist-badge { right: 0; bottom: 0; pointer-events: none; }
+.card-heist { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: 2px 0 -8px; color: #ff9440; font-size: 13px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+
+.heist-sky { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.heist-bar { position: relative; height: 16px; overflow: hidden; border: 2px solid #000; border-radius: 8px; background: #2a1638; }
+.heist-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #1f8f3c, var(--take) 60%, #a4ff9a); box-shadow: 0 0 14px var(--take); }
+.heist-bar i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #000; }
+.heist-months { position: relative; height: 15px; margin: 5px 2px 0; color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.heist-months span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.heist-months .last { translate: -100% 0; }
+.heist-months .passed { color: var(--take); }
+.heist-sum { color: var(--muted); font: 400 16px/1.2 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.heist-sum b { color: var(--take); font-size: 24px; font-weight: 400; text-shadow: 0 0 14px rgb(79 209 106 / .5); }
+
+/* On the Cash screen, under the vault */
+.heist-card { display: block; width: 100%; text-align: left; }
+.heist-card > * { display: block; }
+.heist-card.empty .cash-buttons { display: flex; }
+.heist-card .heist-card-top { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.heist-card-kicker { display: flex; align-items: center; gap: 6px; color: #ff9440; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.heist-card-name { margin: 6px 0 2px; font: 400 26px/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere; }
+.heist-card .heist-bar, .heist-strip .heist-bar { height: 10px; margin-top: 8px; border-width: 1.5px; border-radius: 5px; }
+button.heist-card:active, .heist-strip:active { opacity: .85; }
+
+/* On the Character tab, under the radio */
+.heist-strip { display: block; width: 100%; margin-top: 16px; overflow: hidden; border: 1.5px solid #000; border-radius: 18px; background: #170d22; box-shadow: 0 0 0 1.5px #4a2148, 0 0 22px rgb(255 46 136 / .2); text-align: left; }
+.heist-strip-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 46px; padding: 0 10px 0 14px; border-bottom: 1.5px solid #000; }
+.heist-strip-name {
+  position: relative; min-width: 0; overflow: hidden; padding: 4px 4px 4px 2px; color: #fff; font: 400 22px/1.2 var(--display); letter-spacing: .02em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap;
+  -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000;
+}
+.heist-strip-days { position: relative; flex: none; padding: 5px 10px; border-radius: 12px; background: #000; color: #ffd23d; font: 400 13px/1.1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.heist-strip-body { display: block; padding: 10px 14px 12px; }
+.heist-strip-body > * { display: block; }
+.heist-strip-next { margin-top: 8px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+/* The board */
+#heist { position: absolute; inset: 0; z-index: 7; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; background: #170822; outline: none; }
+#heist::-webkit-scrollbar { display: none; }
+.heist-head { position: relative; min-height: calc(env(safe-area-inset-top) + 230px); padding: calc(env(safe-area-inset-top) + 14px) var(--gutter) 52px; }
+.heist-back { position: relative; width: 44px; height: 44px; margin-left: -8px; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / .45); color: #fff; }
+.heist-kicker { position: relative; margin-top: 14px; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; text-shadow: 0 1px 3px #000, 0 0 8px rgb(0 0 0 / .6); }
+.heist-name {
+  position: relative; margin-top: 4px; color: #fff; font: 400 clamp(40px, 12.8vw, 50px)/1.04 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere;
+  -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 4px 4px 0 #000;
+  filter: drop-shadow(0 0 13px rgb(255 46 136 / .9)); /* behind all the letters, also with two lines */
+}
+.heist-in { position: relative; margin-top: -30px; padding: 0 14px 22px; }
+.heist-panel { padding: 18px 16px; border: 2px solid #000; border-radius: 20px; background: #170d22; box-shadow: 0 0 0 2px #ff2e88, 0 0 30px rgb(255 46 136 / .45); }
+.heist-panel h2, .heist-more { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.heist-take { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+.heist-take p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 2px; }
+.heist-take strong { font: 400 40px/1.15 var(--display); letter-spacing: .01em; -webkit-text-stroke: 2px #000; paint-order: stroke fill; }
+.heist-take p strong { color: var(--take); text-shadow: 2px 2px 0 #000, 0 0 22px rgb(79 209 106 / .7); }
+.heist-take p span { color: var(--muted); font: 400 17px/1.2 var(--display); letter-spacing: .02em; text-transform: uppercase; }
+.heist-days { flex: none; text-align: right; }
+.heist-days strong { display: block; margin-top: 13px; color: #ffd23d; text-shadow: 2px 2px 0 #000; }
+.heist-days span { color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.heist-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.heist-chip { padding: 8px 11px; border: 1.5px solid #000; border-radius: 10px; font: 400 14px/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.heist-chip.cut { background: #ffd23d; color: #1a0610; }
+.heist-chip.ok { background: var(--take); color: #06210d; }
+.heist-chip.behind { background: #ff9440; color: #1a0610; }
+.heist-chip.fund { min-height: 44px; padding: 0 16px; background: var(--heist); color: #1a0610; box-shadow: 2px 2px 0 #000; }
+.heist-panel .heist-prep { margin-top: 20px; color: #ff9440; font-size: 13px; }
+.heist-steps { margin-top: 4px; padding: 0; list-style: none; }
+.heist-steps li + li { border-top: 1px solid #2c1a33; }
+.heist-step { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 9px 0; text-align: left; }
+.heist-box { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 2px solid #ff9440; border-radius: 7px; }
+.done .heist-box { border-color: #000; background: var(--take); color: #06210d; }
+.heist-step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.heist-step-text strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; }
+.heist-step-text span { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
+.heist-step.done strong { color: var(--muted); text-decoration: line-through; }
+.heist-cost { flex: none; color: var(--minus); font: 400 16px/1.2 var(--display); letter-spacing: .02em; text-shadow: var(--minus-glow); }
+.heist-step.done .heist-cost { opacity: .5; }
+.heist-empty { margin-bottom: 14px; color: var(--muted); font-size: 15px; }
+.heist-empty:last-child { margin-bottom: 0; }
+.heist-more { margin: 24px 4px 4px; }
+.heist-list { padding: 0 4px; list-style: none; }
+.heist-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 10px 0; border-top: 1px solid #2c1a33; }
+.heist-list li:first-child { border-top: 0; }
+.heist-list span { font-weight: 600; overflow-wrap: anywhere; }
+.heist-list strong { font: 400 17px/1.3 var(--display); letter-spacing: .02em; }
+.heist-list .complete { color: var(--take); }
+.heist-list small { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+.heist-buttons { position: sticky; bottom: 0; display: grid; grid-template-columns: 2fr 3fr; gap: 10px; padding: 12px 14px calc(env(safe-area-inset-bottom) + 14px); background: linear-gradient(rgb(23 8 34 / 0), #170822 26%); }
+.heist-go, .heist-correct { min-height: 54px; padding: 0 10px; border-radius: 14px; font: 400 18px/1.1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.heist-go { width: 100%; border: 2px solid #000; background: var(--heist); color: #1a0610; box-shadow: 3px 3px 0 #000; }
+.heist-go:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
+.heist-correct { border: 2px solid #5a3a6b; background: #170d22; color: var(--text); }
+.heist-correct:active { opacity: .7; }
+/* The second field of a question has normal letters */
+.prompt-in .prompt-note input { min-height: 48px; color: var(--text); font: 500 16px/1.4 Inter, sans-serif; letter-spacing: 0; }
+
+/* PAYDAY: the heist's cut */
+.payday-cut { max-width: 100%; margin-top: 8px; color: #ffd84a; font: 400 22px/1.2 var(--display); letter-spacing: .03em; text-align: center; text-transform: uppercase; overflow-wrap: anywhere; -webkit-text-stroke: 1.5px #000; paint-order: stroke fill; }
+.payday-after { color: #d8ffda; font-size: 14px; font-weight: 600; text-align: center; }
+.payday-fund { min-height: 48px; margin-top: 10px; padding: 0 22px; border: 2px solid #000; border-radius: 14px; background: var(--heist); color: #1a0610; font: 400 19px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; box-shadow: 3px 3px 0 #000; }
+#payday.show .payday-fund { pointer-events: auto; }
+
+/* TARGET HIT, HEIST COMPLETE, HEIST OVER */
+#heist-moment { position: absolute; inset: 0; z-index: 10; overflow: hidden; outline: none; cursor: pointer; background: linear-gradient(#1f3f9e, #1fb5b8 26%, #ff4f9e 54%, #ff9440 78%, #ffd84a); }
+#heist-moment[data-kind="hit"] { background: radial-gradient(circle at 50% 42%, #58e07a, #1f8f3c 45%, #06210d 100%); }
+#heist-moment[data-kind="over"] { background: linear-gradient(#141c4a, #1c5c78 30%, #7a2f6b 60%, #b05a3c 82%, #c99a3c); }
+#heist-moment .heist-sky { inset: auto 0 0; height: 62%; }
+.moment-in { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(env(safe-area-inset-top) + 20px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px); text-align: center; }
+.moment-in > :not(.heist-sky) { position: relative; }
+.moment-kicker { max-width: 100%; color: #fff; font-size: 13px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; text-shadow: 0 1px 4px #000; overflow-wrap: anywhere; }
+.moment-title {
+  margin-top: 10px; color: #fff; font: 400 clamp(56px, 19vw, 76px)/.98 var(--display); letter-spacing: .02em; text-transform: uppercase;
+  -webkit-text-stroke: 3px #000; paint-order: stroke fill; text-shadow: 5px 5px 0 #000;
+  filter: drop-shadow(0 0 17px rgb(255 46 136 / .9));
+}
+[data-kind="hit"] .moment-title { filter: drop-shadow(0 0 20px #b6ffb0); }
+.moment-sub { margin-top: 14px; color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+.moment-card { width: min(100%, 320px); margin-top: 22px; padding: 4px 16px; border: 2px solid #000; border-radius: 16px; background: rgb(23 13 34 / .94); box-shadow: 4px 4px 0 #000; }
+.moment-card div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 11px 0; }
+.moment-card div + div { border-top: 1px solid #3a1d3d; }
+.moment-card span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.moment-card strong { font: 400 22px/1.1 var(--display); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.moment-card .take { color: var(--take); font-size: 28px; text-shadow: 0 0 16px rgb(79 209 106 / .6); }
+.moment-hint { margin-top: 20px; color: #fff; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+@media (prefers-reduced-motion: no-preference) {
+  .moment-title { animation: slam .42s cubic-bezier(.3, 1.6, .5, 1) .2s backwards, shake .32s ease-out .55s; }
+  .moment-card { animation: rise .4s .7s var(--ease) backwards; }
+}
+
+/* Settings */
+[data-heists], [data-heist-steps] { display: grid; gap: 8px; }
+[data-heists]:empty, [data-heist-steps]:empty { display: none; }
+.heist-row { min-width: 0; border: 1px solid var(--border); border-radius: 14px; }
+.heist-row summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 14px; font-weight: 600; cursor: pointer; list-style: none; }
+.heist-row summary::-webkit-details-marker { display: none; }
+.heist-row summary span { min-width: 0; overflow-wrap: anywhere; }
+.heist-row summary small { flex: none; color: var(--muted); font-size: 12px; }
+.heist-row-in { display: grid; gap: 12px; padding: 4px 12px 12px; }
+.heist-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.settings-in :is(.heist-row, .heist-step-row) input:not([type="checkbox"]) { min-width: 0; padding: 0 10px; }
+.settings-in input[type="date"] { -webkit-appearance: none; appearance: none; color-scheme: dark; }
+.settings-in .heist-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 500; }
+.settings-in .heist-check input { flex: none; width: 22px; min-height: 22px; height: 22px; padding: 0; accent-color: var(--pink); }
+.heist-suggest { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -6px; font-size: 13px; }
+.heist-suggest button { flex: none; min-height: 44px; padding: 0 6px; color: var(--pink); font-weight: 700; }
+.heist-suggest [hidden] { display: none; }
+.heist-steps-title { font-size: 13px; font-weight: 600; }
+.heist-step-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; }
+.heist-step-row > input { grid-column: 1 / -1; grid-row: 1; padding-right: 46px !important; }
+.heist-step-row > button { grid-column: 2; grid-row: 1; justify-self: end; width: 44px; min-height: 48px; display: grid; place-items: center; color: var(--muted); }
+.heist-step-row .heist-check { grid-column: 1 / -1; }
+.button.armed { color: var(--red); }

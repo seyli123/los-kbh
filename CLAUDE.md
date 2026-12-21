@@ -36,6 +36,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the daily boss | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: the safehouse, the sleep recorder | Built (20 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and sleep a night with it (`SETUP.md`, section 5)** |
 | Extra: the alarm on silent | Built (20 December 2026), the owner has to test it with the silent switch on. `Code.gs` didn't change |
+| Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -413,6 +414,37 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Gaps are kept,** from the screen being off for more than 5 s or the microphone stopping, and the morning lists them.
 - **Old nights go** after the days in the settings, at the next start. An open night never.
 - **VT323** comes with the Google Fonts request, so `sw.js` has a new library cache name (`missions-libraries-v2`).
+
+## What came after that: heists (21 December 2026)
+
+`README.md` ("Heists") has the rules and the table of the entries.
+
+- **The script** keeps one property per heist (`heist:<id>`, `saveHeist_`), counts the automatic cuts, and ends and starts
+  them (`noteHeists_`, on every GET and every 30 minutes). `heistItems_` makes the prep steps of the active one missions
+  of the kind `prep`. The take isn't kept anywhere: `takeOf_` and `takeOf` in `js/heist.js` add it up, and a test compares them.
+- **The app:** `js/heist.js` has the sums, `js/heist-screen.js` the board (`#heist`), the card under the vault, the strip
+  under the radio and the big moments (`#heist-moment`), `js/wallet.js` the changes. Settings → Heists saves one heist at a time
+  (`missions.heists.v1` until the script has it).
+- **The mask** (`icon('mask')`, `.heist-badge`) is on the corner of a step's own category icon, on the map and in the list.
+- **The order after a sync:** Payments cleared, the boss, a heist's moment, the recap, job offers, then the other questions.
+  Each moment once per browser (`missions.heistSeen.v1`); what was there the first time counts as seen.
+- **The recap** has a line under the bosses, not an objective (`weekHeist`). Putting money in a heist isn't "Spent".
+- **The demo** has "The Lisbon Job", with a new id each day, and one queued.
+
+### Heists
+
+- **The owner's real heist never goes in this repo,** also not its name, target or steps. Use "The Rome Job".
+- **Built without the mockups O1 and O2:** they weren't in the Codespace, only their description in the request.
+- **A step only finishes by itself with an estimate.** The store has to be in its title, and that alone is too little: any
+  shop called "Route" would finish "Plan the route".
+- **Paid from the pocket, a purchase comes back on spendable** (`back`, my call). The cut took that money off before, so
+  otherwise it would be off twice.
+- **The first PAYDAY of a heist is the one after it became active,** and automatic cuts begin after I turned them on. The
+  one before is mine to fund.
+- **A salary entered on payday counts from its start,** also the very first one, or that morning's cut wouldn't come off it.
+- **Entries of a heist are kept until it's over** (`forgetOldMoney_`), the others for 70 days as before.
+- **An older script** doesn't get what I put in a heist (`knowsHeists` in `sync`), because it would forget that. It waits.
+- **"TARGET HIT" doesn't end it.** The heist goes on until its deadline or the trip, and more can go in.
 
 ## Decisions
 
@@ -897,6 +929,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Heists:** the owner pastes `Code.gs`, deploys a new version, and plans a heist. Not tried for real: a real payday with the
+transfer, a step that a real purchase or receipt finishes (a store's name on the card can be very different), a trip
+that covers the deadline, and the date fields on the iPhone.
+
 **The alarm on silent:** the owner sets a wake window a few minutes away with the silent switch on, and turns on the
 audio details if it stays silent. Not tried for real: the session change on the iPhone, a muted `<audio>` element
 playing all night (the battery, and whether it shows in Control Center or on the lock screen), unmuting it without a
@@ -1053,6 +1089,10 @@ rows and the sheets, CONTINUE and then the job offers, not again after a reload,
 The daily boss was checked in Chromium at 390×844 and 320×568 with the demo at 13:30 and the real map: the card at the
 top, the sheet, BOSS DEFEATED with the stars going from 2 to 0, not again after a reload, the skull and BOSS IN TOWN on
 the map, and the line in the recap. Not in WebKit.
+
+Heists were checked in Chromium at 390×844 and 320×568 with the demo, and at 390×844 with the real `Code.gs` behind a faked
+script.google.com: planning one, HTML in its name, payday, a purchase that finishes a step, undoing it on the board,
+TARGET HIT, another browser, and HEIST COMPLETE. The mask on a blip with the real map, in the demo. Not in WebKit.
 
 The safehouse was checked in Chromium at 393×852 and 320×568 with `--use-file-for-fake-audio-capture` and a made-up
 WAV (room at −62 dBFS, a 4 s snore at −24 dBFS): one tape of about 10 s with 3 s of quiet before it, the alarm with a

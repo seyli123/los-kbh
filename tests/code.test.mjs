@@ -2642,3 +2642,271 @@ test('the script and the app have the same boss hours', async () => {
   const { context } = server();
   assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([BOSS_FROM, BOSS_UNTIL])', context)), [BOSS.from, BOSS.until]);
 });
+
+/* ---------- Heists ---------- */
+
+// Every heist here is made up.
+const HEIST = {
+  id: 'rome0001', name: 'The Rome Job', target: 10000, deadline: '2027-04-10', cut: 2500, autoCut: true, created: `${TODAY}T07:00:00.000Z`,
+  steps: [
+    { id: 'hotel001', title: 'Book Hotel Bellavista', estimate: 3000 },
+    { id: 'camera01', title: 'Buy a camera at Fotohuset', due: '2027-01-20', estimate: 800, pocket: true },
+    { id: 'route001', title: 'Plan the route' },
+  ],
+};
+const HOTEL = 'heist-rome0001-hotel001';
+const CAMERA = 'heist-rome0001-camera01';
+const plan = (s, change = {}) => s.get({ key: KEY, heist: JSON.stringify({ ...HEIST, ...change }) });
+const until = (s, day) => s.later(Date.parse(`${day}T08:00:00Z`) - s.context.Date.now());
+const money = (s, kind) => s.get().money.entries.filter((e) => e.kind === kind && !e.undone);
+const send = (s, ...changes) => s.get({ key: KEY, money: JSON.stringify(changes) });
+const putIn = (amount, more) => ({ id: `money-x${Math.round(Math.abs(amount))}`, at: `${TODAY}T08:00:00.000Z`, kind: 'extra', amount, heist: 'rome0001', ...more });
+async function appHeist() { return import('../js/heist.js'); }
+
+test('keeps a heist, one active and the rest queued', () => {
+  const s = server();
+  assert.deepEqual(s.get().heists, []);
+  const [heist] = plan(s).heists;
+  has(heist, { id: 'rome0001', name: 'The Rome Job', target: 10000, deadline: '2027-04-10', cut: 2500, autoCut: true, autoSince: TODAY, started: TODAY });
+  assert.equal(heist.steps.length, 3);
+  s.later(1000);
+  plan(s, { id: 'lisbon01', name: 'The Lisbon Job', created: `${TODAY}T07:30:00.000Z` });
+  assert.deepEqual(s.get().heists.map((h) => [h.id, h.started]), [['rome0001', TODAY], ['lisbon01', undefined]]);
+  assert.ok(s.get().missions.every((m) => m.heist !== 'The Lisbon Job'), 'a queued one has no missions yet');
+  // The next one starts when the first is gone
+  s.get({ key: KEY, heist: JSON.stringify({ id: 'rome0001', gone: true }) });
+  assert.deepEqual(s.get().heists.map((h) => [h.id, h.started]), [['lisbon01', TODAY]]);
+});
+
+test('an edit keeps what the script knows, and nonsense changes nothing', () => {
+  const s = server();
+  const before = plan(s).heists;
+  for (const bad of [{ target: 0 }, { target: '10000' }, { deadline: '2027-02-31x' }, { name: ' ' }, { id: 'KEY' }, { id: '../x' }]) assert.deepEqual(plan(s, bad).heists, before, JSON.stringify(bad));
+  for (const text of ['x', 'null', '[]', '5', JSON.stringify({ ...HEIST, id: undefined })]) assert.deepEqual(s.get({ key: KEY, heist: text }).heists, before);
+  assert.equal(plan(s, { id: 'toolate1', deadline: TODAY }).heists.length, 1);
+  s.later(5 * 86400000);
+  const [edited] = plan(s, { name: 'The Roman Job', started: '2020-01-01', over: { kind: 'complete' }, created: '2020-01-01' }).heists;
+  has(edited, { name: 'The Roman Job', started: TODAY, autoSince: TODAY, created: HEIST.created });
+  assert.equal(edited.over, undefined);
+  for (let i = 0; i < 9; i++) plan(s, { id: `many000${i}` });
+  assert.equal(s.get().heists.length, 6);
+  assert.doesNotMatch(s.logged(), /Roman|10000/);
+});
+
+test('the automatic cut: once per payday, in the take and off what I can spend', async () => {
+  const [{ takeOf }, { overview }] = await Promise.all([appHeist(), import('../js/money.js')]);
+  const s = server();
+  plan(s);
+  assert.equal(money(s, 'cut').length, 0);
+  until(s, '2026-12-23');
+  s.context.refresh();
+  s.context.refresh();
+  assert.deepEqual(money(s, 'cut'), [{ id: 'cut-rome0001-2026-12-23', at: '2026-12-22T23:00:00.000Z', kind: 'cut', amount: 2500, heist: 'rome0001' }]);
+  // The salary that I enter later counts from the start of payday, so the cut comes off it
+  send(s, { id: 'money-sal', at: '2026-12-23T09:00:00.000Z', kind: 'salary', amount: 20000, from: '2026-12-23' });
+  const { entries, paydays } = s.get().money;
+  assert.equal(overview({ entries, costs: [], paydays }, '2026-12-23').spendable, 17500);
+  assert.equal(takeOf(entries, 'rome0001'), 2500);
+  // An undone one doesn't come back, and two at once when nothing ran for a while
+  send(s, { id: 'cut-rome0001-2026-12-23', undone: true });
+  until(s, '2027-02-26');
+  assert.deepEqual(money(s, 'cut').map((e) => e.id), ['cut-rome0001-2027-01-25', 'cut-rome0001-2027-02-25']);
+});
+
+test('no automatic cut before it was on, or without it', () => {
+  const s = server();
+  plan(s, { autoCut: false });
+  until(s, '2026-12-28');
+  assert.equal(money(s, 'cut').length, 0);
+  plan(s);
+  assert.equal(money(s, 'cut').length, 0, 'the payday before I turned it on stays mine to fund');
+  send(s, { id: 'cut-rome0001-2026-12-23', at: '2026-12-28T09:00:00.000Z', kind: 'cut', amount: 1000, heist: 'rome0001' });
+  until(s, '2027-01-25');
+  assert.deepEqual(money(s, 'cut').map((e) => e.amount), [1000, 2500]);
+  // The app can't change one that is there
+  send(s, { id: 'cut-rome0001-2027-01-25', at: '2027-01-25T09:00:00.000Z', kind: 'cut', amount: 5, heist: 'rome0001' });
+  assert.equal(money(s, 'cut').at(-1).amount, 2500);
+});
+
+test('takes what I add and what I correct, also below 0, and refuses the rest', () => {
+  const s = server();
+  plan(s);
+  send(s, putIn(500, { name: 'Sold a lamp' }), putIn(-120.5, { kind: 'correction' }));
+  assert.deepEqual(s.get().money.entries.map((e) => [e.kind, e.amount, e.name]), [['extra', 500, 'Sold a lamp'], ['correction', -120.5, undefined]]);
+  const before = s.get().money.entries;
+  for (const bad of [putIn(-5), putIn(6, { heist: '../x' }), putIn(7, { heist: undefined }), putIn(8, { id: 'prep-heist-a-b', kind: 'prep', mission: 'heist-c-d' }), putIn(9, { id: 'cut-x', kind: 'extra' })]) {
+    assert.deepEqual(send(s, bad).money.entries, before, JSON.stringify(bad));
+  }
+});
+
+test('the take stays, however long ago it was put in', () => {
+  const s = server();
+  plan(s);
+  send(s, putIn(500));
+  s.post({ store: 'Netto', amount: '86 kr' });
+  until(s, '2027-03-30');
+  s.context.refresh();
+  assert.equal(money(s, 'buy').length, 0, 'an old purchase is forgotten');
+  assert.equal(money(s, 'extra').length, 1);
+});
+
+test('prep steps are missions like the others', () => {
+  const s = server();
+  plan(s);
+  const { missions, upcoming } = s.get();
+  const hotel = missions.find((m) => m.id === HOTEL);
+  has(hotel, { title: 'Book Hotel Bellavista', heist: 'The Rome Job', payment: true, cost: '≈ 3.000 kr', overdue: false });
+  assert.equal(missions.find((m) => m.title === 'Plan the route').payment, false);
+  assert.ok(![...missions, ...upcoming].some((m) => m.id === CAMERA), 'not weeks before its day');
+  until(s, '2027-01-14');
+  assert.ok(s.get().upcoming.some((m) => m.id === CAMERA));
+  until(s, '2027-01-18');
+  assert.ok(s.get().missions.some((m) => m.id === CAMERA));
+  until(s, '2027-01-22');
+  const late = s.get();
+  has(late.missions.find((m) => m.id === CAMERA), { overdue: true });
+  assert.equal(late.stars, 1);
+  assert.equal(late.boss.id, CAMERA, 'and it can be the daily boss');
+  // Finished in the app
+  s.get({ key: KEY, done: `${CAMERA}.150.${Math.floor(s.context.Date.now() / 1000)}.paylate` });
+  assert.equal(s.get().done[CAMERA].kind, 'paylate');
+  assert.equal(s.get().boss.status, 'beaten');
+});
+
+test('a purchase finishes the step of its store, and counts once', async () => {
+  const [{ takeOf }, { overview }] = await Promise.all([appHeist(), import('../js/money.js')]);
+  const s = server();
+  plan(s);
+  send(s, { id: 'money-set', at: `${TODAY}T07:00:00.000Z`, kind: 'set', amount: 9000 });
+  assert.equal(s.post({ store: 'Hotel Miramar', amount: '3000 kr' }).cleared, undefined, 'not every hotel');
+  assert.equal(s.post({ store: 'Bellavista', amount: '9000 kr' }).cleared, undefined, 'nor every amount');
+  assert.equal(s.post({ store: 'Route', amount: '50 kr' }).cleared, undefined, 'nor a step without an estimate');
+  const undo = s.get().money.entries.filter((e) => e.kind === 'buy').map((e) => ({ id: e.id, undone: true }));
+  send(s, ...undo);
+  s.post({ store: 'HOTEL BELLAVISTA', amount: '3.120 kr' });
+  const { entries, paydays } = s.get().money;
+  has(entries.find((e) => e.kind === 'prep'), { id: `prep-${HOTEL}`, amount: 3120, heist: 'rome0001', mission: HOTEL });
+  assert.equal(takeOf(entries, 'rome0001'), 3120);
+  assert.equal(overview({ entries, costs: [], paydays }, TODAY).spendable, 5880, 'off once');
+  assert.equal(s.get().done[HOTEL].kind, 'pay');
+  // The guess of a tap in the app doesn't replace what I paid
+  send(s, { id: `prep-${HOTEL}`, at: `${TODAY}T08:00:00.000Z`, kind: 'prep', amount: 3000, heist: 'rome0001', mission: HOTEL });
+  assert.equal(money(s, 'prep')[0].amount, 3120);
+});
+
+test('paid from the savings pocket: not in the take, and not off what I can spend', async () => {
+  const [{ takeOf }, { overview }] = await Promise.all([appHeist(), import('../js/money.js')]);
+  const s = server();
+  plan(s);
+  until(s, '2027-01-19');
+  send(s, { id: 'money-set', at: '2027-01-19T07:00:00.000Z', kind: 'set', amount: 5000 });
+  const before = takeOf(s.get().money.entries, 'rome0001');
+  s.post({ store: 'Fotohuset', amount: '850 kr' });
+  const { entries, paydays } = s.get().money;
+  has(entries.find((e) => e.kind === 'prep'), { mission: CAMERA, amount: 850, pocket: true, back: true });
+  assert.equal(takeOf(entries, 'rome0001'), before);
+  assert.equal(overview({ entries, costs: [], paydays }, '2027-01-19').spendable, 5000);
+});
+
+test('a receipt in my email finishes a step too, and its purchase comes off once', async () => {
+  const [{ takeOf }, { overview }] = await Promise.all([appHeist(), import('../js/money.js')]);
+  for (const order of ['receipt', 'purchase']) {
+    const mails = [];
+    const s = server({ mails });
+    plan(s);
+    send(s, { id: 'money-set', at: `${TODAY}T07:00:00.000Z`, kind: 'set', amount: 9000 });
+    s.context.refresh();
+    if (order === 'purchase') s.post({ store: 'Hotel Bellavista', amount: '3.000 kr' });
+    s.later(2 * 3600000);
+    mails.push({ id: 'r', from: 'Hotel Bellavista <hej@bellavista.example>', subject: 'Betaling modtaget', body: 'Tak for din betaling. Beløb: 3.000 kr.', day: TODAY, at: '09:30' });
+    s.context.refresh();
+    s.context.refresh();
+    if (order === 'receipt') s.post({ store: 'Hotel Bellavista', amount: '3.000 kr', time: `${TODAY}T11:00` });
+    const { entries, paydays } = s.get().money;
+    assert.equal(takeOf(entries, 'rome0001'), 3000, order);
+    assert.equal(overview({ entries, costs: [], paydays }, TODAY).spendable, 6000, order);
+    assert.ok(s.get().done[HOTEL], order);
+  }
+});
+
+test('a step I opened again is not finished by the same payment', () => {
+  const s = server();
+  plan(s);
+  s.post({ store: 'Hotel Bellavista', amount: '3.000 kr' });
+  s.get({ key: KEY, undone: HOTEL, money: JSON.stringify([{ id: `clear-${HOTEL}`, undone: true }, { id: `prep-${HOTEL}`, undone: true }]) });
+  assert.equal(s.post({ store: 'Hotel Bellavista', amount: '3.000 kr', time: `${TODAY}T08:40` }).cleared, undefined);
+  assert.equal(money(s, 'prep').length, 0);
+  // By hand it can be done again
+  send(s, { id: `prep-${HOTEL}`, at: `${TODAY}T08:00:00.000Z`, kind: 'prep', amount: 3000, name: 'Book Hotel Bellavista', heist: 'rome0001', mission: HOTEL });
+  assert.equal(money(s, 'prep').length, 1);
+});
+
+test('complete on the deadline, and the next one starts', () => {
+  const s = server();
+  plan(s, { deadline: '2027-02-10' });
+  plan(s, { id: 'lisbon01', name: 'The Lisbon Job', created: `${TODAY}T07:30:00.000Z`, deadline: '2027-09-01', autoCut: false });
+  send(s, putIn(6000));
+  s.get({ key: KEY, done: `${HOTEL}.150.${Math.floor(NOW / 1000)}.pay` });
+  until(s, '2027-02-09');
+  assert.equal(s.get().heists[0].over, undefined, 'the target is in, but the day is not there');
+  until(s, '2027-02-10');
+  const { heists, missions } = s.get();
+  assert.deepEqual(heists[0].over, { kind: 'complete', day: '2027-02-10', take: 11000, steps: 1, of: 3, onTime: 2, cuts: 2 });
+  assert.equal(heists[1].started, '2027-02-10');
+  assert.ok(missions.every((m) => m.heist !== 'The Rome Job'), 'its steps go with it');
+  assert.deepEqual(plan(s, { name: 'Changed' }).heists[0], heists[0], 'the archive stays as it was');
+  until(s, '2027-02-26');
+  assert.equal(money(s, 'cut').length, 2, 'no cuts after it');
+});
+
+test('complete when a trip over the deadline begins', () => {
+  const s = server();
+  plan(s, { deadline: '2026-12-22', cut: 0 });
+  s.post({ events: [{ title: 'In Rome', start: '2026-12-18', end: '2026-12-23T23:59', allDay: 'Yes' }] });
+  send(s, putIn(10000));
+  until(s, '2026-12-17');
+  assert.equal(s.get().heists[0].over, undefined);
+  until(s, '2026-12-18');
+  has(s.get().heists[0].over, { kind: 'complete', day: '2026-12-18', take: 10000, cuts: 0 });
+  // Not by a trip that ends before it
+  const other = server();
+  plan(other, { deadline: '2026-12-22', cut: 0 });
+  other.post({ events: [{ title: 'In Rome', start: '2026-12-15', end: '2026-12-17T23:59', allDay: 'Yes' }] });
+  send(other, putIn(10000));
+  until(other, '2026-12-16');
+  assert.equal(other.get().heists[0].over, undefined);
+});
+
+test('over the day after a deadline without the target, and nothing is lost', () => {
+  const s = server();
+  plan(s, { deadline: '2026-12-20' });
+  send(s, putIn(4000));
+  until(s, '2026-12-20');
+  assert.equal(s.get().heists[0].over, undefined, 'the whole last day counts');
+  until(s, '2026-12-21');
+  has(s.get().heists[0].over, { kind: 'over', take: 4000 });
+  assert.equal(s.get().stars, 0);
+  assert.equal(money(s, 'extra').length, 1);
+});
+
+test('checkSetup counts heists without names or amounts', () => {
+  const s = server();
+  plan(s);
+  s.context.checkSetup();
+  assert.match(s.logged(), /Heists.*1 active, 0 cuts so far, 117 days left, 0 waiting, 0 over/);
+  assert.doesNotMatch(s.logged(), /Rome Job|Bellavista|10000/);
+});
+
+test('the script and the app have the same limits, and the same take and paydays of a heist', async () => {
+  const { HEIST: limits } = await import('../js/config.js');
+  const { paydaysBetween, takeOf } = await appHeist();
+  const { context } = server();
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([MAX_HEISTS, MAX_STEPS])', context)), [limits.most, limits.steps]);
+  for (const [from, deadline] of [['2026-12-14', '2027-04-10'], ['2026-12-23', '2027-01-25'], ['2026-11-30', '2028-02-29'], ['2026-12-24', '2026-12-25']]) {
+    assert.deepEqual(plain(context.heistPaydays_({ deadline }, from, deadline)), paydaysBetween(from, deadline), `${from} ${deadline}`);
+  }
+  const entries = [putIn(500), putIn(-20.25, { kind: 'correction' }), putIn(900, { kind: 'prep', pocket: true }), putIn(70, { undone: true }), putIn(5, { heist: 'other' })];
+  context.entries = entries;
+  assert.equal(vm.runInContext("takeOf_(entries, 'rome0001')", context), 479.75);
+  assert.equal(takeOf(entries, 'rome0001'), 479.75);
+});

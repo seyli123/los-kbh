@@ -5,6 +5,7 @@ import { addDays, dayOf, startOf } from './character.js';
 import { CASH } from './config.js';
 
 const SPENT = ['buy', 'fix', 'paid'];
+const SAVED = ['cut', 'extra']; // from what I can spend to a heist, see heist.js
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 
 // "4,820 kr", and "86.50 kr" with `exact`
@@ -64,9 +65,12 @@ function easterIn(year) {
 }
 
 // A payment that cleared by itself only takes something off when a receipt did it (`charge`), see Code.gs.
-const effect = (entry) => (SPENT.includes(entry.kind) || (entry.kind === 'clear' && entry.charge) ? -entry.amount : 0);
-// What went out, in kroner: purchases, monthly payments and receipts, once each
-export const outgoing = (entry) => (entry.undone ? 0 : -effect(entry));
+// What a heist's step cost was taken off by its purchase. Only `back` gives that back: I paid it from the savings, and
+// a cut had taken that money off before.
+const isSpent = (entry) => SPENT.includes(entry.kind) || (entry.kind === 'clear' && Boolean(entry.charge));
+const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount : 0);
+// What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
+export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
@@ -141,8 +145,9 @@ export function changesBetween(before, now) {
 
 // What the last change was, next to Undo
 export function nameOf(entry) {
-  return { salary: 'Salary', set: 'Balance', vault: 'Savings' }[entry.kind] || entry.name;
+  return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected' }[entry.kind]
+    || entry.name || (entry.kind === 'extra' ? 'Heist' : 'Payment');
 }
-export const amountOf = (entry) => (effect(entry) || entry.kind === 'clear' ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+export const amountOf = (entry) => (isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
 // Whether it's money going out, for the red
-export const isMinus = (entry) => Boolean(effect(entry)) || entry.kind === 'clear';
+export const isMinus = (entry) => effect(entry) < 0 || entry.kind === 'clear';

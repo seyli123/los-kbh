@@ -9,6 +9,7 @@ import { icon } from './icons.js';
 import { imageOf, imagesReady } from './images.js';
 import { bossDay } from './boss.js';
 import { currentTrip, loadBoss, loadLog, nextPlan } from './missions.js';
+import { heistStrip } from './heist-screen.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
 import { lastRecap } from './recap.js';
@@ -28,7 +29,7 @@ const portrait = document.querySelector('#portrait');
 const figure = document.querySelector('#figure');
 const sky = document.querySelector('#sky');
 const info = document.querySelector('#character');
-const more = document.querySelector('#character-more'); // under the radio card: the safehouse in the evening, today's moves and the recap link
+const more = document.querySelector('#character-more'); // under the radio card: the heist, the safehouse in the evening, today's moves and the recap link
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const today = () => dayOf(new Date());
@@ -253,6 +254,7 @@ export function renderCharacter({ level, missions }) {
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>`;
   const below = html`
+    ${heistStrip()}
     ${safehouseCard()}
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>

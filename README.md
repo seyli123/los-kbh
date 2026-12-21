@@ -48,9 +48,11 @@ node tools/stamp.mjs
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
 | `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
 | `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
-| `js/sunset.js` | The sunset, striped sun, skyline and palms of the job offers, the weekly recap, the daily boss and the safehouse |
+| `js/sunset.js` | The sunset, striped sun, skyline and palms of the job offers, the weekly recap, the daily boss, the safehouse and the heists |
 | `js/boss.js` | The daily boss: whether it's beaten, the time left, why it's the boss, the month and the streak |
 | `js/boss-screen.js` | The boss card at the top of the list and as a sheet from the map, and BOSS DEFEATED |
+| `js/heist.js` | Heists, my big savings goals: the take, the suggested cut, on track or behind, and which big moment to show |
+| `js/heist-screen.js` | The heist board, its card on the Cash screen, the strip on the Character tab, and TARGET HIT, HEIST COMPLETE and HEIST OVER |
 | `js/spotify.js` | My Spotify from the phone: the login with PKCE, the tokens, and the Web API |
 | `js/radio.js` | The radio: my playlists as stations, what's on, and the controls |
 | `js/radio-screen.js` | The radio card on the Character tab, and the wheel of stations |
@@ -117,7 +119,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `activeFrom` | string or null | The day it stops being upcoming: `dueDate`, or 3 days before for what can be paid early. Null: right away |
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
-| `source` | string | `calendar` `email` `reminder` `work` `money` `chat`. Stored, never shown |
+| `heist` | string or null | The name of the heist that this mission prepares |
+| `source` | string | `calendar` `email` `reminder` `work` `money` `chat` `heist`. Stored, never shown |
 | `via` | string or null | "WhatsApp · Robin" for a mission from a message, the app and the sender ("Message · Robin" without the app), shown under the time on the card |
 
 `travel` is `{ mode, departs, number, to }`:
@@ -212,6 +215,32 @@ and `js/money.js` adds it up.
 - **The Revolut balance** from its last notification is a line on the Cash screen, only to compare.
 - **Undo** marks an entry and doesn't delete it.
 
+## Heists
+
+Big savings goals, as "The Rome Job". Made in Settings → Heists, kept in the script as `heist:<id>`. One is active, the
+others are queued in the order I made them, and one that is over stays in the archive.
+
+- **The take** is the sum of the heist's entries in my cash's log. Progress is the take ÷ the target.
+
+  | Entry | In the take | Off spendable |
+  | --- | --- | --- |
+  | `cut`, once per payday (`cut-<heist>-<payday>`) | yes | yes |
+  | `extra`, from "+ Add to the take" | yes | yes |
+  | `correction`, from "Correct it": the difference | yes, also below 0 | no |
+  | `prep`, what a prep step cost (`prep-<mission id>`) | yes | no, its purchase did that |
+  | `prep` with `pocket`: paid from the savings | no, it was in it | no. When a purchase took it off, it comes back (`back`) |
+
+- **The suggested cut** is (target − take) ÷ the paydays left before the deadline, rounded up. The payday of today, and
+  one on the deadline, don't count.
+- **With an automatic cut,** the script adds it at the start of every payday after I turned that on (`noteHeists_`).
+  Without it, the PAYDAY banner and the board have "Fund the heist", until 20 days after payday.
+- **On track:** the take is at least the cut × the paydays that passed. Payday itself counts from the next day.
+- **A prep step** is a mission, `heist-<heist>-<step>`, from 3 days before its day, or right away without one. It
+  finishes by hand, or with a cost by itself: by a purchase or a receipt whose store is in the title of the step, within
+  25% of my estimate (`stepFits_`, `STEP_PART`). Then what I really paid counts, and by hand the estimate.
+- **The end:** with the target in, complete on the deadline, or when a trip over that day begins. Without it, over the
+  day after. Nothing is lost, and the money stays where it is.
+
 ## Which emails become missions
 
 Only emails that need something done. Receipts, newsletters and plain notifications don't.
@@ -264,7 +293,7 @@ After `newKey`, the old key works for 7 more days. Answers to it also have `oldK
 last day.
 
 - **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, weeks, boss, images, shifts,
-  home, office, name, job, costs, money, drive, left, stars, text }`.
+  home, office, name, job, costs, money, heists, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
   - `invites` are the plans from messages that I haven't decided on: `{ id, title, from, app, via, date, time, place,
@@ -292,6 +321,10 @@ last day.
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
     `revolut` is `{ balance, at }` from the last Revolut notification, or null.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
+  - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
+    `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
+    `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`.
+  - `&heist={...}` saves one heist, and `{ id, gone: true }` removes it. `started`, `autoSince` and `over` are the script's.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
   - `shifts` is `{ from: "09:00", to: "17:00", days: ["2026-12-14", ...] }`: the next 10 working days, without

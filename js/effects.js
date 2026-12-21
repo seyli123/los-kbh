@@ -106,14 +106,24 @@ async function playSound() {
 }
 
 let paydayTimer = 0;
-export function showPayday(amount) {
-  if (reducedMotion.matches) return;
+const CUT_TIME = 5000;   // there's more to read with a heist's cut
+const FUND_TIME = 10000; // and with a button
+// `cut` has the texts of a heist's part: { line, after, canFund }. That also shows with Reduce Motion, because it says
+// something new, and can have a button.
+export function showPayday(amount, cut = null) {
+  if (reducedMotion.matches && !cut) return;
   const banner = document.querySelector('#payday');
   clearTimeout(paydayTimer);
-  render(banner, html`<div class="payday-in">${title('payday', 'Payday', 'title-xl')}<span>+${amount}</span></div>`);
+  render(banner, html`<div class="payday-in">${title('payday', 'Payday', 'title-xl')}<span>+${amount}</span>
+    ${cut && html`<p class="payday-cut">${cut.line}</p>${cut.after && html`<p class="payday-after">${cut.after}</p>`}`}
+    ${cut?.canFund && html`<button type="button" class="payday-fund" data-act="heist-fund">Fund the heist</button>`}</div>`);
   banner.classList.add('show');
-  paydayTimer = setTimeout(() => banner.classList.remove('show'), PAYDAY_TIME);
+  paydayTimer = setTimeout(hidePayday, cut?.canFund ? FUND_TIME : cut ? CUT_TIME : PAYDAY_TIME);
   playSound();
+}
+export function hidePayday() {
+  clearTimeout(paydayTimer);
+  document.querySelector('#payday').classList.remove('show');
 }
 
 /* ---------- MISSION PASSED ---------- */

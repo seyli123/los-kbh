@@ -1,5 +1,7 @@
 // The screen where I connect my Apps Script, or choose the demo.
-import { NAME_IMAGE, SAFEHOUSE, SENSITIVITY, SKIES, STAGES } from './config.js';
+import { HEIST, NAME_IMAGE, SAFEHOUSE, SENSITIVITY, SKIES, STAGES } from './config.js';
+import { dayOf } from './character.js';
+import { suggestCut } from './heist.js';
 import { deleteAll, storageUsed } from './night-db.js';
 import { canRecord, testMic } from './night.js';
 import { getChoices, setChoices } from './safehouse.js';
@@ -8,14 +10,14 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.js';
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
-import { amountFrom } from './money.js';
+import { amountFrom, kr } from './money.js';
 import { MOST_STATIONS, addStation, forgetRadio, getStations, moveUp, removeStation, renameStation, setStations, startRadio } from './radio.js';
 import { clientId, getPlaylists, isClientId, isConnected, startLogin } from './spotify.js';
 import { isLooking, isMissing } from './places.js';
 import { ago } from './status.js';
 import { title } from './titles.js';
-import { getCosts } from './wallet.js';
-import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, parseConnection, setMine, useDemo } from './sync.js';
+import { getCosts, getHeists, getTake } from './wallet.js';
+import { SyncError, connect, forget, getCached, getMine, getSettings, isLive, noteHeist, parseConnection, setMine, useDemo } from './sync.js';
 
 export const PROBLEMS = {
   address: 'That isn’t an Apps Script address. It starts with https://script.google.com/ and ends with /exec.',
@@ -24,6 +26,8 @@ export const PROBLEMS = {
   unreachable: 'No answer. Check the address, and that the web app’s access is set to “Anyone”.',
   offline: 'You’re offline.',
   costs: 'A monthly payment needs a name and an amount.',
+  heist: 'A heist needs a name, a target in kroner, and a deadline that is still to come.',
+  step: 'A prep step needs a title, and its estimate has to be an amount.',
   server: 'The script answered, but something went wrong there. Run checkSetup in Apps Script.',
   busy: 'Too many requests at once. Wait a minute and try again.',
 };
@@ -76,7 +80,8 @@ const costRow = ({ id, name, amount, day }) => html`
     </select>
     <button type="button" data-remove-cost="${id}" aria-label="Remove ${name || 'this one'}">${raw(icon('close', 16, 2.4))}</button>
   </div>`;
-const newCost = () => ({ id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join(''), name: '', amount: '', day: null });
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join('');
+const newCost = () => ({ id: newId(), name: '', amount: '', day: null });
 // What is in the rows. An amount that isn't one becomes NaN.
 const costsIn = (form) => [...form.querySelectorAll('[data-cost]')].map((row) => {
   const typed = row.querySelector('[data-cost-amount]').value.trim();
@@ -86,6 +91,87 @@ const costsIn = (form) => [...form.querySelectorAll('[data-cost]')].map((row) =>
   };
 });
 const MAX_COSTS = 12; // Code.gs keeps no more
+
+/* ---------- Heists: my big savings goals ---------- */
+
+const today = () => dayOf(new Date());
+const stepRow = ({ id, title: name, due, estimate, pocket }) => html`
+  <div class="heist-step-row" data-heist-step="${id}">
+    <input data-step-title type="text" autocomplete="off" autocapitalize="sentences" maxlength="70" placeholder="Book the hotel" aria-label="Prep step" value="${name}">
+    <button type="button" data-remove-step="${id}" aria-label="Remove ${name || 'this step'}">${raw(icon('close', 16, 2.4))}</button>
+    <label>Before<input data-step-due type="date" value="${due || ''}"></label>
+    <label>Estimate<input data-step-estimate type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="kr" value="${estimate || ''}"></label>
+    <label class="heist-check"><input data-step-pocket type="checkbox" ${raw(pocket ? 'checked' : '')}><span>Paid from the savings pocket</span></label>
+  </div>`;
+const heistRow = ({ id, name, target, deadline, cut, autoCut, steps }, i) => html`
+  <details class="heist-row" data-heist="${id}" ${raw(i === 0 || !name ? 'open' : '')}>
+    <summary><span data-heist-name>${name || 'New heist'}</span><small>${i === 0 ? 'Active' : 'Queued'}</small></summary>
+    <div class="heist-row-in">
+      <label>Name<input data-h="name" type="text" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="The Rome Job" value="${name}"></label>
+      <div class="heist-two">
+        <label>Target<input data-h="target" type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="kr" value="${target || ''}"></label>
+        <label>Deadline<input data-h="deadline" type="date" value="${deadline || ''}"></label>
+      </div>
+      <label>Cut per payday<input data-h="cut" type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="kr" value="${cut || ''}"></label>
+      <div class="heist-suggest"><span class="settings-hint" data-suggest></span><button type="button" data-do="use-cut" hidden>Use it</button></div>
+      <label class="heist-check"><input data-h="autoCut" type="checkbox" ${raw(autoCut ? 'checked' : '')}><span>Payday cut is automatic (I have a recurring transfer)</span></label>
+      <p class="heist-steps-title">Prep steps</p>
+      <div data-heist-steps>${steps.map(stepRow)}</div>
+      <button type="button" class="button" data-do="add-step">Add a prep step</button>
+      <button type="button" class="button quiet" data-do="remove-heist">Remove this heist</button>
+    </div>
+  </details>`;
+const heistsSection = () => html`<fieldset class="settings-costs" id="heist-settings">
+    <legend>Heists</legend>
+    <p class="settings-hint">Something big to save for. One is active, the next ones wait. Every prep step becomes a mission.</p>
+    <div data-heists>${getHeists().filter((h) => !h.over).map(heistRow)}</div>
+    <button type="button" class="button" data-do="add-heist">Plan a heist</button>
+  </fieldset>`;
+
+const typedAmount = (input) => (input.value.trim() ? amountFrom(input.value) ?? NaN : null);
+// What is in the form. An amount that isn't one becomes NaN, an empty one null. An empty cut is the suggested one.
+const heistIn = (row) => {
+  const field = (name) => row.querySelector(`[data-h="${name}"]`);
+  const words = (input) => input.value.trim().replace(/\s+/g, ' ');
+  const heist = {
+    id: row.dataset.heist, name: words(field('name')), target: typedAmount(field('target')), deadline: field('deadline').value,
+    cut: typedAmount(field('cut')), autoCut: field('autoCut').checked,
+    steps: [...row.querySelectorAll('[data-heist-step]')].map((step) => ({
+      id: step.dataset.heistStep, title: words(step.querySelector('[data-step-title]')), due: step.querySelector('[data-step-due]').value || undefined,
+      estimate: typedAmount(step.querySelector('[data-step-estimate]')) ?? undefined, pocket: step.querySelector('[data-step-pocket]').checked || undefined,
+    })).filter((step) => step.title || step.due || step.estimate !== undefined),
+  };
+  return heist;
+};
+const suggestionFor = ({ id, target, deadline }) => (target > 0 && deadline ? suggestCut({ target, deadline }, getTake(id), today()) : null);
+function showSuggestion(row) {
+  const heist = heistIn(row);
+  const found = suggestionFor(heist);
+  const taken = getTake(heist.id);
+  row.querySelector('[data-suggest]').textContent = !found ? 'With a target and a deadline, the app suggests a cut.'
+    : found.cut === null ? 'No payday left before the deadline.'
+      : `Suggested: ${kr(found.cut)}. ${taken ? `${kr(taken)} is in the take, and ` : ''}${found.left} ${found.left === 1 ? 'payday is' : 'paydays are'} left.`;
+  row.querySelector('[data-do="use-cut"]').hidden = !found?.cut || heist.cut === found.cut;
+}
+
+// What changed in the heists: [[id, heist or { gone: true }]]. Throws when something is missing.
+function heistChanges(form) {
+  const before = getHeists().filter((h) => !h.over);
+  const rows = [...form.querySelectorAll('[data-heist]')].map((row) => ({ row, heist: heistIn(row) }));
+  const typed = rows.filter(({ heist }) => before.some((h) => h.id === heist.id) || heist.name || heist.target !== null || heist.deadline || heist.steps.length);
+  const changes = before.filter((h) => !rows.some(({ heist }) => heist.id === h.id)).map((h) => [h.id, { gone: true }]);
+  const plain = (h) => JSON.stringify([h.name, h.target, h.deadline, h.cut || 0, Boolean(h.autoCut), h.steps.map((s) => [s.id, s.title, s.due || '', s.estimate || 0, Boolean(s.pocket)])]);
+  const wrong = (row, code) => { row.open = true; row.scrollIntoView({ block: 'nearest' }); throw new SyncError(code); };
+  typed.forEach(({ row, heist }, i) => {
+    const old = before.find((h) => h.id === heist.id);
+    if (!heist.name || !(heist.target > 0) || !heist.deadline || Number.isNaN(heist.cut) || (heist.deadline !== old?.deadline && heist.deadline <= today())) wrong(row, 'heist');
+    if (heist.steps.some((step) => !step.title || Number.isNaN(step.estimate))) wrong(row, 'step');
+    const full = { ...heist, cut: heist.cut ?? suggestionFor(heist)?.cut ?? 0, steps: heist.steps.map((step) => ({ ...step, estimate: step.estimate || undefined })) };
+    // A millisecond apart, so the first one I typed is the first one
+    if (!old || plain(full) !== plain(old)) changes.push([heist.id, { ...full, created: old?.created || new Date(Date.now() + i).toISOString() }]);
+  });
+  return changes;
+}
 
 /* ---------- Radio: my Spotify, and which playlists are stations ---------- */
 
@@ -259,6 +345,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         <div data-costs>${getCosts().map(costRow)}</div>
         <button type="button" class="button" data-do="add-cost">Add a payment</button>
       </fieldset>
+      ${heistsSection()}
       <fieldset class="settings-images">
         <legend>Character images</legend>
         <div class="image-tiles" data-tiles="stages">${imageTiles(STAGES)}</div>
@@ -281,7 +368,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
       <button class="button primary">${live ? 'Save' : 'Connect'}</button>
       ${(firstRun || live) && html`<button type="button" class="button" data-do="demo">${live ? 'Switch to the demo' : 'Play the demo'}</button>`}
       ${saved?.url && html`<button type="button" class="button quiet" data-do="forget">Forget this connection</button>`}
-      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, names, job, payments and cash are also saved in your own script, and the images in your own Google Drive.</p>
+      <p class="settings-note">The address and the key are saved in this browser only. Your addresses, names, job, payments, heists and cash are also saved in your own script, and the images in your own Google Drive.</p>
     </form>`);
 
   const form = screen.querySelector('form');
@@ -291,6 +378,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
   screen.scrollTop = 0;
   if (says) problem.textContent = says;
   if (at) screen.querySelector(`#${at}`)?.scrollIntoView({ block: 'start' });
+  for (const row of form.querySelectorAll('[data-heist]')) showSuggestion(row);
   loadPlaylists(form);
   if (!firstRun) showStorage(form);
 
@@ -316,6 +404,34 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         const row = box.firstElementChild;
         form.querySelector('[data-costs]').append(row);
         row.querySelector('input').focus();
+      }
+      const heist = event.target.closest('[data-heist]');
+      if (action === 'add-heist' && form.querySelectorAll('[data-heist]').length < HEIST.most) {
+        const list = form.querySelector('[data-heists]');
+        const box = document.createElement('div');
+        render(box, heistRow({ id: newId(), name: '', steps: [] }, list.childElementCount));
+        const row = box.firstElementChild;
+        list.append(row);
+        showSuggestion(row);
+        row.querySelector('input').focus();
+      }
+      if (action === 'add-step' && heist.querySelectorAll('[data-heist-step]').length < HEIST.steps) {
+        const box = document.createElement('div');
+        render(box, stepRow({ id: newId(), title: '' }));
+        const row = box.firstElementChild;
+        heist.querySelector('[data-heist-steps]').append(row);
+        row.querySelector('input').focus();
+      }
+      event.target.closest('[data-remove-step]')?.closest('[data-heist-step]').remove();
+      if (action === 'use-cut') {
+        heist.querySelector('[data-h="cut"]').value = suggestionFor(heistIn(heist)).cut;
+        showSuggestion(heist);
+      }
+      if (action === 'remove-heist') {
+        const button = event.target.closest('[data-do]');
+        // Twice, like the recordings
+        if (button.classList.contains('armed')) heist.remove();
+        else { button.classList.add('armed'); button.textContent = 'Tap again to remove it'; }
       }
       if (action === 'close') close(imagesChanged);
       if (action === 'spotify-connect') {
@@ -377,6 +493,9 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
     };
     // A station's name is saved as I type. Enter there mustn't connect the script.
     form.addEventListener('input', ({ target }) => {
+      const heist = target.closest('[data-heist]');
+      if (heist) showSuggestion(heist);
+      if (target.dataset.h === 'name') heist.querySelector('[data-heist-name]').textContent = target.value.trim() || 'New heist';
       if (target.dataset.stationName) setStations(renameStation(getStations(), target.dataset.stationName, target.value));
     });
     form.addEventListener('keydown', (event) => {
@@ -406,6 +525,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         const changed = Object.fromEntries(Object.entries(typed)
           .map(([name, text]) => [name, text.trim().replace(/\s+/g, ' ')])
           .filter(([name, text]) => text !== mine[name]));
+        const heists = live ? heistChanges(form) : [];
         if (live) {
           const costs = costsIn(form).filter((cost) => cost.name || cost.amount !== '');
           if (costs.some((cost) => !cost.name || !(cost.amount > 0))) throw new SyncError('costs');
@@ -420,12 +540,14 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         if (live && connection.url === saved.url && connection.key === saved.key) {
           // Nothing to connect, so this also works offline.
           Object.entries(changed).forEach(([name, text]) => setMine(name, text));
+          heists.forEach(([id, heist]) => noteHeist(id, heist));
           close(true);
           return;
         }
         buttons.forEach((b) => { b.disabled = true; });
         submit.textContent = 'Connecting…';
         await connect(connection, changed);
+        heists.forEach(([id, heist]) => noteHeist(id, heist)); // sent with the next sync, when this closes
         close(true);
       } catch (error) {
         if (!(error instanceof SyncError)) console.error(error);

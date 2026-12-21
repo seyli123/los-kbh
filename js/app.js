@@ -8,6 +8,9 @@ import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleare
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
+import { hidePayday } from './effects.js';
+import { heistBadge, closeBoard, closeMoment, isBoardOpen, isMomentOpen, nextMoment, openBoard, openMoment, refreshBoard } from './heist-screen.js';
+import { prepId } from './heist.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
@@ -36,7 +39,7 @@ import { allDone, complete, drop, getLastPosition, isDone, isPayment, kindOf, op
 import { swipeDown } from './swipe.js';
 import { getCached, getSettings, getSlept, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
-import { addSalary, getLog, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } from './wallet.js';
+import { addSalary, addToTake, correctTake, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, undoEntry } from './wallet.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -109,6 +112,7 @@ function renderHud() {
   }
   if (state.tab === 'character') renderCharacter({ level, missions: state.missions });
   refreshCash({ synced: lastSync() });
+  refreshBoard();
   renderTrip();
   renderPill();
 }
@@ -180,7 +184,7 @@ function renderPill() {
   render(element, says.action ? html`<button type="button" data-act="${says.action}">${text}</button>` : html`<p>${text}</p>`);
 }
 
-function act(action) {
+function act(action, { step } = {}) {
   if (action === 'retry') syncNow();
   else if (action === 'settings') changeSettings();
   else if (action === 'radio-settings') changeSettings({ at: 'radio-settings' });
@@ -208,12 +212,21 @@ function act(action) {
   else if (action === 'cash-vault') enterAmount('vault');
   else if (action === 'cash-undo') undoCash();
   else if (action === 'prompt-close') closePrompt();
+  else if (action === 'heist') openBoard();
+  else if (action === 'heist-close') closeBoard();
+  else if (action === 'heist-plan') changeSettings({ at: 'heist-settings' });
+  else if (action === 'heist-add') enterTake('extra');
+  else if (action === 'heist-correct') enterTake('take');
+  else if (action === 'heist-fund') enterTake('cut');
+  else if (action === 'heist-step') tickStep(step);
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askBoss(); askRecap(); askInvites(); askSalary(); }
+  else if (action === 'cleared-nice') { closeCleared(); askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); }
   else if (action === 'last-recap') showLastRecap();
 }
 
 /* ---------- My real cash, see cash-screen.js ---------- */
+
+const isScreenOpen = () => isCashOpen() || isBoardOpen();
 
 async function enterAmount(kind, options) {
   const amount = await askAmount(kind, options);
@@ -225,6 +238,57 @@ async function enterAmount(kind, options) {
 function afterCash() {
   if (isLive()) syncNow();
   showMissions(); // a monthly payment can be back on the list
+}
+
+/* ---------- Heists, see heist.js and heist-screen.js ---------- */
+
+// Puts something in the take, corrects it, or funds a payday that has no transfer of its own.
+async function enterTake(kind) {
+  const now = getHeistNow();
+  if (!now) return;
+  // From the banner of a salary that came early, the payday is still to come.
+  const payday = now.toFund || now.next;
+  hidePayday();
+  const answer = await askAmount(kind, { value: { take: now.take, cut: now.heist.cut || null }[kind] ?? null });
+  if (answer === null) return;
+  if (kind === 'extra') addToTake(answer.amount, answer.note);
+  else if (kind === 'take') correctTake(answer);
+  else if (payday) fundHeist(payday, answer);
+  afterCash();
+  if (!isLive()) askHeist(); // or after the sync
+}
+
+// A step on the board is a mission, also when it isn't on the list yet.
+function tickStep(id) {
+  const step = stepOf(id);
+  if (!step || step.done) return; // the demo's done one stays
+  const m = find(id);
+  if (step.isDone) { unstep(id); return; }
+  if (isDone(id)) undo(id); // I dropped it when it was a cold case
+  else if (m && !m.upcoming) { toggle(id); return; }
+  const mission = { ...(m || { category: 'other', reward: CATEGORIES.other.reward, payment: Boolean(step.estimate) }), id, overdue: Boolean(step.due) && step.due < characterDay() };
+  const statsBefore = getStats();
+  complete(mission);
+  notePrep(step);
+  afterChange([id]);
+  showMissions();
+  showBanner('Mission passed', step.title, raisedStat(mission, statsBefore));
+}
+// Open again, and what it cost is out of the take. The script doesn't finish it by itself again.
+function unstep(id) {
+  for (const entry of getLog()) if (!entry.undone && entry.mission === id) undoEntry(entry.id);
+  undo(id);
+  hideBanner();
+  afterChange([id]);
+  showMissions();
+}
+
+// TARGET HIT, HEIST COMPLETE or HEIST OVER, once. Also over the board, because that's where the take changes.
+function askHeist() {
+  const moment = nextMoment(isFree() && (!isCashOpen() || isBoardOpen()) && !state.syncing);
+  if (!moment) return;
+  closeCard();
+  openMoment(moment, { closed: () => { renderHud(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
 }
 
 // One that I pay myself is a mission too, also when it isn't on the list yet.
@@ -254,6 +318,7 @@ function undoCash() {
   if (!latest) return;
   if (latest.kind === 'paid') { unpay(latest.id); return; }
   if (latest.kind === 'clear') { unclear(latest.id); return; }
+  if (latest.kind === 'prep') { unstep(latest.mission); return; }
   undoEntry(latest.id);
   afterCash();
 }
@@ -263,6 +328,7 @@ function undoCash() {
 function unclear(id) {
   const entry = getLog().find((e) => e.id === id);
   if (!entry || entry.undone) return;
+  if (entry.mission.startsWith('heist-')) { unstep(entry.mission); return; }
   undoEntry(id);
   undo(entry.mission);
   afterChange([entry.mission]);
@@ -272,7 +338,7 @@ const clearOf = (m) => getLog().find((e) => e.kind === 'clear' && !e.undone && m
 
 // What finished by itself while I was away, after a sync. Once, and before other questions.
 function askCleared() {
-  if (!isFree() || isCashOpen() || state.syncing) return;
+  if (!isFree() || isScreenOpen() || state.syncing) return;
   const clears = unseenClears();
   if (clears.length) showCleared(clears);
 }
@@ -282,7 +348,7 @@ function askCleared() {
 // The first time I open the app after Sunday at 20:00, or later: last week's recap. After "Payments cleared",
 // before the job offers. CONTINUE, and it never shows again.
 function askRecap() {
-  if (!isFree() || isCashOpen() || state.syncing) return;
+  if (!isFree() || isScreenOpen() || state.syncing) return;
   if (isLive() && !getCached()?.log) return; // nothing to tell yet
   const monday = dueWeek();
   if (!monday) return;
@@ -311,7 +377,7 @@ function weekRecap(monday) {
   const { days } = myDays();
   return recapOf({
     monday, days, week: starsOf(monday, sent.weeks), starsNow: starLevel(), overdueNow: overduePayments(monday),
-    entries: getLog(), past: pastRecaps(),
+    entries: getLog(), heists: getHeists(), past: pastRecaps(),
   });
 }
 
@@ -353,7 +419,7 @@ function renderBossSheet(boss) {
 // Once a day, when it's beaten: right away when I beat it here, or after a sync when it was beaten by a payment,
 // in another browser, or while the app was closed. After "Payments cleared", before the recap.
 function askBoss() {
-  if (!isFree() || isCashOpen() || state.syncing) return;
+  if (!isFree() || isScreenOpen() || state.syncing) return;
   const boss = bossState();
   if (boss.kind === 'beaten' && read(bossSeenKey()) !== boss.boss.date) showBossDefeated();
 }
@@ -369,7 +435,7 @@ function showBossDefeated() {
   openDefeated({
     title: m?.title || 'Today’s boss', at: boss.at, record: recordText(record(myDays().days, characterDay())),
     star: wantedLevel(state.missions) > 0,
-  }, { closed: () => { renderHud(); askRecap(); askInvites(); askSalary(); askSleep(); } });
+  }, { closed: () => { renderHud(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
 }
 
 // At 22:00 it's over: the card, the skull and the line under the title go. The clock on the card goes on.
@@ -391,7 +457,7 @@ setInterval(() => {
 // New invites, and a maybe whose time has come, when I open the app: after "Payments cleared", before
 // anything else.
 function askInvites() {
-  if (!isFree() || isCashOpen() || state.syncing) return;
+  if (!isFree() || isScreenOpen() || state.syncing) return;
   const due = dueNow();
   if (due.length) openInvites(due);
 }
@@ -463,6 +529,7 @@ useSafehouse({
     renderHud();
     askCleared();
     askBoss();
+    askHeist();
     askRecap();
     askInvites();
     askSalary();
@@ -560,7 +627,7 @@ function row(m) {
   return html`
     <li class="row ${done && 'done'} ${isWanted(m) && 'overdue'} ${isFaded(m) && 'faded'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
       <button type="button" class="row-main" data-open="${m.id}">
-        <span class="disc">${svg(iconOf(m), 20, 2.2)}</span>
+        <span class="disc">${svg(iconOf(m), 20, 2.2)}${m.heist && heistBadge()}</span>
         <span class="row-text">
           <span class="row-title">${m.title}</span>
           ${m.upcoming && html`<span class="row-when row-day">${countdown(m)}</span>`}
@@ -629,6 +696,7 @@ function openCard(id) {
     ${m.leave && html`<p class="card-countdown">${leaveText(m)}</p>`}
     <p class="card-when ${isWanted(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
     ${m.via && html`<p class="card-via">${m.via}</p>`}
+    ${m.heist && html`<button type="button" class="card-heist" data-act="heist">${svg('mask', 15, 2.4)}Prep for ${m.heist}</button>`}
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
     <div class="card-facts">
       ${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}
@@ -755,7 +823,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen() && !isMomentOpen()
   && !isSafehouseOpen() && !isRecording()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
@@ -763,7 +831,7 @@ const isFree = () => isClear() && !document.hidden;
 // When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
 function askSleep() {
   const now = new Date();
-  if (!isLive() || !isFree() || isCashOpen() || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
+  if (!isLive() || !isFree() || isScreenOpen() || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
   if (read(ASKED_KEY) === characterDay() || getStats().hours) return;
   write(ASKED_KEY, characterDay());
   state.selectedId = SLEEP;
@@ -826,11 +894,12 @@ function toggle(id, { arrived = false } = {}) {
   // Two browsers can have finished it under different ids, so undo all of them.
   const changed = wasDone ? m.ids.filter(isDone) : [id, ...reminders];
   const payment = m.ids.map(paymentOf).find(Boolean);
+  const step = m.ids.map(stepOf).find(Boolean);
   const clear = wasDone && clearOf(m);
   const isBoss = !wasDone && activeBoss()?.mission === m;
   const wasBeaten = wasDone && isBeaten(m);
-  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); }
-  else { if (payment) notePaid(payment); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
+  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); if (step) undoEntry(prepId(step.mission)); }
+  else { if (payment) notePaid(payment); if (step) notePrep(step); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
@@ -1055,6 +1124,7 @@ async function syncNow() {
   showMissions();
   askCleared();
   askBoss();
+  askHeist();
   askRecap();
   askInvites();
   askSalary();
@@ -1070,6 +1140,7 @@ async function changeSettings(options) {
   closeRecap();
   closeWheel();
   closeMorning();
+  closeMoment();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
@@ -1109,7 +1180,7 @@ let lastTouch = 0;
 for (const type of ['pointerdown', 'pointermove']) {
   document.addEventListener(type, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
 }
-const isBusy = () => !isClear() || isCashOpen() || Date.now() - lastTouch < 1500;
+const isBusy = () => !isClear() || isScreenOpen() || Date.now() - lastTouch < 1500;
 
 // Switches by itself as soon as I'm not in the middle of something. Until then, there's a pill.
 function offerUpdate() {
@@ -1141,14 +1212,14 @@ app.addEventListener('click', (event) => {
   else if (action === 'slept') slept(Number(hours));
   else if (payId) pay(payId);
   else if (clearId) unclear(clearId);
-  else if (action) act(action);
+  else if (action) act(action, target.dataset);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
   if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
-  if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Past the portrait, the stats would run through the title.
@@ -1230,7 +1301,7 @@ async function start() {
   else explainLocation();
   recoverNight(); // a night that the app didn't see end
   if (!firstRun) syncNow(); // connecting has just done that
-  if (!isLive()) { askBoss(); askRecap(); askInvites(); } // the demo has no sync to wait for
+  if (!isLive()) { askBoss(); askHeist(); askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();
   const connected = await spotify;
   startRadio();

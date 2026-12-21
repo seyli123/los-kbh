@@ -153,6 +153,14 @@ export const CASH = {
   shownPurchases: 8,
 };
 
+// Heists: big savings goals, see heist.js. MAX_HEISTS and MAX_STEPS in Code.gs are the same.
+export const HEIST = {
+  most: 6,          // that aren't over
+  steps: 12,        // prep steps in one
+  fundDays: 20,     // a payday can be funded this long after it
+  mostLabels: 8,    // months under the bar
+};
+
 // The weekly recap, "Mission passed": the week is Monday to Sunday, and it's over on Sunday at `endsAt` in
 // Copenhagen. The targets of the six objectives; the gym's is CHARACTER.gymGoal. See recap.js.
 export const RECAP = {

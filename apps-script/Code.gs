@@ -30,7 +30,7 @@ const DEBT_DAYS = 180;            // debts don't fade; this only keeps the stora
 const UPCOMING_DAYS = 7;
 // What can be paid or decided early becomes a mission this many days before: these kinds of
 // emails, and these categories from anywhere.
-const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3 };
+const SHOW_DAYS_BEFORE = { bill: 3, debt: 3, payment: 3, renewal: 3, prep: 3 };
 const EARLY_CATEGORIES = { bill: 3, debt: 3, subscription: 3 };
 // A reminder this many days overdue becomes a cold case. Those only raise the wanted level
 // when they are debts.
@@ -75,6 +75,11 @@ const CLEAR_KR = 2;               // a purchase pays a mission when the amounts 
 const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
 const SAME_BUY_MINUTES = 15;      // a Wallet purchase and a Revolut payment of the same amount and store, this close, are one
 const SAME_BUY_ANY_NAME = 3;      // and this close, also when the names don't fit
+// Heists, my big savings goals, see "Heists"
+const MAX_HEISTS = 6;             // that aren't over
+const MAX_STEPS = 12;             // prep steps in one
+const STEP_PART = 0.25;           // a purchase can be this much more or less than what I guessed for a step
+const CUT_DAYS = 5;               // a cut this many days after payday is still on time
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -200,6 +205,7 @@ const BRAIN = {
 // come back in every answer. &costs= are my monthly payments and &money= the changes of my cash, both as
 // JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, tapped in the app, or recorded
 // in the safehouse with &sleepBy=rec. A recorded night wins from Apple Health and a tap; Health wins from a tap.
+// &heist= is one heist that I changed in the settings, as JSON, see "Heists".
 // &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params, usedBy) => {
@@ -212,8 +218,10 @@ function doGet(e) {
     if (slept) saveSleep_(slept[1], Number(slept[2]), params.sleepBy === 'rec' ? 'rec' : 'tap');
     if (params.money) saveMoney_(params.money);
     if (params.invite) saveInvites_(params.invite);
+    if (params.heist) saveHeist_(params.heist, today);
     noteDay_(today);
     chargeCosts_(today);
+    noteHeists_(today);
     noteWeek_(today);
     const data = loadAll_();
     const missions = buildMissions_(data, today);
@@ -221,12 +229,12 @@ function doGet(e) {
     const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones on today's list, and what counted today.
     const ids = new Set(missions.concat(upcoming).reduce((all, m) => all.concat(m.id, m.aliases), []));
-    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || id.startsWith('pay-') || (d.kind && day_(new Date(d.at)) === today)));
+    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || /^(pay|heist)-/.test(id) || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) },
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) }, heists: data.heists,
     }, data.mine, count_(missions, data.done, pardon_(data, today)));
   });
 }
@@ -454,6 +462,7 @@ function refresh() {
     forgetOldDone_();
     forgetOldInvites_();
     chargeCosts_(today_());
+    noteHeists_(today_());
     noteBossNow_(today_()); // before the week, so Sunday's stars have the pardon
     noteWeek_(today_());
     forgetOldMoney_(today_());
@@ -509,6 +518,7 @@ function checkSetup() {
     const next = paydays_(today_()).find((day) => day > today_());
     return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves`;
   });
+  check('Heists', () => heistSummary_(today_()));
   check('Revolut', () => bankSummary_(today_()));
   check('Messages', () => chatSummary_(today_()));
   check('Invites', () => inviteSummary_(today_()));
@@ -711,6 +721,7 @@ function loadAll_() {
     days: daysFrom_(all),
     costs: readCosts_(all[PRIVATE.costs]),
     money: moneyFrom_(all),
+    heists: heistsFrom_(all),
     images: Object.fromEntries(IMAGES.filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
@@ -744,7 +755,7 @@ function readDone_(value) {
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay|heist)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -1252,6 +1263,13 @@ function moveImages_() {
 //   clear   a payment mission that finished by itself: "clear-<mission id>", with { mission, via, late,
 //           charge }. via is "purchase" or "revolut" (a purchase paid it, so it takes nothing off) or "receipt"
 //           (an email). Only a receipt with `charge` takes its amount off. See recordClears_
+// And four about a heist, with its id as `heist`. Together they are its take, see "Heists":
+//   cut     a payday's part, "cut-<heist>-<payday>". It comes off what I can spend
+//   extra   something I added myself, with my note as the name. That comes off too
+//   correction  I set the take to an exact amount: the difference, also below 0. Only the take changes
+//   prep    what a prep step cost, "prep-<mission id>". The purchase took it off already, so this takes nothing
+//           off. With `pocket` I paid it from the savings, so it doesn't add to the take either; `back` then gives
+//           back what the purchase took, because the cut had taken that money before
 // Undoing one only marks it, so a purchase that is sent again, or a monthly payment, doesn't come back.
 const MONEY = 'money:';
 function moneyFrom_(all) {
@@ -1262,32 +1280,42 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
     mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
+    heist: heist || undefined, pocket: pocket || undefined, back: back || undefined,
   }));
 }
 
 // The app's changes. It sends them again until it gets an answer, so each has its own id. What isn't
 // right is left out: the app can't do anything about it either.
-const FROM_APP = { money: ['salary', 'set', 'vault'], pay: ['paid'] };
+const FROM_APP = { money: ['salary', 'set', 'vault', 'extra', 'correction'], pay: ['paid'], cut: ['cut'], prep: ['prep'] };
+const OF_HEIST = ['cut', 'extra', 'correction', 'prep'];
 function saveMoney_(text) {
   let changes;
   try { changes = JSON.parse(text); } catch (error) { return; }
   if (!Array.isArray(changes)) return;
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
-    const { id, at, kind, amount, name, from, undone } = change || {};
-    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear)-[\w-]{1,70}$/) || [];
+    const { id, at, kind, amount, name, from, undone, heist, mission, pocket } = change || {};
+    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep)-[\w-]{1,70}$/) || [];
     if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
       const saved = readMoney_(id, props.getProperty(MONEY + id));
       if (saved) putMoney_(id, Object.assign(saved, { undone: true }));
       return;
     }
-    const isAmount = typeof amount === 'number' && amount >= 0 && amount < 1e8;
+    const isAmount = typeof amount === 'number' && (amount >= 0 || kind === 'correction') && Math.abs(amount) < 1e8;
     if (!(FROM_APP[prefix] || []).includes(kind) || !isAmount || isNaN(Date.parse(at))) return;
+    if (OF_HEIST.includes(kind)) {
+      if (!isHeistId_(heist) || (kind === 'prep' && id !== prepId_(mission))) return;
+      // What the script counted itself, from a purchase or on payday, is more exact than the app's guess
+      const saved = readMoney_(id, props.getProperty(MONEY + id));
+      if (saved && !saved.undone && ['cut', 'prep'].includes(kind)) return;
+      putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 70), heist, mission: kind === 'prep' ? mission : null, pocket: kind === 'prep' && Boolean(pocket) });
+      return;
+    }
     const isDay = /^\d{4}-\d\d-\d\d$/.test(from) && !isNaN(Date.parse(from));
     putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 40), from: kind === 'salary' && isDay ? from : null });
   });
@@ -1544,13 +1572,16 @@ function forgetOldMoney_(today) {
   const start = last(['salary', 'set']);
   const vault = last(['vault']);
   const oldest = [addDays_(today, -MONEY_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
-  entries.filter((m) => day_(new Date(m.at)) < oldest && m !== vault).forEach((m) => props.deleteProperty(MONEY + m.id));
+  // The take of a heist goes back to its first day
+  const heists = heistsFrom_(props.getProperties()).filter((h) => !h.over).map((h) => h.id);
+  entries.filter((m) => day_(new Date(m.at)) < oldest && m !== vault && !heists.includes(m.heist)).forEach((m) => props.deleteProperty(MONEY + m.id));
 }
 
 /* ---------- Payments that finish by themselves ---------- */
 
-// A bill, a debt or a failed payment. Finishing one raises Respect: by 3, or by 5 when it was overdue.
-const isPaymentItem_ = (item) => FAMILY[item.kind] === 'payment' || ['bill', 'debt'].includes(item.category);
+// A bill, a debt or a failed payment, or a heist's prep step that costs something. Finishing one raises Respect: by 3,
+// or by 5 when it was overdue.
+const isPaymentItem_ = (item) => FAMILY[item.kind] === 'payment' || ['bill', 'debt'].includes(item.category) || Boolean(item.heist && item.amount);
 const clearId_ = (missionId) => `clear-${missionId}`;
 
 // Who wants the money. Older items don't have `store`, but their title does.
@@ -1614,24 +1645,197 @@ function clearByPurchase_(buy, via) {
   const props = PropertiesService.getScriptProperties();
   const all = props.getProperties();
   // A receipt came first: this is the same payment, so that one takes nothing off any more.
-  const receipt = moneyFrom_(all).find((m) => m.kind === 'clear' && m.via === 'receipt' && m.charge && !m.undone
+  const receipt = moneyFrom_(all).find((m) => m.kind === 'clear' && m.via === 'receipt' && (m.charge || String(m.mission).startsWith('heist-')) && !m.undone
     && samePayment_(m, buy.name, buy.amount, buy.at));
-  if (receipt) { putMoney_(receipt.id, Object.assign(receipt, { charge: false })); return null; }
+  if (receipt) {
+    putMoney_(receipt.id, Object.assign(receipt, { charge: false }));
+    const prep = readMoney_(prepId_(receipt.mission), all[MONEY + prepId_(receipt.mission)]);
+    if (prep && prep.pocket && !prep.undone) putMoney_(prep.id, Object.assign(prep, { back: true }));
+    return null;
+  }
   const data = loadAll_();
   const ids = (item) => [item.id].concat(item.aliases || []);
-  const open = currentItems_(data, today_()).filter((item) => !item.cleared && isPaymentItem_(item)
-    && ids(item).some((id) => /^(mail|chat)-/.test(id)) && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)])
-    && sameStore_(storeOf_(item), buy.name));
+  const left = currentItems_(data, today_()).filter((item) => !item.cleared && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
+  const open = left.filter((item) => isPaymentItem_(item) && ids(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name));
   const near = open.filter((item) => kronerOrNull_(item.cost) === null || Math.abs(kronerOrNull_(item.cost) - buy.amount) <= CLEAR_KR);
   const exact = near.filter((item) => kronerOrNull_(item.cost) !== null);
-  const list = exact.length ? exact : near;
+  // A heist's step only has my guess of the amount, so an exact one goes first.
+  const steps = left.filter((item) => stepFits_(item, buy.name, buy.amount) && !near.includes(item));
+  const list = exact.length ? exact : near.concat(steps);
   if (list.length !== 1) return null;
   const item = list[0];
   const late = isOverdue_(item, day_(new Date(buy.at)));
-  const store = storeOf_(item) || buy.name;
+  const store = (!item.heist && storeOf_(item)) || buy.name;
   putMoney_(clearId_(item.id), { at: buy.at, kind: 'clear', amount: buy.amount, name: store, mission: item.id, via: via || 'purchase', late });
+  if (item.heist) putPrep_(item, buy.at, buy.amount, true);
   if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${buy.at} 0 ${late ? 'paylate' : 'pay'}`);
   return store;
+}
+
+/* ---------- Heists ---------- */
+
+// My big savings goals. One property per heist, "heist:<id>", so two browsers can change two of them:
+//   { name, target, deadline, cut, autoCut, autoSince, steps: [{ id, title, due, estimate, pocket }], created, started, over }
+// target and cut are kroner, and cut is for every payday. With autoCut I have a recurring transfer, so the script
+// counts it by itself, for the paydays after `autoSince`. The first one that isn't over is the active one, since the
+// day `started`; the others wait. `over` is how it ended: { kind: "complete" or "over", day, take, steps, of, onTime, cuts }.
+// The take isn't kept here: it's the sum of the entries with this heist in "My cash". Whether a step is done isn't
+// either: every step is a mission, "heist-<heist>-<step>", and is finished like any other. js/heist.js has the same sums.
+const HEIST = 'heist:';
+const isHeistId_ = (id) => typeof id === 'string' && /^[a-z0-9]{4,16}$/.test(id);
+const stepMission_ = (heist, step) => `heist-${heist.id}-${step.id}`;
+const prepId_ = (missionId) => `prep-${missionId}`;
+const isDay_ = (day) => /^\d{4}-\d\d-\d\d$/.test(day) && !isNaN(Date.parse(day));
+
+function heistsFrom_(all) {
+  return Object.keys(all).filter((k) => k.startsWith(HEIST)).map((k) => {
+    try { return Object.assign({ id: k.slice(HEIST.length) }, JSON.parse(all[k])); } catch (error) { return null; }
+  }).filter(Boolean).sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : 1));
+}
+function putHeist_(heist) {
+  const kept = Object.assign({}, heist);
+  delete kept.id;
+  PropertiesService.getScriptProperties().setProperty(HEIST + heist.id, stored_(kept));
+}
+
+// From the app's settings: one heist, or { id, gone: true }. One that is over can only be removed. What the script
+// keeps itself (started, over, autoSince) isn't taken from the app. Never log any of it.
+function saveHeist_(text, today) {
+  let sent;
+  try { sent = JSON.parse(text); } catch (error) { return; }
+  const { id, gone, name, target, deadline, cut, autoCut, steps, created } = sent || {};
+  if (!isHeistId_(id)) return;
+  const props = PropertiesService.getScriptProperties();
+  if (gone) { props.deleteProperty(HEIST + id); return; }
+  const heists = heistsFrom_(props.getProperties());
+  const before = heists.find((h) => h.id === id);
+  const isKroner = (n) => typeof n === 'number' && n > 0 && n < 1e8;
+  if ((before && before.over) || !clean_(name) || !isKroner(target) || !isDay_(deadline)) return;
+  if (!before && (deadline <= today || heists.filter((h) => !h.over).length >= MAX_HEISTS)) return;
+  putHeist_({
+    id, name: clean_(name, 40), target: ore_(target), deadline, cut: isKroner(cut) ? ore_(cut) : 0, autoCut: Boolean(autoCut),
+    autoSince: !autoCut ? undefined : before && before.autoCut ? before.autoSince : today,
+    steps: (Array.isArray(steps) ? steps : []).filter((s) => s && isHeistId_(s.id) && clean_(s.title)).slice(0, MAX_STEPS).map((s) => ({
+      id: s.id, title: clean_(s.title, 70), due: isDay_(s.due) ? s.due : undefined, estimate: isKroner(s.estimate) ? ore_(s.estimate) : undefined, pocket: s.pocket ? true : undefined,
+    })),
+    created: before ? before.created : new Date(isNaN(Date.parse(created)) ? Date.now() : Math.min(Date.parse(created), Date.now())).toISOString(),
+    started: before ? before.started : undefined,
+  });
+}
+
+// The take: everything that was put in, minus what I corrected. A step paid from the savings was in it already.
+const takeOf_ = (entries, heistId) => ore_(entries.filter((m) => m.heist === heistId && !m.undone && !m.pocket).reduce((sum, m) => sum + m.amount, 0));
+
+// The paydays after `after` and before the deadline, until `until`. Not the one of the deadline itself.
+function heistPaydays_(heist, after, until) {
+  const months = (Number(until.slice(0, 4)) - Number(after.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(after.slice(5, 7));
+  return months < 0 ? [] : monthsAround_(after, 0, months).map(([year, month]) => paydayIn_(year, month))
+    .filter((day) => day > after && day <= until && day < heist.deadline);
+}
+
+// The active heist: counts the cuts that went by themselves, and ends it. Then the next one starts.
+function noteHeists_(today) {
+  const props = PropertiesService.getScriptProperties();
+  const waiting = heistsFrom_(props.getProperties()).filter((h) => !h.over);
+  if (!waiting.length) return;
+  const trips = trips_(load_('shortcut', { reminders: [], events: [] }), today, true);
+  for (let i = 0; i < waiting.length; i++) {
+    const heist = waiting[i];
+    if (!heist.started) { heist.started = today; putHeist_(heist); }
+    if (heist.autoCut && heist.cut) {
+      const after = heist.autoSince > heist.started ? heist.autoSince : heist.started;
+      heistPaydays_(heist, after, today).filter((day) => !props.getProperty(`${MONEY}cut-${heist.id}-${day}`)).forEach((day) => {
+        // From the start of payday, like the salary, so it comes off the new one also when I enter that later.
+        putMoney_(`cut-${heist.id}-${day}`, { at: new Date(momentOf_(day, '00:00')).toISOString(), kind: 'cut', amount: heist.cut, heist: heist.id });
+      });
+    }
+    heist.over = heistEnd_(heist, props.getProperties(), trips, today);
+    if (!heist.over) return;
+    putHeist_(heist);
+  }
+}
+
+// With the target in, it's complete on the deadline, or when a trip over that day begins. Without it, there is
+// time until the end of the deadline, and then it's just over. undefined while it goes on.
+function heistEnd_(heist, all, trips, today) {
+  const entries = moneyFrom_(all);
+  const take = takeOf_(entries, heist.id);
+  const isHit = take >= heist.target;
+  const isAway = trips.some((t) => t.from <= today && t.from <= heist.deadline && t.to >= heist.deadline);
+  if (!(today > heist.deadline || (isHit && (isAway || today === heist.deadline)))) return undefined;
+  const isStepDone = (step) => { const done = all[DONE + stepMission_(heist, step)]; return Boolean(done) && !readDone_(done).dropped; };
+  const paydays = heist.cut ? heistPaydays_(heist, heist.started, today) : [];
+  const isOnTime = (day) => entries.some((m) => m.id === `cut-${heist.id}-${day}` && !m.undone && day_(new Date(m.at)) <= addDays_(day, CUT_DAYS));
+  return { kind: isHit ? 'complete' : 'over', day: today, take, steps: heist.steps.filter(isStepDone).length, of: heist.steps.length, onTime: paydays.filter(isOnTime).length, cuts: paydays.length };
+}
+
+// The prep steps of the active heist, as errands. The words of the title decide the category and the place, like
+// with a reminder. Each is there from 3 days before its day, or right away without one.
+function heistItems_(data) {
+  const heist = (data.heists || []).find((h) => !h.over);
+  return !heist ? [] : heist.steps.map((step) => {
+    const item = describe_({ title: step.title }, BRAIN.reminder(step.title, ''));
+    return Object.assign(item, {
+      id: stepMission_(heist, step), kind: 'prep', source: 'heist', heist: heist.id, heistName: heist.name, pocket: Boolean(step.pocket),
+      date: step.due || null, time: null, created: heist.started || null,
+      cost: step.estimate ? `≈ ${money_(step.estimate, 'kr')}` : item.cost, amount: step.estimate || null,
+    });
+  });
+}
+
+// Whether this payment is for this step: all words of the store are in the step's title, and the amount is about what
+// I guessed. Without a guess there is nothing to check it with, so then I finish it myself.
+function stepFits_(item, store, amount) {
+  if (!item.heist || !item.amount) return false;
+  const words = storeWords_(store).filter((w) => !REGION.includes(w));
+  const title = storeWords_(item.title);
+  const name = words.join('');
+  const isNamed = name.length >= 3 && (words.every((w) => title.includes(w)) || (name.length >= 6 && title.join('').includes(name)));
+  return isNamed && (!amount || Math.abs(item.amount - amount) <= Math.max(CLEAR_KR, item.amount * STEP_PART));
+}
+
+// What the step cost goes in the take, once. `isTaken`: a purchase took it off my cash.
+function putPrep_(item, at, amount, isTaken) {
+  if (!amount) return;
+  putMoney_(prepId_(item.id), { at, kind: 'prep', amount, name: item.title, heist: item.heist, mission: item.id, pocket: item.pocket, back: item.pocket && isTaken });
+}
+
+// A receipt in my email finishes the step of its store, like recordClears_ does for a payment mission. Only
+// new ones, and not one about a payment that finished something already.
+function recordStepReceipts_(closers) {
+  const receipts = closers.filter((c) => c.store && c.closes.includes('payment'));
+  if (!receipts.length) return;
+  const props = PropertiesService.getScriptProperties();
+  receipts.forEach((c) => {
+    const all = props.getProperties();
+    const data = loadAll_();
+    const heist = data.heists.find((h) => !h.over);
+    if (!heist || day_(new Date(c.at)) < (heist.started || today_())) return;
+    const at = new Date(c.at).toISOString();
+    const amount = kronerOrNull_(c.cost);
+    const isKnown = data.money.some((m) => m.kind === 'clear' && !m.undone && sameStore_(m.name, c.store) && Math.abs(Date.parse(m.at) - c.at) <= SAME_PAYMENT_DAYS * 86400000
+      && (!amount || Math.abs(m.amount - amount) <= CLEAR_KR));
+    const fits = isKnown ? [] : currentItems_(data, today_()).filter((item) => stepFits_(item, c.store, amount)
+      && ![item.id].concat(item.aliases || []).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
+    if (fits.length !== 1) return;
+    const [item] = fits;
+    const paid = amount || item.amount || 0;
+    const isBought = data.money.some((m) => m.kind === 'buy' && !m.undone && samePayment_(m, c.store, paid, at));
+    const late = isOverdue_(item, day_(new Date(c.at)));
+    // From the savings, it never comes off what I can spend. Without an amount in the email, nobody knows how much.
+    putMoney_(clearId_(item.id), { at, kind: 'clear', amount: paid, name: c.store, mission: item.id, via: 'receipt', late, charge: Boolean(amount) && !isBought && !item.pocket });
+    putPrep_(item, at, paid, isBought);
+    props.setProperty(DONE + item.id, `${at} 0 ${late ? 'paylate' : 'pay'}`);
+  });
+}
+
+// For checkSetup, without names or amounts, because Google keeps logs
+function heistSummary_(today) {
+  const { heists, money } = loadAll_();
+  const open = heists.filter((h) => !h.over);
+  if (!heists.length) return 'none yet. Plan one in the app, under Settings';
+  const cuts = open.length ? money.filter((m) => m.kind === 'cut' && m.heist === open[0].id && !m.undone).length : 0;
+  return `${open.length ? `1 active, ${cuts} ${cuts === 1 ? 'cut' : 'cuts'} so far, ${daysBetween_(today, open[0].deadline)} days left` : 'none active'}, ${Math.max(0, open.length - 1)} waiting, ${heists.length - open.length} over`;
 }
 
 /* ========== Messages ========== */
@@ -1926,7 +2130,7 @@ function inviteSummary_(today) {
 // { id, kind, source, category, title, date, time, place, address, cost, tip, bonus }
 // A known place also has { lat, lng, area }, and something with a plane, a train or a bus has
 // `travel`, see travelOf_.
-// kind is "todo" for a reminder, or a key of FAMILY. place is the text to show; address
+// kind is "todo" for a reminder, "prep" for a heist's prep step, or a key of FAMILY. place is the text to show; address
 // is the part of it that the app looks up for the map. Items from emails also have
 // { thread, org, at, received, value, code, moved }.
 
@@ -1964,6 +2168,7 @@ function currentItems_(data, today) {
   const job = jobOf_(data);
   const items = [
     ...costItems_(data, today), // first, so one that is also a reminder keeps this id
+    ...heistItems_(data),
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),
@@ -1991,6 +2196,7 @@ const leavesTheDayBefore_ = (item) => Boolean(item.travel && item.travel.departs
 function isExpired_(item, today) {
   // A meal I skipped is nobody's business: no star, and gone the next day.
   if (item.kind === 'todo') return item.category === 'meal' && Boolean(item.date) && item.date < today;
+  if (item.kind === 'prep') return false; // it goes with its heist
   if (item.kind === 'debt') return addDays_(item.received, DEBT_DAYS) < today;
   if (!item.date) return addDays_(item.received, FADE_DAYS) <= today;
   return addDays_(item.date, { bill: BILL_DAYS_AFTER, payment: FADE_DAYS }[item.kind] || 0) < today;
@@ -1999,11 +2205,11 @@ function isExpired_(item, today) {
 // Only chores can be overdue: reminders, and bills and debts that should have been paid.
 // An appointment whose time has passed is not.
 function isOverdue_(item, today) {
-  return ['todo', 'bill', 'debt'].includes(item.kind) && Boolean(item.date) && item.date < today;
+  return ['todo', 'prep', 'bill', 'debt'].includes(item.kind) && Boolean(item.date) && item.date < today;
 }
 
 // Reminders never go away by themselves, so the old ones get a chapter of their own.
-const isCold_ = (item, today) => item.kind === 'todo' && Boolean(item.date) && item.date < addDays_(today, -COLD_DAYS);
+const isCold_ = (item, today) => ['todo', 'prep'].includes(item.kind) && Boolean(item.date) && item.date < addDays_(today, -COLD_DAYS);
 
 function missionFromItem_(item, today) {
   const overdue = isOverdue_(item, today);
@@ -2035,6 +2241,7 @@ function missionFromItem_(item, today) {
     series: series_(item),
     source: item.source,
     via: item.via || null, // "WhatsApp · Robin", the only source the card shows
+    heist: item.heistName || null, // the heist it prepares
   };
 }
 
@@ -2499,6 +2706,7 @@ function scanMail_() {
   const clearsSince = saved.clearsSince || now;
   const inbox = readInbox_(since, fresh ? {} : saved, clearsSince);
   recordClears_(inbox.items);
+  recordStepReceipts_(inbox.closers.filter((c) => c.at >= Math.max(since, clearsSince)));
   save_('mail', {
     rules: RULES_VERSION,
     clearsSince,
@@ -2769,7 +2977,7 @@ function itemFromEmail_(mail, context) {
   const brand = senderName_(mail.from, subject, true); // who wants the money
   const isBike = BIKE.test(`${subject} ${mail.from}`);
   const amount = findBillAmount_(text);
-  const paid = () => ({ closes: ['payment'], cost: amount ? amount.text : null });
+  const paid = () => ({ closes: ['payment'], cost: amount ? amount.text : null, store: brand || null });
 
   /* Flights, trains and buses, also when the email is the receipt */
   const ride = !says_(FAILED, text, ONLY_IF) && !DEBT.test(subject) && rideFromEmail_(mail, subject, text);

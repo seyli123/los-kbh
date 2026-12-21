@@ -1,4 +1,5 @@
-import { dayOf, MEALS, startOf } from './character.js';
+import { addDays, dayOf, MEALS, startOf } from './character.js';
+import { paydaysBetween, stepMission } from './heist.js';
 import { plainPaydays } from './money.js';
 
 // Made-up missions at real Copenhagen streets. No personal data.
@@ -175,7 +176,16 @@ export function sampleMissions() {
   const hour = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Copenhagen', hour: '2-digit', hourCycle: 'h23' });
   const laundry = `sample-${today}-laundry`;
   const boss = hour >= '07' ? { date: dayOf(new Date()), id: laundry, ids: [laundry], rule: 'avoided', days: 3, status: 'picked' } : null;
-  return { missions: fresh(missions), upcoming: fresh(upcoming), invites: fresh(invites), trips, weeks, boss };
+  // The hotel of the demo's heist is a mission already, because its day is close.
+  const [heist] = sampleHeists();
+  const hotel = heist.steps.find((step) => step.id === 'hotel');
+  const step = {
+    id: stepMission(heist, hotel), title: hotel.title, category: 'other', chapter: 'anytime', heist: heist.name, payment: true,
+    time: null, area: null, place: null, lat: null, lng: null,
+    cost: '≈ 3.200 kr', tip: 'Check that it can be cancelled.',
+    reward: 150, overdue: false, dueDate: hotel.due, source: 'heist',
+  };
+  return { missions: [...fresh(missions), step], upcoming: fresh(upcoming), invites: fresh(invites), trips, weeks, boss };
 }
 
 // Four weeks of a made-up character, like `log` from the Apps Script: one week with three gym
@@ -204,6 +214,24 @@ export function sampleLog() {
   return { since: day(first), date: day(0), days };
 }
 
+// A made-up heist, like `heists` from the Apps Script. The day is in its id, so tomorrow's demo starts again.
+export function sampleHeists() {
+  const today = dayOf(new Date());
+  const heist = {
+    id: `demo${today.replaceAll('-', '')}`, name: 'The Lisbon Job', target: 18000, deadline: addDays(today, 124), cut: 2200, autoCut: true,
+    created: startOf(addDays(today, -80)), started: addDays(today, -80), autoSince: addDays(today, -80),
+    steps: [
+      { id: 'flights', title: 'Book the flights', estimate: 1450, done: true },
+      { id: 'hotel', title: 'Book the hotel', due: addDays(today, 2), estimate: 3200 },
+      { id: 'camera', title: 'Buy a camera bag', due: addDays(today, 60), estimate: 400, pocket: true },
+      { id: 'plan', title: 'Plan the getaway route', due: addDays(today, 100) },
+    ],
+  };
+  return [heist, {
+    id: `next${today.replaceAll('-', '')}`, name: 'The New Bike', target: 9000, deadline: addDays(today, 300), cut: 0, autoCut: false, created: startOf(today), steps: [],
+  }];
+}
+
 // A made-up month of cash, like `money` and `costs` from the Apps Script. Its ids have the day in them,
 // like the missions.
 export function sampleMoney() {
@@ -213,7 +241,7 @@ export function sampleMoney() {
   const at = (hours) => new Date(Date.parse(startOf(today)) - hours * 3600000).toISOString();
   const entry = (id, kind, amount, name, when, more) => ({ id: `${kind === 'buy' ? 'buy' : 'money'}-sample-${today}-${id}`, kind, amount, name, at: when, ...more });
   const entries = [
-    entry('start', 'salary', 9800, null, startOf(last), { from: last }),
+    entry('start', 'salary', 9800 + 2200, null, startOf(last), { from: last }),
     entry('vault', 'vault', 12500, null, startOf(last)),
     entry('1', 'buy', 1249, 'Bike shop', at(76.4)),
     entry('2', 'buy', 312.5, 'Supermarket', at(54.1)),
@@ -224,6 +252,13 @@ export function sampleMoney() {
     // That purchase paid a payment mission from an email, see clearByPurchase_ in Code.gs
     { id: `clear-sample-${today}-film`, kind: 'clear', amount: 79, name: 'Filmstream', mission: `mail-sample-${today}-film`, via: 'purchase', at: at(30.2) },
   ].filter((e) => e.kind !== 'buy' || e.at >= startOf(last));
+  // The take: a cut on every payday so far, the flights, and something extra
+  const [heist] = sampleHeists();
+  for (const payday of paydaysBetween(heist.started, addDays(today, 1))) entries.push({ id: `cut-${heist.id}-${payday}`, kind: 'cut', amount: heist.cut, at: startOf(payday), heist: heist.id });
+  entries.push(
+    { id: `prep-${stepMission(heist, heist.steps[0])}`, kind: 'prep', amount: 1450, name: 'Book the flights', at: startOf(addDays(today, -40)), heist: heist.id, mission: stepMission(heist, heist.steps[0]) },
+    entry('extra', 'extra', 350, 'Sold the old bike', startOf(addDays(last, -4)), { heist: heist.id }),
+  );
   const costs = [
     { id: 'friend', name: 'Pay back Robin', amount: 500, day: null, since: last },
     { id: 'music', name: 'Music', amount: 99, day: 8, since: last },

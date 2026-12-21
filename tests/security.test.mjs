@@ -49,7 +49,7 @@ test('text from outside only gets into the page through html``', () => {
     const sinks = [...code.matchAll(/\.innerHTML\s*=\s*(.*)/g)].map((m) => m[1]);
     if (file === 'js/html.js') assert.equal(sinks.length, 1);
     else if (file === 'js/map.js') {
-      const ours = ['`<span class="blip-dot">${icon(m.icon, m.faded ? 13 : 16, 2.4)}</span>`;', '`<span class="boss-zone"></span><span class="blip-dot">${skullSvg(\'#ff3b47\')}</span>`;'];
+      const ours = ['`<span class="blip-dot">${icon(m.icon, m.faded ? 13 : 16, 2.4)}</span>`;', '`<span class="boss-zone"></span><span class="blip-dot">${skullSvg(\'#ff3b47\')}</span>`;', "`${icon('mask', 11, 2.6)}`;"];
       assert.ok(sinks.every((s) => s.startsWith("'<svg ") || ours.includes(s)), sinks.join());
     }
     else assert.deepEqual(sinks, [], file);

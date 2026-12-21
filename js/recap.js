@@ -8,6 +8,7 @@
 import { addDays, bossRespect, dayOf, MEALS, momentOf, startOf } from './character.js';
 import { CHARACTER, RECAP } from './config.js';
 import { weekBosses } from './boss.js';
+import { weekHeist } from './heist.js';
 import { outgoing } from './money.js';
 import { read, write } from './storage.js';
 import { isLive } from './sync.js';
@@ -56,8 +57,8 @@ export const medalOf = (passed) => RECAP.medals.find((medal) => passed >= medal.
 // `days`: { "2026-12-14": { missions, gym, meals: ["breakfast", …], plans, pay, paylate, off } }
 // `week`: { start, end, overdue } from the script or this browser; what's missing comes from now:
 // `starsNow`, and `overdueNow`, the payments that are overdue now and were before Sunday.
-// `entries`: my cash's log. `past`: the recaps before, for "best week this month".
-export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0, entries = [], past = [], now = new Date() }) {
+// `entries`: my cash's log. `heists`: my savings goals. `past`: the recaps before, for "best week this month".
+export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0, entries = [], heists = [], past = [], now = new Date() }) {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const facts = dates.map((day) => ({ day, ...days[day] }));
   const sum = (key) => facts.reduce((n, f) => n + (f[key] || 0), 0);
@@ -132,6 +133,7 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
     respect: plans * CHARACTER.perPlan + onTime * CHARACTER.perPay + late * CHARACTER.perLatePay
       + dates.reduce((n, day) => n + bossRespect(days[day] || {}), 0),
     bosses: weekBosses(days, monday), // under the objectives, not one of them
+    heist: weekHeist({ heists, entries, from, to }), // and neither is this
     spent: Math.round(spending.reduce((n, e) => n + outgoing(e), 0)),
     spending: spending.map((e) => ({ label: e.name || 'Payment', value: kr(outgoing(e)) })),
     at: new Date(now).toISOString(),

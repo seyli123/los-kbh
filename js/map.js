@@ -143,7 +143,7 @@ export async function createMap(container, { start, onBlip, onBackground }) {
 
     setMissions(missions) {
       // Keep the blips that look the same; a sync can move or recolour the others.
-      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.landmark, m.invite, m.beside, m.boss, m.title, m.dayLabel]);
+      const look = (m) => JSON.stringify([m.lat, m.lng, m.category, m.icon, m.overdue, m.faded, m.landmark, m.invite, m.beside, m.boss, Boolean(m.heist), m.title, m.dayLabel]);
       const looks = new Map(missions.map((m) => [m.id, look(m)]));
       const before = new Set(blips.keys());
       for (const [id, blip] of blips) {
@@ -168,6 +168,12 @@ export async function createMap(container, { start, onBlip, onBackground }) {
         // The boss: a skull in a black disc, with the danger zone around it
         if (m.boss) element.innerHTML = `<span class="boss-zone"></span><span class="blip-dot">${skullSvg('#ff3b47')}</span>`;
         else element.innerHTML = `<span class="blip-dot">${icon(m.icon, m.faded ? 13 : 16, 2.4)}</span>`;
+        if (m.heist && !m.boss) { // a small mask on its corner
+          const badge = document.createElement('span');
+          badge.className = 'heist-badge';
+          badge.innerHTML = `${icon('mask', 11, 2.6)}`;
+          element.append(badge);
+        }
         if (m.dayLabel) {
           const day = Object.assign(document.createElement('span'), { className: 'blip-day', textContent: m.dayLabel });
           element.append(day);

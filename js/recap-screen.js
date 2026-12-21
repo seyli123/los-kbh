@@ -24,6 +24,7 @@ export const isRecapOpen = () => !box.hidden;
 
 const medalOf = (recap) => RECAP.medals.find((m) => m.id === recap.medal) || RECAP.none;
 const isMedal = (recap) => recap.medal !== RECAP.none.id;
+const signed = (n) => `${n < 0 ? '−' : '+'}${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
 const minus = (n) => `−${Math.round(n).toLocaleString('en-US')} kr`;
 
 function subline(recap) {
@@ -57,6 +58,9 @@ function content(recap) {
         <ul class="recap-rows">${recap.objectives.map(row)}</ul>
         ${recap.bosses?.of > 0 && html`<p class="recap-bosses" style="--d:${after - ROW_GAP / 2}ms">
           ${skull(15, '#ff3b47')}<span>Bosses beaten</span><strong>${recap.bosses.beaten} / ${recap.bosses.of}</strong>
+        </p>`}
+        ${recap.heist && html`<p class="recap-bosses recap-heist" style="--d:${after - ROW_GAP / 2}ms">
+          ${svg('mask', 16, 2.4)}<span>${recap.heist.name} · ${signed(recap.heist.gained)} this week</span><strong>${recap.heist.percent}%</strong>
         </p>`}
         <div class="recap-tiles" style="--d:${after}ms">
           <div class="recap-tile respect" style="--color:${STATS.respect.color}">

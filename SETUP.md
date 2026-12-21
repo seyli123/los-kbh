@@ -190,7 +190,7 @@ old version of the script at its own address.
   as you picked them. Nobody else can see that folder. An image you replace or remove goes to the bin.
 - Your cash is in Script Properties too, and never in this repo: your monthly payments (`COSTS`), and one
   `money:` entry for each purchase, salary and change of your savings. They are forgotten after about 70
-  days, when they no longer count. `checkSetup` never shows an amount.
+  days, when they no longer count. Your heists are there as `heist:`, and what you put in one is kept until it's over. `checkSetup` never shows an amount.
 - Your phone's browser keeps the script's address, the key, your addresses, your cash, your character's name
   and images, the last list and the places it found. **Forget this connection** in the settings removes them.
 
@@ -283,6 +283,21 @@ The script only keeps the store, the amount, the time and which mission, never t
 The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
 
 For your purchases, make **Missions Purchase** and **Missions Revolut** in section 3.
+
+### Your heists
+
+A heist is something big you save for. Update the script first, then go to **Missions → Settings → Heists → Plan a heist**:
+
+1. Give it a name, a target in kroner and a deadline. The app suggests a cut per payday; **Use it**, or type your own.
+2. Turn on **Payday cut is automatic** if you have a recurring transfer to your savings. The cut then goes in the take on
+   every payday and off your spendable cash, by itself. Without it, the PAYDAY banner asks you to **Fund the heist**.
+3. Add the prep steps, with a day and an estimate if you know them. Put the store in the title ("Book Hotel Bellavista"):
+   a payment there of about that amount then finishes the step by itself, and what you paid counts for the take.
+   **Paid from the savings pocket** is for what you pay with money that is already in the take.
+
+The heist is on the Character tab under the radio, and on the Cash screen under the vault. Tap it for the board, where you
+can add to the take or correct it. A second heist waits until the first is over. To stop one, remove it in the settings;
+what you put in stays off your spendable cash, so press **Correct it** on the Cash screen if you move it back.
 
 ## 3. Reminders, calendar, sleep, purchases, Revolut, messages and the 7:00 notification
 

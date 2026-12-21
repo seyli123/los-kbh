@@ -3,6 +3,7 @@
 import { addDays, dayOf } from './character.js';
 import { counter, floatAmounts, showPayday, turnDial, wakeSound } from './effects.js';
 import { CASH } from './config.js';
+import { heistCard, paydayText } from './heist-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
@@ -67,7 +68,7 @@ export function refreshCash({ synced = null } = {}) {
   }
   const { salary } = changesBetween(known, log);
   // Not for one from before this browser was connected.
-  if (salary && dayOf(salary.at) === dayOf(new Date())) showPayday(kr(salary.amount));
+  if (salary && dayOf(salary.at) === dayOf(new Date())) showPayday(kr(salary.amount), paydayText(salary));
   known = log;
 
   const isVisible = !screen.hidden || app.dataset.tab === 'character';
@@ -179,6 +180,7 @@ function renderScreen(w, synced) {
         <div><h2>${title('vault', 'Vault', 'title-s')}</h2><strong data-vault></strong></div>
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>
+      ${heistCard()}
       ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span></p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
       <h2 class="cash-head">${title('this-months-missions', 'This month’s missions', 'title-s')}</h2>
       ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
@@ -200,20 +202,25 @@ function renderScreen(w, synced) {
 const QUESTIONS = {
   salary: { title: 'Did your salary land?', text: 'Enter it, and your spendable cash starts again from there.', button: 'It’s payday' },
   balance: { title: 'What’s on Revolut and Danske?', text: 'Both balances together. Your spendable cash becomes this number.', button: 'Save' },
+  extra: { title: 'Add to the take', text: 'It goes from your spendable cash to the heist.', button: 'Add it', note: 'What is it from? (optional)' },
+  take: { title: 'What’s the take now?', text: 'The take becomes exactly this. Your spendable cash stays the same.', button: 'Save' },
+  cut: { title: 'Fund the heist', text: 'This payday’s cut. It goes from your spendable cash to the heist.', button: 'Fund it' },
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
 
-// Resolves to the number, or null when I close it.
+// Resolves to the number, or null when I close it. `value` is there to begin with. One with a note resolves to { amount, note }.
+const MORE_THAN_0 = ['salary', 'extra', 'cut'];
 let answer = null;
-export function askAmount(kind, { focus = true } = {}) {
+export function askAmount(kind, { focus = true, value = null } = {}) {
   closePrompt();
-  const { title, text, button } = QUESTIONS[kind];
+  const { title, text, button, note } = QUESTIONS[kind];
   const spent = kind === 'salary' && getWallet().salaryDue ? spentSince(getWallet().last) : 0;
   render(prompt, html`
     <form class="prompt-in" novalidate>
       <h2 id="prompt-title">${title}</h2>
       <p>${text}${spent > 0 && ` The ${kr(spent)} you spent since payday comes off it.`}</p>
-      <label><span>Amount in kr</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0" aria-describedby="prompt-problem"></label>
+      <label><span>Amount in kr</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0" value="${value ?? ''}" aria-describedby="prompt-problem"></label>
+      ${note && html`<label class="prompt-note"><span>${note}</span><input name="note" type="text" autocomplete="off" autocapitalize="sentences" maxlength="70"></label>`}
       <p class="settings-problem" id="prompt-problem" role="alert"></p>
       <button class="button primary">${button}</button>
       <button type="button" class="button quiet" data-act="prompt-close">Not now</button>
@@ -226,13 +233,13 @@ export function askAmount(kind, { focus = true } = {}) {
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const amount = amountFrom(form.amount.value);
-      if (amount === null || (kind === 'salary' && !amount)) {
+      if (amount === null || (MORE_THAN_0.includes(kind) && !amount)) {
         form.querySelector('.settings-problem').textContent = 'Type an amount, like 12,500.';
         return;
       }
       if (kind === 'salary') wakeSound();
       form.amount.blur(); // the keyboard goes first
-      closePrompt(amount);
+      closePrompt(note ? { amount, note: form.note.value.trim().replace(/\s+/g, ' ') } : amount);
     });
   });
 }
