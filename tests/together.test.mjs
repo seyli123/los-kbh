@@ -1,0 +1,291 @@
+// Tests of features together: the real app modules on one side, the real Code.gs on the other, one story at a time.
+// Every name, store and amount here is made up. Run: node --test tests/*.test.mjs
+import assert from 'node:assert/strict';
+import { mock, test } from 'node:test';
+import vm from 'node:vm';
+import { KEY, server } from './server.mjs';
+
+const saved = new Map();
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
+} });
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+
+const { BOSS, CHARACTER, RECAP } = await import('../js/config.js');
+const { addDays, collect, dayOf, mealSlot, stats } = await import('../js/character.js');
+const { bossDay, bossNow, pardonOf } = await import('../js/boss.js');
+const { loadBoss, loadLog, loadMissions, wantedLevel } = await import('../js/missions.js');
+const { heat } = await import('../js/wanted.js');
+const { lastWeek, mondayOf, recapOf, starsOf } = await import('../js/recap.js');
+const { addSalary, cutOnPayday, getHeistNow, getHeists, getLog, getWallet, notePrep, setBalance, stepOf, undoEntry } = await import('../js/wallet.js');
+const { prepId } = await import('../js/heist.js');
+const { allDone, complete, openGame, undo } = await import('../js/store.js');
+const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, getDecisions, sync } = await import('../js/sync.js');
+
+const MONDAY = '2026-12-14';
+// One phone and one script, with the same clock. `at` moves both.
+async function world({ day = MONDAY, time = '08:00', mails = [], job = false } = {}) {
+  mock.timers.reset();
+  saved.clear();
+  const zone = (d) => (d > '2026-10-25' && d < '2027-03-28' ? '+01:00' : '+02:00');
+  const moment = (d, t) => Date.parse(`${d}T${t}:00${zone(d)}`);
+  const s = server({ mails, job, now: moment(day, time) });
+  mock.timers.enable({ apis: ['Date'], now: moment(day, time) });
+  const w = {
+    s, isOnline: true, sent: [],
+    at(d, t) { const ms = moment(d, t); s.later(ms - s.context.Date.now()); mock.timers.setTime(ms); s.context.refresh(); },
+    async sync() { return sync(); },
+    missions: () => loadMissions(),
+    find: (title) => loadMissions().find((m) => m.title.includes(title)),
+    // What app.js does when I tap Done, and Undo
+    async finish(m) { const step = m.ids.map(stepOf).find(Boolean); if (step) notePrep(step); complete(m); noteChange(m.id); if (w.isOnline) await sync(); },
+    async undo(m) { undo(m.id); undoEntry(prepId(m.id)); noteChange(m.id); if (w.isOnline) await sync(); },
+  };
+  globalThis.fetch = async (address) => {
+    if (!w.isOnline) throw new TypeError('offline');
+    const parameter = Object.fromEntries(new URL(address).searchParams);
+    w.sent.push(parameter);
+    return { json: async () => s.get(parameter) };
+  };
+  openGame('live');
+  await connect({ url: 'https://script.google.com/macros/s/made-up/exec', key: KEY });
+  openGame('live');
+  await sync();
+  return w;
+}
+// Like starLevel, myDays and weekRecap in app.js
+const boss = () => bossNow({ boss: loadBoss(), done: allDone(), missions: loadMissions() });
+const starLevel = () => Math.max(0, wantedLevel(loadMissions()) - pardonOf(boss()));
+const days = () => collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: dayOf(Date.now()), boss: bossDay(loadBoss(), allDone()) });
+const character = () => stats({ ...days(), today: dayOf(Date.now()), now: new Date() });
+const recap = (monday = lastWeek(Date.now())) => recapOf({
+  monday, days: days().days, week: starsOf(monday, getCached().weeks), starsNow: starLevel(), entries: getLog(), heists: getHeists(),
+});
+const row = (r, id) => r.objectives.find((o) => o.id === id);
+
+const HEIST = {
+  id: 'rome0001', name: 'The Rome Job', target: 10000, deadline: '2027-04-10', cut: 2500, autoCut: true, created: `${MONDAY}T06:00:00.000Z`,
+  steps: [{ id: 'hotel001', title: 'Book Hotel Bellavista', due: '2026-12-14', estimate: 3000 }],
+};
+async function planned(options) {
+  const w = await world({ day: MONDAY, time: '06:30', ...options });
+  setBalance(9000);
+  noteHeist(HEIST.id, HEIST);
+  await w.sync();
+  return w;
+}
+
+const scriptTake = (s, entries, id) => { s.context.entries = entries; return vm.runInContext(`takeOf_(entries, '${id}')`, s.context); };
+
+/* ---------- Stars ---------- */
+
+test('the pardon of the boss, the WANTED card, the script and the recap agree, all week', async () => {
+  const w = await world({ time: '06:30' }); // before the boss is picked
+  w.s.post({ reminders: [
+    { title: 'Pay the electricity bill', due: '2026-12-10' }, { title: 'Pay the phone bill', due: '2026-12-05' },
+    { title: 'Clean the kitchen', due: '2026-12-05' }, { title: 'Settle the rykker from Musikbox', due: '2026-12-09' },
+  ] });
+  w.at(MONDAY, '08:00');
+  await w.sync();
+  const agree = (when) => {
+    const result = w.s.get();
+    assert.equal(starLevel(), result.stars, when);
+    // The card is what's behind the stars, before the pardon
+    assert.equal(Math.min(5, heat(loadMissions()).total), wantedLevel(loadMissions()), when);
+    return result.stars;
+  };
+  assert.equal(agree('Monday'), 5);
+  await w.finish(boss().mission);
+  assert.equal(boss().kind, 'beaten');
+  const pardoned = agree('beaten');
+  assert.equal(pardoned, wantedLevel(loadMissions()) - BOSS.pardon);
+  for (let i = 1; i < 6; i++) {
+    w.at(addDays(MONDAY, i), '12:00');
+    await w.sync();
+    agree(addDays(MONDAY, i));
+  }
+  // On Sunday I beat the boss again, and what is left is the pardon's
+  w.at('2026-12-20', '12:00');
+  await w.sync();
+  const last = boss();
+  assert.equal(last.kind, 'active');
+  const other = loadMissions().find((m) => m.id !== last.mission.id && heat([m]).total);
+  if (other) await w.finish(other);
+  await w.finish(last.mission);
+  const sunday = agree('Sunday');
+  w.at('2026-12-20', '20:10');
+  await w.sync();
+  const wanted = recap();
+  assert.equal(getCached().weeks[MONDAY].end, sunday);
+  assert.equal(row(wanted, 'wanted').value.split(' → ')[1], sunday ? '★'.repeat(sunday) : '0');
+  assert.equal(row(wanted, 'wanted').passed, sunday === 0);
+});
+
+/* ---------- Money ---------- */
+
+for (const how of ['a purchase', 'both Wallet and Revolut', 'a tap', 'a tap, and then its purchase']) {
+  test(`a payment that is a heist’s step and the daily boss counts once, by ${how}`, async () => {
+    const w = await planned();
+    w.at(MONDAY, '09:00');
+    await w.sync();
+    assert.equal(boss().mission.title, 'Book Hotel Bellavista', 'its step is the boss');
+    const before = character().respect;
+    if (how.startsWith('a tap')) await w.finish(boss().mission);
+    if (how !== 'a tap') w.s.post({ store: 'Hotel Bellavista', amount: '3.000 kr', time: `${MONDAY}T09:00` });
+    if (how.startsWith('both')) w.s.post({ title: 'Hotel Bellavista', body: 'Paid 3.000 kr. at Hotel Bellavista\nDKK Balance: 6.000 kr.', time: `${MONDAY}T09:01` });
+    await w.sync();
+    await w.sync();
+    assert.equal(boss().kind, 'beaten');
+    assert.equal(character().respect - before, CHARACTER.perBoss, '+12, and not +3 on top');
+    assert.equal(getHeistNow().take, 3000, 'in the take once');
+    // A tap says nothing about the money: only a purchase or a receipt takes it off
+    assert.equal(getWallet().spendable, how === 'a tap' ? 9000 : 6000, 'off once');
+    w.at('2026-12-20', '20:10');
+    await w.sync();
+    const week = recap();
+    assert.equal(week.respect, CHARACTER.perBoss);
+    assert.equal(week.spent, how === 'a tap' ? 0 : 3000);
+    assert.equal(row(week, 'missions').value, `1 / ${RECAP.missions}`);
+    assert.deepEqual(week.bosses.beaten, 1);
+  });
+}
+
+test('undoing that step takes back the Respect and the take', async () => {
+  const w = await planned();
+  w.at(MONDAY, '09:00');
+  await w.sync();
+  const m = boss().mission;
+  const before = character().respect;
+  await w.finish(m);
+  await w.undo(m);
+  assert.deepEqual([character().respect, getHeistNow().take, boss().kind], [before, 0, 'active']);
+  await w.finish(m);
+  assert.deepEqual([character().respect - before, getHeistNow().take], [CHARACTER.perBoss, 3000]);
+});
+
+test('payday: the cut in the banner, in the take and off what I can spend', async () => {
+  for (const [day, time] of [['2026-12-23', '09:00'], ['2026-12-24', '12:00'], ['2026-12-21', '12:00']]) {
+    const w = await planned();
+    w.at(day, time); // on payday, a day late, and two days early
+    await w.sync();
+    addSalary(20000);
+    const banner = cutOnPayday(getLog().findLast((e) => e.kind === 'salary'));
+    await w.sync();
+    if (day < '2026-12-23') {
+      assert.deepEqual([banner.amount, banner.after, banner.on], [2500, 17500, '2026-12-23'], 'what goes on the day itself');
+      assert.equal(getWallet().spendable, 20000);
+      w.at('2026-12-23', '08:00'); await w.sync();
+    } else assert.deepEqual([banner.amount, banner.after], [2500, 17500], day);
+    assert.equal(getWallet().spendable, 17500, day);
+    assert.equal(getHeistNow().take, 2500, day);
+    assert.equal(getLog().filter((e) => e.kind === 'cut' && !e.undone).length, 1, day);
+  }
+});
+
+/* ---------- Energy ---------- */
+
+test('meals around midnight are of the day I logged them, on the ring and in the recap', async () => {
+  const w = await world({ time: '08:00' });
+  const eat = async (day, time) => {
+    w.at(day, time);
+    const slot = mealSlot(Date.now()) || 'dinner';
+    await w.finish({ id: `meal-${day}-${slot}`, ids: [`meal-${day}-${slot}`], category: 'meal', reward: 20 });
+  };
+  for (let i = 0; i < 5; i++) for (const time of ['10:59', '14:59', '21:59']) await eat(addDays(MONDAY, i), time);
+  assert.equal(character().energy, 100);
+  w.at('2026-12-19', '00:01'); // two minutes later is a new day
+  assert.equal(character().energy, 50, 'also before a sync');
+  await w.sync();
+  assert.equal(character().energy, 50);
+  await eat('2026-12-19', '00:30'); // breakfast of Saturday, and not dinner of Friday
+  await eat('2026-12-19', '12:00');
+  w.at('2026-12-19', '23:59');
+  assert.equal(character().energy, 75);
+  await eat('2026-12-19', '23:59'); // too late to be dinner
+  assert.equal(character().energy, 75);
+  w.at('2026-12-20', '20:10');
+  await w.sync();
+  assert.deepEqual(row(recap(), 'meals').rows.map((r) => r.passed), [true, true, true, true, true, false, false]);
+  assert.equal(row(recap(), 'meals').passed, true);
+  // The script has the same days
+  for (const [day, facts] of Object.entries(w.s.get().log.days)) assert.deepEqual(days().days[day].meals, facts.meals, day);
+});
+
+/* ---------- Invites ---------- */
+
+test('an invite I’m in on becomes a plan, and counts once for the crew and Respect', async () => {
+  const w = await world();
+  w.s.post({ from: 'Robin', verdict: 'MISSION | plans | friday at 19 | | Dinner', time: `${MONDAY}T08:00`, app: 'WhatsApp' });
+  await w.sync();
+  const [invite] = getCached().invites;
+  assert.ok(!loadMissions().some((m) => m.id === invite.id));
+  w.isOnline = false; // in the metro
+  setDecisions({ ...getDecisions(), [invite.id]: { status: 'in', at: new Date().toISOString(), unsent: true, invite } });
+  assert.equal(loadMissions().filter((m) => m.id === invite.id).length, 1, 'here at once');
+  w.isOnline = true;
+  await w.sync();
+  assert.equal(loadMissions().filter((m) => m.id === invite.id).length, 1, 'and not twice');
+  w.at('2026-12-18', '21:00');
+  await w.sync();
+  const before = character().respect;
+  const plan = w.find('Dinner');
+  assert.equal(plan.category, 'plans');
+  await w.finish(plan);
+  await w.sync();
+  assert.equal(character().respect - before, CHARACTER.perPlan);
+  w.at('2026-12-20', '20:10');
+  await w.sync();
+  const week = recap();
+  assert.deepEqual([row(week, 'plans').value, row(week, 'plans').passed, week.respect], ['1 plan', RECAP.plans <= 1, CHARACTER.perPlan]);
+});
+
+/* ---------- Offline ---------- */
+
+test('what I do offline is sent once, and nothing is lost', async () => {
+  const w = await world();
+  w.s.post({ reminders: [{ title: 'Pay the phone bill', due: '2026-12-14' }, { title: 'Clean the kitchen', due: '2026-12-14' }] });
+  await w.sync();
+  w.isOnline = false;
+  await w.finish(w.find('phone bill'));
+  await w.finish(w.find('kitchen'));
+  setBalance(4000);
+  await assert.rejects(w.sync());
+  const here = { spendable: getWallet().spendable, respect: character().respect, days: days().days };
+  assert.equal(here.spendable, 4000);
+  w.isOnline = true;
+  w.sent.length = 0;
+  await w.sync();
+  await w.sync();
+  assert.equal(w.sent.filter((q) => q.done).length, 1, 'the missions');
+  assert.equal(w.sent.filter((q) => q.money).length, 1, 'the money');
+  assert.deepEqual({ spendable: getWallet().spendable, respect: character().respect, days: days().days }, here);
+  assert.equal(w.s.get().money.entries.length, 1);
+});
+
+/* ---------- The same answers ---------- */
+
+test('every day of a busy month, the app and the script say the same', async () => {
+  const w = await planned();
+  w.s.post({ reminders: [
+    { title: 'Pay the phone bill', due: '2026-12-16' }, { title: 'Clean the kitchen', due: '2026-12-15' }, { title: 'Settle the rykker from Musikbox', due: '2026-12-20' },
+    { title: 'Return the drill', due: '2026-12-28' }, { title: 'Water the plants' },
+  ], events: [{ title: 'Dinner with Robin', start: '2026-12-19T19:00', end: '2026-12-19T22:00' }] });
+  for (let day = MONDAY, i = 0; i < 30; i++, day = addDays(day, 1)) {
+    w.at(day, '12:00');
+    await w.sync();
+    if (i % 4 === 1 && boss().kind === 'active') await w.finish(boss().mission);
+    if (day === '2026-12-23') { addSalary(20000); await w.sync(); }
+    const script = w.s.get();
+    assert.equal(starLevel(), script.stars, `stars on ${day}`);
+    const now = boss();
+    assert.equal(now.kind === 'active' ? 'picked' : now.kind === 'quiet' ? undefined : now.kind, script.boss?.status, `the boss on ${day}`);
+    const mine = days().days;
+    for (const [d, { sleep, ...facts }] of Object.entries(script.log.days)) {
+      for (const key of ['missions', 'plans', 'pay', 'paylate', 'gym', 'boss', 'bossKind']) assert.equal(mine[d]?.[key] || 0, facts[key] || 0, `${key} of ${d} on ${day}`);
+    }
+    const heist = getHeists()[0];
+    assert.equal(getHeistNow()?.take, script.money.entries.length ? scriptTake(w.s, script.money.entries, heist.id) : 0, `the take on ${day}`);
+    const week = script.weeks[mondayOf(day)];
+    assert.equal(starsOf(mondayOf(day), script.weeks).start, week.start);
+  }
+});
