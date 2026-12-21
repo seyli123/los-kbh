@@ -42,6 +42,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
+| Fixes from a second screen recording: heist corrections, free after bills, the radio after a pause, the wheel, the recap | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** (only for corrections of a heist that move cash) |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -290,7 +291,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   way shows it again the next time.
 - **Six objectives** with their targets in `RECAP` (`js/config.js`): missions, the gym (`gymGoal`, "Trip" when a trip
   paused the week, like `stats`), days with all three meals, plans (an invite I was in on is a plan), payments on time,
-  and no stars on Sunday at 20:00. 5–6 is gold, 4 silver, 3 bronze, less "Tough week".
+  and no stars on Sunday at 20:00. Since 21 December 2026: nothing missed is gold, one silver, two bronze, more "Tough week".
 - **The script keeps the facts** (`log_`): `missions` and `meals` for each day, from the finished missions it already
   had, so earlier weeks count too. `meals` is the meal of the time it was logged (`mealOf_`, the same as `mealSlot`; a
   test compares them). `noteWeek_` keeps the wanted level when a week begins and on Sunday from 20:00, with the payments
@@ -540,8 +541,8 @@ Nothing new to do, only how it looks.
   one line: `.settings-costs` and `.settings-in` have `minmax(0, 1fr)` now, and a new grid in there needs it too. And WebKit
   counts the button and the text inside an invisible file input (the image tiles), so those are gone.
 - **The safehouse menu is a column:** the title, the part that scrolls (`.sh-in`), the button with its notes, and the black
-  bars as padding. Nothing is `position: fixed` over a row any more, so it doesn't matter how high the notes are. All five rows
-  fit from 812 px high; the dial takes what is left (150 to 220 px). Below that it scrolls, with a fade of 22 px.
+  bars as padding. Nothing is `position: fixed` over a row any more, so it doesn't matter how high the notes are. The dial takes
+  what is left (130 to 220 px, `100cqh` of the part that scrolls). When the rows don't fit it scrolls, with a fade of 22 px.
 - **NIGHT CANCELLED** under `minHours`: `morningOf` has no medal, objectives or score then, and `sleepOf` is null, so nothing
   is saved. When the app was closed, its line also says at what time.
 - **"At home"** only for `DONE_AT_HOME` in `js/config.js`, payments (not a heist's step), and titles that begin with "Reply"
@@ -549,6 +550,34 @@ Nothing new to do, only how it looks.
   the boss's sheet has no Where box without a place.
 - **The map's title** (`mapTitle` in `js/missions.js`) follows `state.mapAt`: my last position when the map starts, then
   `onOpen` from `js/map.js`, at the first fix or a tap on MAP. `fitCity` makes a long name smaller.
+
+## Fixes from a second screen recording (21 December 2026)
+
+- **"Correct it" on a heist asks about the cash** (`correct` in `js/app.js`, `askChoice`): lower is "Put X kr back in spendable?",
+  higher is "Take X kr from spendable?". One `correction` entry holds both, with `cash: true`, so one Undo takes both back. One
+  without `cash`, like everything from before, only changes the take. An older script would drop the flag, so `sync.js` keeps
+  those on the phone until the answer has `money.movesCash`, and the board says so. Without a balance it doesn't ask.
+- **"Last change · Undo" on the board** is the last entry of that heist (`lastChange`), not of all my cash.
+- **Free after bills** (`js/coming.js`, `README.md` has the rules). What is coming is known by the id its entry gets, so nothing
+  counts twice, and what is from before my last balance is in that already. A test lives a whole month with the real `Code.gs`
+  and checks that what is free today is what is left on the day before payday. No line on payday until the salary is in. "A day
+  left" is of this number; the low-cash orange is still about spendable.
+- **The radio after a pause:** Spotify answers with nothing (204) soon after one. `hear` in `js/radio.js` keeps what I heard last,
+  on the phone too (`missions.radio.v1`), so the card stays 10 minutes, also when iOS starts the app again. Its time is
+  never before I last saw it playing, because Spotify's `timestamp` can be from when the song began. "Open Spotify" takes the
+  place of the buttons only when Play fails, or says yes and nothing begins in 2 seconds (`isStuck`).
+- **The wheel:** the names are `.wheel-label`, next to the slots because those clip. The name under my finger hides, the middle has it.
+  The station that plays has a teal ring, the one under my finger a white one. WebKit makes a button with `aspect-ratio` too high, so a
+  slot has a height in %.
+- **The heist board** says "Starts 23 Dec" before its first payday with nothing in the take (`startsOn`). A guess is muted, and a paid step
+  shows what it cost in red (`paid`).
+- **The recap:** `passed: null` is an objective that doesn't count (the gym during a trip): a grey dash, and not in the total. "Clean"
+  is 0 at both ends. `rules: 2` marks a recap made this way. One from before is never worked out again, also when it wasn't
+  continued yet (`olderRecap`). "Best week" is the fewest missed, then the most done.
+- **The safehouse's last row:** without a status bar style in `index.html`, the home screen app's page begins under the status bar: 797 px
+  on a 844 px iPhone, with a top inset of 0. Test with that size, not only with 844 and insets.
+- **"Getting there"** without an address is only there for `anywhere`: at home, on the phone or online. Also not for a plan without a
+  place, which says "No place yet" already.
 
 Where these differ from the original brief, these win.
 
@@ -1066,6 +1095,11 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The second screen recording:** the owner pastes `Code.gs`, deploys a new version, and looks at the Cash screen on payday (23
+December 2026): the cut, "Free after bills", and each bill later. Not tried for real: Spotify's answers after a pause and Play from
+there, and the safehouse in the home screen app. A monthly payment with a day that is also paid with Apple Pay or Revolut comes off
+twice (`fix` and `buy`): it was like that before, and the owner hasn't decided about it.
+
 **The five fixes:** the owner tests them: Settings with their real playlists, the safehouse menu, ending a night after a few
 seconds, a match or a holiday in the list, and the map's title abroad. Checked in WebKit and Chromium at 390×844, 375×667 and
 320×568 with 100 made-up playlists; the map jumping to another city only in Chromium. Not on a real iPhone.
@@ -1223,6 +1257,11 @@ as an image in live mode, and that each image is loaded, sharp and inside the sc
 Payments that clear themselves were checked in WebKit and Chromium at 390×844, with the real `Code.gs` behind a faked
 script.google.com: a purchase and a receipt in the background, the card, NICE, not again, Undo on the Cash screen, the
 banner, the demo, and no data.
+
+The second screen recording was checked in WebKit at 390×844 and 320×568 (the corrections in Chromium too), with made-up numbers:
+the question and Undo, free after bills and short, Spotify faked with a 204 after the pause, the wheel with 7 and 3 stations and a
+script that looks for overlaps, the board before its first payday, a recap with a trip and an older one, and the safehouse at 9 sizes
+with and without insets.
 
 Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
 no data, a live purchase, two browsers, offline, payday (with the clock on 25 December; payday is now the 23rd there), an older script, HTML in a

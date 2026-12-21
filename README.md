@@ -275,7 +275,8 @@ others are queued in the order I made them, and one that is over stays in the ar
   one on the deadline, don't count.
 - **With an automatic cut,** the script adds it at the start of every payday after I turned that on (`noteHeists_`).
   Without it, the PAYDAY banner and the board have "Fund the heist", until 20 days after payday.
-- **On track:** the take is at least the cut × the paydays that passed. Payday itself counts from the next day.
+- **On track:** the take is at least the cut × the paydays that passed. Payday itself counts from the next day. Before the
+  heist's first payday, with nothing in the take, the board says when it starts instead.
 - **A prep step** is a mission, `heist-<heist>-<step>`, from 3 days before its day, or right away without one. It
   finishes by hand, or with a cost by itself: by a purchase or a receipt whose store is in the title of the step, within
   25% of my estimate (`stepFits_`, `STEP_PART`). Then what I really paid counts, and by hand the estimate.
