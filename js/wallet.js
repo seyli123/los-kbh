@@ -55,6 +55,23 @@ export function undoEntry(id) {
   note(id, { ...rest, undone: true });
 }
 
+// The purchases that can be a monthly payment, when only I know: [{ buy, bills: [{ id, name }] }]. The script finds them
+// (billMatches_ in Code.gs); what I answered here in the meantime is gone at once.
+export function getBillAsks() {
+  const log = getLog();
+  const isOpen = ({ id }) => !log.some((e) => !e.undone && e.bill === id) && !log.some((e) => e.id === id && e.undone);
+  return ((isLive() && getCached()?.money?.asks) || [])
+    .map(({ id, bills }) => ({ buy: log.find((e) => e.id === id), bills: bills.filter(isOpen) }))
+    .filter(({ buy, bills }) => buy && !buy.undone && !buy.bill && bills.length);
+}
+// `bill` is the id of the payment that this purchase was, or "no". Undo is "no" too: both count, and it isn't asked again.
+export function noteBill(buyId, bill) {
+  const entry = getLog().find((e) => e.id === buyId);
+  if (!entry || entry.undone) return;
+  const { id: _, on: __, ...rest } = entry;
+  note(buyId, { ...rest, bill });
+}
+
 // The monthly payment that a mission is about: { id, name, amount }, or null
 export function paymentOf(missionId) {
   const [, costId] = missionId.match(/^pay-([a-z0-9]+)-\d{4}-\d\d-\d\d$/) || [];

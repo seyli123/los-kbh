@@ -248,6 +248,16 @@ and `js/money.js` adds it up.
 - The **vault** is the last number I typed.
 - **A monthly payment** with a day comes off by itself. Without one it's a `bill` mission with the id
   `pay-<payment>-<payday>`, and finishing it does both: Respect, and the amount off my cash.
+- **A purchase that is a monthly payment** (`matchBills_`) counts once. The purchase counts, and has the payment's `fix-…` id as
+  its `bill`; that `fix` then takes nothing (`once` in `js/money.js`). It doesn't matter which comes first:
+
+  | Within 5 days of its day, and | Then |
+  | --- | --- |
+  | within 1 kr, and the store has the payment's name or was confirmed for it before | once, by itself |
+  | within 1 kr, at another store | the app asks: "Was this your Bike payment?" Yes remembers the store, no keeps both |
+  | paid in another currency, up to 3% (or 2 kr) apart | the app asks, also with a known store |
+
+  One purchase for each payment a month. **Undo** on its row makes both count again, forgets the store, and isn't asked again.
 - **A payment that clears itself** (`clear-<mission id>`): a mission from an email about money, cleared by an Apple
   Pay purchase at the same store (`clearByPurchase_`) or a receipt (`recordClears_`). Only a receipt that no
   purchase paid has `charge`, and only then does it come off. The script makes these; the app can only undo them.
@@ -367,6 +377,7 @@ last day.
   - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
     `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
     `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`. A `correction` with `cash` also moved spendable; `movesCash` in `money` says that this script keeps that.
+    A `buy` can have `bill`, the `fix` it was, or `no`; `asks` in `money` is what the app has to ask: `[{ id, bills: [{ id, name }] }]`.
   - `&heist={...}` saves one heist, and `{ id, gone: true }` removes it. `started`, `autoSince` and `over` are the script's.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.

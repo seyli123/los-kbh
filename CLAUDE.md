@@ -43,6 +43,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
 | Fixes from a second screen recording: heist corrections, free after bills, the radio after a pause, the wheel, the recap | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** (only for corrections of a heist that move cash) |
+| Extra: a purchase that is a monthly payment counts once, "Was this your Bike payment?" | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -491,7 +492,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 Nothing new to see. It made what came before work together.
 
 - **One queue for the screens on opening** (`js/queue.js`, the steps in `js/app.js`): PAYDAY (the salary question, then its
-  banner) → Payments cleared → BUSTED → Mission passed → a heist's TARGET HIT, COMPLETE or OVER → job offers. One at a
+  banner) → "Was this your Bike payment?" → Payments cleared → BUSTED → Mission passed → a heist's TARGET HIT, COMPLETE or OVER → job offers. One at a
   time, each after the one before is closed, and never the same one twice until the app is opened again. A new screen
   goes in that list, never in a chain of its own.
 - **"Opened"** is a cold start, and also every time the app comes back to the front (`openedNow`). A reload into a new
@@ -578,6 +579,23 @@ Nothing new to do, only how it looks.
   on a 844 px iPhone, with a top inset of 0. Test with that size, not only with 844 and insets.
 - **"Getting there"** without an address is only there for `anywhere`: at home, on the phone or online. Also not for a plan without a
   place, which says "No place yet" already.
+
+## A purchase that is a monthly payment (21 December 2026)
+
+A payment with a day came off as `fix` and again as the purchase. `README.md` has the owner's rules in a table.
+
+- **The purchase counts, not the `fix`:** it is what was really paid, when, and how much. So it also adds up when payday or "Correct it" is
+  between the two. The only thing kept is `bill` on the purchase; `once` in `js/money.js` works out the rest (`by` on the `fix`), for
+  spendable, free after bills, the recap and everything else. Undo the purchase, and the `fix` counts again without anybody doing anything.
+- **The script matches** (`billMatches_`, on every GET and every 30 minutes, after `chargeCosts_`), so not at the moment of the purchase. That
+  way the order doesn't matter, and it uses the name after Wallet and Revolut are merged.
+- **Never a guess:** another store is a question (`asks`, `askBills`). Closing it asks again the next time the app opens. Two payments of one
+  amount are one question with a button each.
+- **In another currency, 1 to 3% apart is a question too** (my call): the owner said 1 kr, and the day's rate isn't the bank's. Never by itself.
+- **Undo forgets the store** (my call), or a wrong Yes would come back by itself next month. A name that is the payment's own still matches.
+- **Asked for 14 days** (`ASK_DAYS`), or longer while it still changes what I can spend. Not for a heist's step, and not without a day: one I
+  pay myself is a bank transfer that I tick off.
+- **The stores are in Script Properties** (`billstores`), never in the repo or a log. A purchase without a store isn't remembered.
 
 Where these differ from the original brief, these win.
 
@@ -1097,8 +1115,8 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 **The second screen recording:** the owner pastes `Code.gs`, deploys a new version, and looks at the Cash screen on payday (23
 December 2026): the cut, "Free after bills", and each bill later. Not tried for real: Spotify's answers after a pause and Play from
-there, and the safehouse in the home screen app. A monthly payment with a day that is also paid with Apple Pay or Revolut comes off
-twice (`fix` and `buy`): it was like that before, and the owner hasn't decided about it.
+there, and the safehouse in the home screen app. The same version
+has the monthly payments that are purchases: the first question comes with the first real one.
 
 **The five fixes:** the owner tests them: Settings with their real playlists, the safehouse menu, ending a night after a few
 seconds, a match or a holiday in the list, and the map's title abroad. Checked in WebKit and Chromium at 390×844, 375×667 and
@@ -1262,6 +1280,9 @@ The second screen recording was checked in WebKit at 390×844 and 320×568 (the 
 the question and Undo, free after bills and short, Spotify faked with a 204 after the pause, the wheel with 7 and 3 stations and a
 script that looks for overlaps, the board before its first payday, a recap with a trip and an older one, and the safehouse at 9 sizes
 with and without insets.
+
+A purchase that is a monthly payment was checked in WebKit at 390×844 and 320×568 with the real `Code.gs`: Yes, closing the question and getting it
+again, No, Undo on the Cash screen, €, and HTML in both names. `tests/together.test.mjs` has the sums.
 
 Cash and being there were checked in WebKit and Chromium at 390×844 and 320×568, with the real `Code.gs`: the demo,
 no data, a live purchase, two browsers, offline, payday (with the clock on 25 December; payday is now the 23rd there), an older script, HTML in a

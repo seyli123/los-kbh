@@ -132,7 +132,9 @@ export async function sync() {
   let knowsHeists = Array.isArray(getCached()?.heists);
   // And one from before "Put it back in spendable?" would only correct the take, and my cash would be wrong again.
   let movesCash = Boolean(getCached()?.money?.movesCash);
-  const canTake = ([, entry]) => (!entry.heist || knowsHeists) && (!entry.cash || movesCash);
+  // Which monthly payment a purchase was. One from before that would forget the answer.
+  let asksBills = Array.isArray(getCached()?.money?.asks);
+  const canTake = ([, entry]) => (!entry.heist || knowsHeists) && (!entry.cash || movesCash) && (!entry.bill || entry.undone || asksBills);
   do {
     const sending = toTell().slice(0, SEND_AT_ONCE);
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
@@ -169,6 +171,7 @@ export async function sync() {
     // An older script doesn't know about my cash. Then the changes wait for the new one.
     if (result.money) {
       movesCash = Boolean(result.money.movesCash);
+      asksBills = Array.isArray(result.money.asks);
       const waiting = read(MONEY_KEYS.live) || {};
       for (const [id, entry] of money) if (JSON.stringify(waiting[id]) === JSON.stringify(entry)) delete waiting[id];
       write(MONEY_KEYS.live, waiting);

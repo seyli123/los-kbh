@@ -3,7 +3,7 @@ import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
 import { bossCard, bossInTown, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { SKIPPED, askAmount, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
+import { SKIPPED, askAmount, askBills, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
@@ -43,7 +43,7 @@ import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sy
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 import { heat, isBustedDue } from './wanted.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
-import { addSalary, addToTake, correctTake, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
+import { addSalary, addToTake, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
 import { kr } from './money.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -268,6 +268,11 @@ async function enterAmount(kind, options) {
   afterCash();
 }
 
+// Which monthly payment a purchase was, or "no", also as Undo: then both count again.
+function answerBill(id, bill) {
+  noteBill(id, bill);
+  afterCash();
+}
 function afterCash() {
   if (isLive()) syncNow();
   showMissions(); // a monthly payment can be back on the list
@@ -547,6 +552,14 @@ const queue = createQueue([
       return isLive() && salaryDue && read(ASKED_SALARY_KEY) !== last ? [`salary-${last}`] : [];
     },
     show(_, options) { state.askingSalary = true; askSalary(options).finally(() => { state.askingSalary = false; }); },
+  },
+  {
+    // A purchase that can be a monthly payment. Before what shows my cash, because the answer changes it
+    id: 'bills', due: () => getBillAsks().map(({ buy }) => `bill-${buy.id}`), isOpen: () => state.askingBill, close: () => closePrompt(SKIPPED), canShow: canAsk,
+    show(keys, options) {
+      state.askingBill = true;
+      askBills(getBillAsks().filter(({ buy }) => keys.includes(`bill-${buy.id}`)), { ...options, answered: answerBill }).finally(() => { state.askingBill = false; goOn(); });
+    },
   },
   {
     // What finished by itself while I was away
@@ -1299,7 +1312,7 @@ function update(options) {
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-unbill], [data-close], [data-settings], #scrim');
   if (!target) return;
   const { tabBtn, open, toggle: toggleId, drop: dropId, act: action, pay: payId, unclear: clearId, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
@@ -1309,6 +1322,7 @@ app.addEventListener('click', (event) => {
   else if (action === 'slept') slept(Number(hours));
   else if (payId) pay(payId);
   else if (clearId) unclear(clearId);
+  else if (target.dataset.unbill) answerBill(target.dataset.unbill, 'no');
   else if (action) act(action, target.dataset);
   else if ('settings' in target.dataset) changeSettings();
   else closeCard();

@@ -25,7 +25,16 @@ export function amountFrom(text) {
 export function withChanges(entries, changes) {
   const all = new Map(entries.map((entry) => [entry.id, entry]));
   for (const [id, entry] of Object.entries(changes)) all.set(id, { ...entry, id });
-  return [...all.values()].sort((a, b) => a.at.localeCompare(b.at));
+  return once([...all.values()].sort((a, b) => a.at.localeCompare(b.at)));
+}
+
+// A monthly payment that I paid with Apple Pay or Revolut is in the log twice: as the `fix` of its day and as a purchase
+// with that one as its `bill` (matchBills_ in Code.gs). The purchase counts, and the `fix` gets `by`: it takes nothing.
+// Not when I undid the purchase. This is the only place that decides it, for everything that adds up.
+const isLink = (entry) => entry.kind === 'buy' && !entry.undone && Boolean(entry.bill) && entry.bill !== 'no';
+export function once(entries) {
+  const buys = new Map(entries.filter(isLink).map((buy) => [buy.bill, buy.id]));
+  return entries.map((entry) => (entry.kind === 'fix' && entry.by !== buys.get(entry.id) ? { ...entry, by: buys.get(entry.id) } : entry));
 }
 
 // The paydays around today when the script doesn't tell: the demo, and a script that is too old.
@@ -68,7 +77,7 @@ function easterIn(year) {
 // What a heist's step cost was taken off by its purchase. Only `back` gives that back: I paid it from the savings, and
 // a cut had taken that money off before. "Correct it" on a heist moves the difference only with `cash`: what goes out of
 // the take comes back here, and the other way around.
-const isSpent = (entry) => SPENT.includes(entry.kind) || (entry.kind === 'clear' && Boolean(entry.charge));
+const isSpent = (entry) => (SPENT.includes(entry.kind) && !entry.by) || (entry.kind === 'clear' && Boolean(entry.charge));
 const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount
   : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
 // What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
@@ -77,7 +86,7 @@ export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show, except what is free after the bills: that's in coming.js. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
 export function overview({ entries, costs = [], paydays }, today) {
-  const active = entries.filter((entry) => !entry.undone);
+  const active = once(entries).filter((entry) => !entry.undone);
   // The salary counts from the start of payday, also when I enter it later that day or the day after.
   // One that came early has no `from`, and counts from when I enter it.
   const start = active.findLast(isReset);
@@ -101,16 +110,21 @@ export function overview({ entries, costs = [], paydays }, today) {
     isLow: spendable !== null && spendable <= CASH.low,
     part: Math.min(1, Math.max(0, daysLeft / Math.max(1, daysBetween(before, next)))),
     vault: active.findLast((entry) => entry.kind === 'vault')?.amount ?? null,
-    purchases: active.filter((entry) => entry.kind === 'buy').reverse(),
+    // `pays` is the monthly payment that it was
+    purchases: active.filter((entry) => entry.kind === 'buy').reverse()
+      .map((entry) => { const cost = isLink(entry) && costs.find((c) => entry.bill.startsWith(`fix-${c.id}-`)); return cost ? { ...entry, pays: cost.name } : entry; }),
     // Payment missions that finished by themselves since the last payday, the newest first
     cleared: active.filter((entry) => entry.kind === 'clear' && (!last || dayOf(entry.at) >= addDays(last, -CASH.earlyDays))).reverse(),
-    latest: active.at(-1) || null,
+    latest: active.findLast((entry) => !entry.by) || null,
     payments: payments({ active, costs, days, next, last, today }),
   };
 }
 
+// A day in a month ("2027-02"), or its last one when it's shorter. costDay_ in Code.gs is the same.
+export const dayIn = (month, day) => `${month}-${String(Math.min(day, new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate())).padStart(2, '0')}`;
+
 // "This month's missions": what I pay myself first, then what goes by itself.
-// { id, name, amount, due, isDone, isLate, isAuto }
+// { id, name, amount, due, isDone, isLate, isAuto, buy }. `buy` is the purchase that it was
 function payments({ active, costs, days, next, last, today }) {
   const isPaid = (id) => active.some((entry) => entry.id === id);
   const mine = costs.filter((cost) => !cost.day).flatMap((cost) => days.filter((payday) => payday <= next).map((payday) => {
@@ -119,13 +133,15 @@ function payments({ active, costs, days, next, last, today }) {
     return { id, name: cost.name, amount: cost.amount, due, isDone: isPaid(id), isLate: due < today, payday };
   }).filter((p) => p.payday === next || (!p.isDone && p.due >= (cost.since || today))));
   const month = today.slice(0, 7);
-  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-  const auto = costs.filter((cost) => cost.day).map((cost) => {
-    const due = `${month}-${String(Math.min(cost.day, lastDay)).padStart(2, '0')}`;
-    const id = `fix-${cost.id}-${month}`;
+  // Also the one of another month that I paid this month: the 1st, paid on the 28th
+  const paidNow = active.filter((e) => isLink(e) && dayOf(e.at).startsWith(month));
+  const auto = costs.filter((cost) => cost.day).flatMap((cost) => [...new Set([month, ...paidNow.filter((e) => e.bill.startsWith(`fix-${cost.id}-`)).map((e) => e.bill.slice(-7))])].map((of) => {
+    const due = dayIn(of, cost.day);
+    const id = `fix-${cost.id}-${of}`;
     const entry = active.find((e) => e.id === id);
-    return { id, name: cost.name, amount: entry?.amount ?? cost.amount, due, isDone: Boolean(entry), isLate: false, isAuto: true, isSkipped: !entry && due < today };
-  });
+    const buy = active.find((e) => isLink(e) && e.bill === id) || null;
+    return { id, name: cost.name, amount: (buy || entry || cost).amount, due, isDone: Boolean(entry || buy), isLate: false, isAuto: true, isSkipped: !entry && !buy && due < today, buy };
+  }));
   const byDay = (a, b) => a.due.localeCompare(b.due);
   return [...mine.sort(byDay), ...auto.sort(byDay)];
 }
@@ -137,9 +153,11 @@ export function changesBetween(before, now) {
   const [old, current] = [on(before), on(now)];
   const worth = (entry) => (entry.kind === 'salary' ? entry.amount : effect(entry));
   const added = [...current.values()].filter((entry) => !old.has(entry.id));
+  // A monthly payment that turned out to be a purchase, or not to be one after all
+  const changed = [...current.values()].filter((entry) => entry.kind === 'fix' && old.has(entry.id));
   const removed = [...old.values()].filter((entry) => !current.has(entry.id) && entry.kind !== 'salary' && now.some((e) => e.id === entry.id));
   return {
-    deltas: [...added.map(worth), ...removed.map((entry) => -worth(entry))].filter(Boolean),
+    deltas: [...added.map(worth), ...removed.map((entry) => -worth(entry)), ...changed.map((entry) => worth(entry) - worth(old.get(entry.id)))].filter(Boolean),
     salary: added.findLast((entry) => entry.kind === 'salary') || null,
   };
 }

@@ -2,9 +2,9 @@
 // test. Each payment is known by the id its entry in the log gets, so what is off already never counts again.
 import { addDays, startOf } from './character.js';
 import { heistNow } from './heist.js';
+import { dayIn } from './money.js';
 
 const ore = (n) => Math.round(n * 100) / 100;
-const dayIn = (month, day) => `${month}-${String(Math.min(day, new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate())).padStart(2, '0')}`;
 function monthsBetween(from, to) {
   const months = [];
   for (let day = `${from.slice(0, 7)}-01`; day <= to; day = addDays(`${day.slice(0, 7)}-28`, 5).slice(0, 7) + '-01') months.push(day.slice(0, 7));
@@ -14,7 +14,8 @@ function monthsBetween(from, to) {
 // What still comes, by day: [{ id, name, amount, due }]. `wallet` is what overview() in money.js gives.
 export function comingUp({ wallet, entries, costs = [], heist = null, today }) {
   const { next, paydays, payments, since } = wallet;
-  const known = new Set(entries.map((entry) => entry.id)); // also what I undid: the script doesn't take that again
+  // Also what I undid: the script doesn't take that again. And what I paid already with a purchase, before its day.
+  const known = new Set([...entries.map((entry) => entry.id), ...entries.filter((entry) => !entry.undone && entry.bill).map((entry) => entry.bill)]);
   // The script takes these at the start of their day, so one from before my last balance or salary is in that already.
   const willBeTaken = (id, due) => due < next && !known.has(id) && startOf(due) >= since;
 

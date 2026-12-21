@@ -33,6 +33,15 @@ test('what I can spend starts at the last salary or look at my account', () => {
   assert.equal(look([...list, entry('set', 400, '2026-12-07T10:00')]).spendable, 400);
 });
 
+test('what moves on the screen when a payment turns out to be a purchase, and when I undo that', () => {
+  const fix = entry('fix', 300, '2026-12-16T00:00', { id: 'fix-bike01-2026-12' });
+  const buy = entry('buy', 300.5, '2026-12-17T10:00');
+  const before = withChanges([fix, buy], {});
+  const after = withChanges([fix, { ...buy, bill: fix.id }], {});
+  assert.deepEqual([changesBetween(before, after).deltas, changesBetween(after, before).deltas], [[300], [-300]]);
+  assert.deepEqual(changesBetween(withChanges([fix], {}), after).deltas, [-300.5, 300], 'both at once');
+});
+
 test('the salary counts from payday, also when I enter it later', () => {
   const list = [entry('set', 900, '2026-12-14T10:00'), entry('buy', 100, '2026-12-24T10:00'), entry('fix', 50, '2026-12-24T23:00'), entry('buy', 20, '2026-12-26T10:00')];
   const at = (today, more = []) => look([...list, ...more], { today });

@@ -1810,6 +1810,88 @@ test('a monthly payment goes by itself on its day, once', () => {
   assert.deepEqual(s.get().money.entries.map((e) => e.id).sort(), ['fix-early001-2027-02', 'fix-late0001-2027-02']);
 });
 
+// A purchase that is a monthly payment. The sums are in tests/together.test.mjs, with the app
+const BIKE = [{ id: 'bike01', name: 'Bike', amount: 300, day: 16 }];
+const answerBill = (s, ...changes) => s.get({ key: KEY, money: JSON.stringify(changes) }).money;
+const billOf = (money) => money.entries.filter((e) => e.kind === 'buy').map((e) => e.bill);
+
+test('an answer about a monthly payment only counts when it makes sense', () => {
+  const s = server();
+  s.get(withCosts(BIKE));
+  s.post({ store: 'Cykelhuset', amount: '300 kr', time: at('08:50') });
+  const { asks, entries: [buy] } = s.get().money;
+  assert.deepEqual(plain(asks), [{ id: buy.id, bills: [{ id: 'fix-bike01-2026-12', name: 'Bike' }] }]);
+  for (const bill of [undefined, null, '', 7, {}, 'yes', 'fix-other1-2026-12', 'fix-bike01-2026', 'fix-bike01-2026-12 or so', 'money:x']) {
+    assert.deepEqual(billOf(answerBill(s, { ...buy, bill })), [undefined], String(bill));
+  }
+  assert.deepEqual(billOf(answerBill(s, { id: 'buy-unknown', kind: 'buy', at: buy.at, amount: 1, bill: 'no' })), [undefined], 'and never makes a purchase');
+  // The rest of the entry is what the script knew. Sent twice is the same
+  const yes = { ...buy, bill: 'fix-bike01-2026-12', amount: 1, name: 'Else' };
+  assert.deepEqual(answerBill(s, yes, yes).entries, [{ ...buy, bill: 'fix-bike01-2026-12' }]);
+  assert.deepEqual(JSON.parse(s.props.get('billstores.0')), { bike01: ['Cykelhuset'] });
+  assert.deepEqual(billOf(answerBill(s, { ...buy, bill: 'no' })), ['no']);
+  assert.deepEqual(JSON.parse(s.props.get('billstores.0')), { bike01: [] });
+});
+
+test('a purchase without a store is never remembered, and a payment I undid is not asked about', () => {
+  const s = server();
+  s.get(withCosts(BIKE));
+  s.post({ amount: '300 kr', time: at('08:50') });
+  const [buy] = s.get().money.entries;
+  assert.equal(buy.name, 'Purchase');
+  answerBill(s, { ...buy, bill: 'fix-bike01-2026-12' });
+  assert.equal(s.props.get('billstores'), undefined);
+  // I took this month's away myself, so the purchase is the only one left
+  const t = server();
+  t.get(withCosts(BIKE));
+  t.later(3 * 86400000);
+  const [fix] = t.get().money.entries;
+  answerBill(t, { id: fix.id, undone: true });
+  t.post({ store: 'Bike', amount: '300 kr' });
+  const { asks, entries } = t.get().money;
+  assert.deepEqual([plain(asks), entries.filter((e) => !e.undone).map((e) => [e.kind, e.bill])], [[], [['buy', undefined]]]);
+});
+
+test('two purchases of the same payment at once: the one closest to its day is it', () => {
+  const s = server();
+  s.get(withCosts([{ ...BIKE[0], day: 14 }]));
+  s.later(2 * 86400000);
+  s.post({ store: 'Bike', amount: '300 kr', time: '2026-12-16T08:30:00+01:00' });
+  s.post({ store: 'Bike', amount: '300 kr', time: '2026-12-15T08:30:00+01:00' });
+  s.context.refresh();
+  assert.deepEqual(s.get().money.entries.filter((e) => e.kind === 'buy').map((e) => e.bill), ['fix-bike01-2026-12', undefined]);
+});
+
+test('the purchase of a heist’s step is not a monthly payment', () => {
+  const s = server();
+  s.get({ ...withCosts([{ ...BIKE[0], name: 'Ferry' }]), heist: JSON.stringify({ id: 'rome01', name: 'The Rome Job', target: 9000, deadline: '2027-03-01', cut: 0, autoCut: false, steps: [{ id: 'ferry1', title: 'Book the Ferry', due: '2026-12-14', estimate: 300 }] }) });
+  s.post({ store: 'Ferry', amount: '300 kr', time: at('08:50') });
+  const { asks, entries } = s.get().money;
+  assert.ok(entries.some((e) => e.kind === 'prep'), 'it finished the step');
+  assert.deepEqual([plain(asks), billOf({ entries })], [[], [undefined]]);
+});
+
+test('a purchase stays as long as the monthly payment it was, and old ones are not asked about', () => {
+  const s = server();
+  s.get({ ...withCosts([...BIKE, { id: 'gym001', name: 'Gym', amount: 200, day: 20 }]), money: JSON.stringify([{ id: 'money-a', kind: 'set', amount: 5000, at: `${TODAY}T06:00:00.000Z` }]) });
+  s.post({ store: 'Bike', amount: '300 kr', time: at('08:50') });
+  s.post({ store: 'Kiosk', amount: '20 kr', time: at('08:51') });
+  s.later(6 * 86400000);
+  s.post({ store: 'Fitness', amount: '200 kr' });
+  assert.equal(s.get().money.asks.length, 1);
+  s.later(10 * 86400000);
+  assert.equal(s.get().money.asks.length, 1, 'it still changes what I can spend');
+  s.later(5 * 86400000); // 4 January
+  assert.equal(s.get().money.asks.length, 1);
+  s.get({ key: KEY, money: JSON.stringify([{ id: 'money-b', kind: 'set', amount: 4000, at: new Date(Date.parse(`${TODAY}T06:00:00Z`) + 21 * 86400000).toISOString() }]) });
+  assert.equal(s.get().money.asks.length, 0, 'before my last balance, and more than 14 days ago');
+  // On 24 February, the oldest that is kept is from 16 December: the bike's payment is kept, so its purchase of the 14th too
+  s.later(51 * 86400000);
+  s.context.refresh();
+  const names = s.get().money.entries.filter((e) => e.at < '2026-12-17').map((e) => [e.kind, e.name]);
+  assert.deepEqual(names.sort(), [['buy', 'Bike'], ['fix', 'Bike']]);
+});
+
 test('one that I pay myself is a mission, due before payday', () => {
   const s = server();
   const id = 'pay-friend01-2026-12-23';

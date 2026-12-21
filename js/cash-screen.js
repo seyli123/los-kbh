@@ -6,11 +6,11 @@ import { CASH } from './config.js';
 import { heistCard, paydayText } from './heist-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
-import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf, originalOf } from './money.js';
+import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf, originalOf, outgoing } from './money.js';
 import { isLive } from './sync.js';
 import { skipButton } from './queue.js';
 import { title } from './titles.js';
-import { getLog, getRevolut, getWallet, needsNewScript } from './wallet.js';
+import { getBillAsks, getLog, getRevolut, getWallet, needsNewScript } from './wallet.js';
 
 const svg = (...args) => raw(icon(...args));
 const app = document.querySelector('#app');
@@ -151,13 +151,13 @@ const cleared = (entry) => html`
 
 function payment(p) {
   const line = p.isAuto
-    ? p.isDone ? `Taken ${date(p.due)}` : p.isSkipped ? 'Not this month' : `By itself on ${date(p.due)}`
+    ? p.buy ? `Paid at ${p.buy.name} · ${date(dayOf(p.buy.at))}` : p.isDone ? `Taken ${date(p.due)}` : p.isSkipped ? 'Not this month' : `By itself on ${date(p.due)}`
     : p.isDone ? 'Paid' : p.isLate ? `Was due ${date(p.due)}` : `Due ${date(p.due)}`;
   return html`
     <li class="move">
       <span class="move-icon">${svg(p.isAuto ? 'repeat' : 'banknote', 20, 2.2)}</span>
-      <div class="move-text"><h4>${p.name}</h4><p>${minus(p.amount)} · <span class="${p.isLate && 'late'}">${line}</span></p></div>
-      <div class="move-side">${p.isAuto ? p.isDone && doneMark
+      <div class="move-text"><h4>${p.name}</h4><p>${minus(p.amount)}${p.buy && original(p.buy)} · <span class="${p.isLate && 'late'}">${line}</span></p></div>
+      <div class="move-side">${p.buy ? html`<button type="button" class="move-quiet" data-unbill="${p.buy.id}" aria-label="Undo: ${p.buy.name} wasn’t ${p.name}">Undo</button>${doneMark}` : p.isAuto ? p.isDone && doneMark
         : p.isDone ? html`<button type="button" class="move-quiet" data-pay="${p.id}" aria-label="Undo: ${p.name}">Undo</button>${doneMark}`
         : html`<button type="button" class="move-pill" data-pay="${p.id}" aria-label="Done: ${p.name}"><span>Done</span></button>`}</div>
     </li>`;
@@ -211,7 +211,7 @@ function renderScreen(w, synced) {
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
       <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
-        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`)}</ul>`
+        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}${entry.pays && ` · ${entry.pays} payment`}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with Missions Purchase and Missions Revolut.</p>`}
     </div>`;
   if (content.value === shownScreen) return;
@@ -232,15 +232,33 @@ const QUESTIONS = {
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
 
-// Two buttons, the first one is the main one: { title, text, buttons: [{ label, value }] }. Resolves to the value, or null
+// "Was this your Bike payment?" for each purchase that can be one, see getBillAsks. `answered` gets the purchase's id and the
+// payment's, or "no". Closing one asks it again the next time I open the app.
+export async function askBills(asks, { canSkip = false, answered }) {
+  for (const { buy } of asks) {
+    const bills = getBillAsks().find((ask) => ask.buy.id === buy.id)?.bills; // the answer before this one can have settled it
+    if (!bills) continue;
+    const bill = await askChoice({
+      title: `Was this your ${bills.map((b) => b.name).join(' or ')} payment?`,
+      text: [buy.name, amountOf(buy).replace('−', ''), originalOf(buy), date(dayOf(buy.at))].filter(Boolean).join(' · '),
+      buttons: [...bills.map((b) => ({ label: bills.length > 1 ? `Yes, ${b.name}` : 'Yes, count it once', value: b.id })), { label: 'No, count both', value: 'no' }],
+      canSkip,
+    });
+    if (bill === SKIPPED) return;
+    if (bill) answered(buy.id, bill);
+  }
+}
+
+// Two or more buttons, the first one is the main one: { title, text, buttons: [{ label, value }] }. Resolves to the value, or null
 // when I close it.
-export function askChoice({ title: question, text, buttons }) {
+export function askChoice({ title: question, text, buttons, canSkip = false }) {
   closePrompt();
   render(prompt, html`
     <div class="prompt-in">
       <h2 id="prompt-title">${question}</h2>
       <p>${text}</p>
       ${buttons.map(({ label }, i) => html`<button type="button" class="button ${i === 0 && 'primary'}" data-choice="${i}">${label}</button>`)}
+      ${canSkip && skipButton}
     </div>`);
   prompt.hidden = false;
   const all = [...prompt.querySelectorAll('[data-choice]')];
@@ -292,5 +310,4 @@ export function closePrompt(amount = null) {
   answer?.(amount);
   answer = null;
 }
-const spentSince = (day) => getLog().filter((entry) => !entry.undone && (['buy', 'fix', 'paid'].includes(entry.kind) || (entry.kind === 'clear' && entry.charge)) && dayOf(entry.at) >= day)
-  .reduce((sum, entry) => sum + entry.amount, 0);
+const spentSince = (day) => getLog().filter((entry) => dayOf(entry.at) >= day).reduce((sum, entry) => sum + outgoing(entry), 0);

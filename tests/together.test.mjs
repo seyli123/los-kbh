@@ -17,7 +17,7 @@ const { bossDay, bossNow, pardonOf } = await import('../js/boss.js');
 const { loadBoss, loadLog, loadMissions, wantedLevel } = await import('../js/missions.js');
 const { heat } = await import('../js/wanted.js');
 const { lastWeek, mondayOf, recapOf, starsOf } = await import('../js/recap.js');
-const { addSalary, addToTake, correctTake, cutOnPayday, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePrep, needsCorrectionScript, notePaid, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
+const { addSalary, addToTake, correctTake, cutOnPayday, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, notePrep, needsCorrectionScript, notePaid, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
 const { prepId } = await import('../js/heist.js');
 const { allDone, complete, openGame, undo } = await import('../js/store.js');
 const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, setMine, getDecisions, sync } = await import('../js/sync.js');
@@ -259,6 +259,172 @@ test('a whole payday adds up, with and without the automatic cut: salary, cut, b
     await step('2027-01-08', '08:00', 17251.5, [robin('2027-01-24')], 2500);
     await step('2027-01-23', '08:00', 16751.5, [], 2500, () => notePaid({ id: 'pay-robin1-2027-01-25', amount: 500, name: 'Pay back Robin' }));
   }
+});
+
+/* ---------- A purchase that is a monthly payment ---------- */
+
+// Bike is 300 kr on the 16th, Musikbox 99 kr on the 18th
+const BILLS = [{ id: 'bike01', name: 'Bike', amount: 300, day: 16 }, { id: 'music1', name: 'Musikbox', amount: 99, day: 18 }];
+async function withBills(options, costs = BILLS) {
+  const w = await world(options);
+  setMine('costs', JSON.stringify(costs));
+  setBalance(5000);
+  await w.sync();
+  w.buy = async (day, time, store, amount) => { w.at(day, time); const answer = w.s.post({ store, amount, time: `${day}T${time}:00+01:00` }); await w.sync(); return answer; };
+  w.revolut = async (day, time, store, amount) => { w.at(day, time); const answer = w.s.post({ title: store, body: `Paid ${amount} at ${store}`, time: `${day}T${time}:00+01:00` }); await w.sync(); return answer; };
+  w.go = async (day) => { w.at(day, '20:00'); await w.sync(); };
+  return w;
+}
+const cash = () => { const { spendable, free } = getWallet(); return [spendable, free]; };
+const asked = () => getBillAsks().map(({ buy, bills }) => [buy.name, ...bills.map((b) => b.name)]);
+const billRow = (name) => getWallet().payments.find((p) => p.name === name);
+const spentThisWeek = () => recapOf({ monday: MONDAY, days: days(), entries: getLog(), now: new Date('2026-12-20T20:30:00+01:00') }).spent;
+
+test('a monthly payment that is also a purchase counts once, whichever comes first', async () => {
+  // Before its day: it isn't coming any more, and nothing comes off on the day itself
+  const w = await withBills();
+  assert.deepEqual(cash(), [5000, 4601]);
+  await w.buy('2026-12-15', '10:00', 'MUSIKBOX.COM', '99,00 kr.');
+  assert.deepEqual([cash(), asked(), billRow('Musikbox').isDone, billRow('Musikbox').buy.name], [[4901, 4601], [], true, 'MUSIKBOX.COM']);
+  await w.go('2026-12-18');
+  assert.deepEqual(cash(), [4601, 4601], 'the bike came off, and Musikbox did already');
+  assert.equal(getWallet().latest.kind, 'fix');
+  assert.equal(getWallet().latest.name, 'Bike', 'not the one that took nothing');
+  assert.equal(spentThisWeek(), 399);
+  // After its day, also with another amount within 1 kr: what I really paid counts
+  const x = await withBills();
+  await x.go('2026-12-18');
+  assert.deepEqual(cash(), [4601, 4601]);
+  await x.buy('2026-12-20', '10:00', 'Musikbox Denmark', '99,90 kr.');
+  assert.deepEqual([cash(), asked(), spentThisWeek()], [[4600.1, 4600.1], [], 400]);
+  // A second one that month is only a purchase
+  await x.buy('2026-12-21', '10:00', 'Musikbox', '99 kr');
+  assert.deepEqual([cash(), asked()], [[4501.1, 4501.1], []]);
+  assert.equal(x.s.get().money.entries.filter((e) => e.bill).length, 1);
+});
+
+test('more than 1 kr or 5 days away is another purchase', async () => {
+  const w = await withBills();
+  await w.buy('2026-12-16', '10:00', 'Musikbox', '100,01 kr.');
+  assert.deepEqual([cash(), asked()], [[4599.99, 4500.99], []]);
+  await w.buy('2026-12-22', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual([asked(), cash()], [[], [4200.99, 4200.99]]);
+  const x = await withBills({ day: '2026-12-10' });
+  await x.buy('2026-12-11', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual(asked(), [['Cykelhuset', 'Bike']], '5 days before is close enough');
+  const y = await withBills({ day: '2026-12-10' });
+  await y.buy('2026-12-10', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual(asked(), [], '6 days is not');
+});
+
+test('another store is asked about once, and yes is remembered for next month', async () => {
+  const w = await withBills();
+  await w.buy('2026-12-15', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual([cash(), asked()], [[4700, 4301], [['Cykelhuset', 'Bike']]], 'never a guess');
+  // Offline, the answer counts at once
+  w.isOnline = false;
+  const [{ buy, bills }] = getBillAsks();
+  noteBill(buy.id, bills[0].id);
+  assert.deepEqual([cash(), asked()], [[4700, 4601], []]);
+  w.isOnline = true;
+  await w.go('2026-12-18');
+  assert.deepEqual([cash(), asked(), spentThisWeek()], [[4601, 4601], [], 399]);
+  assert.deepEqual(w.s.get().money.asks, []);
+  // January, by itself. And the store is only known for the bike
+  await w.buy('2027-01-14', '10:00', 'CYKELHUSET 123', '300 kr');
+  assert.deepEqual([asked(), billRow('Bike').buy.name], [[], 'CYKELHUSET 123']);
+  await w.buy('2027-01-17', '10:00', 'Cykelhuset', '99 kr');
+  assert.deepEqual(asked(), [['Cykelhuset', 'Musikbox']]);
+});
+
+test('no keeps both, and is not asked again about that purchase', async () => {
+  const w = await withBills();
+  await w.buy('2026-12-15', '10:00', 'Cykelhuset', '300 kr');
+  noteBill(getBillAsks()[0].buy.id, 'no');
+  await w.go('2026-12-18');
+  assert.deepEqual([cash(), asked(), spentThisWeek()], [[4301, 4301], [], 699]);
+  // The next purchase is a new question
+  await w.buy('2026-12-19', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual(asked(), [['Cykelhuset', 'Bike']]);
+});
+
+test('undo takes a match back, also what it remembered', async () => {
+  const w = await withBills();
+  await w.buy('2026-12-15', '10:00', 'Cykelhuset', '300 kr');
+  noteBill(getBillAsks()[0].buy.id, 'fix-bike01-2026-12');
+  await w.go('2026-12-18');
+  assert.deepEqual(cash(), [4601, 4601]);
+  noteBill(billRow('Bike').buy.id, 'no');
+  assert.deepEqual([cash(), billRow('Bike').buy, billRow('Bike').isDone], [[4301, 4301], null, true], 'at once');
+  await w.sync();
+  assert.deepEqual([cash(), asked()], [[4301, 4301], []]);
+  await w.buy('2027-01-15', '10:00', 'Cykelhuset', '300 kr');
+  assert.deepEqual(asked(), [['Cykelhuset', 'Bike']], 'the store is a question again');
+  // Undoing the purchase itself: then the payment counts by itself again
+  const x = await withBills();
+  await x.buy('2026-12-17', '10:00', 'Musikbox', '99 kr');
+  assert.deepEqual(cash(), [4601, 4601]);
+  undoEntry(getWallet().latest.id);
+  assert.deepEqual(cash(), [4700, 4601], 'it is coming again');
+  await x.go('2026-12-18');
+  assert.deepEqual([cash(), asked()], [[4601, 4601], []]);
+});
+
+test('two payments of the same amount are one question, and two purchases can’t be one payment', async () => {
+  const w = await withBills({}, [...BILLS, { id: 'locker', name: 'Locker', amount: 300, day: 15 }]);
+  await w.buy('2026-12-15', '10:00', 'Cykelhuset', '300 kr');
+  await w.buy('2026-12-15', '12:00', 'Kiosk', '300 kr');
+  assert.deepEqual(asked(), [['Cykelhuset', 'Locker', 'Bike'], ['Kiosk', 'Locker', 'Bike']]);
+  noteBill(getBillAsks()[0].buy.id, 'fix-bike01-2026-12');
+  assert.deepEqual(asked(), [['Kiosk', 'Locker']]);
+  // Another browser said the same about the other purchase: the first one stays
+  const kiosk = getBillAsks()[0].buy;
+  await w.sync();
+  w.s.get({ key: KEY, money: JSON.stringify([{ ...kiosk, bill: 'fix-bike01-2026-12' }]) });
+  assert.deepEqual(w.s.get().money.entries.filter((e) => e.bill).map((e) => e.name), ['Cykelhuset']);
+});
+
+test('Wallet and Revolut about one purchase, and one in euros, still count once', async () => {
+  for (const isWalletFirst of [true, false]) {
+    const w = await withBills();
+    const both = [() => w.buy('2026-12-16', '10:00', 'CH 4711', '300,00 kr.'), () => w.revolut('2026-12-16', '10:01', 'Cykelhuset', '300 kr.')];
+    if (!isWalletFirst) both.reverse();
+    await both[0]();
+    noteBill(getBillAsks()[0].buy.id, 'fix-bike01-2026-12');
+    await w.sync();
+    await both[1]();
+    assert.deepEqual([cash(), asked(), getWallet().purchases.map((e) => [e.name, e.pays])], [[4700, 4601], [], [['Cykelhuset', 'Bike']]]);
+  }
+  // Revolut's name is the payment's: no question any more
+  const x = await withBills();
+  await x.buy('2026-12-18', '10:00', 'MB 4711', '99 kr');
+  assert.deepEqual(asked(), [['MB 4711', 'Musikbox']]);
+  await x.revolut('2026-12-18', '10:01', 'Musikbox', '99 kr.');
+  assert.deepEqual([asked(), cash()], [[], [4601, 4601]]);
+  // €13.25 is 99 kr at the day's rate (7.4612). €13.50 is 101: not sure, so it's asked, also with the right name
+  const y = await withBills();
+  await y.revolut('2026-12-18', '10:00', 'Musikbox', '€13.25');
+  assert.deepEqual([asked(), cash(), spentThisWeek()], [[], [4601, 4601], 399]);
+  const z = await withBills();
+  await z.revolut('2026-12-18', '10:00', 'Musikbox', '€13.50');
+  assert.deepEqual([asked(), cash()], [[['Musikbox', 'Musikbox']], [4500, 4500]]);
+  noteBill(getBillAsks()[0].buy.id, 'fix-music1-2026-12');
+  assert.deepEqual([asked(), cash()], [[], [4599, 4599]]);
+});
+
+test('a payment paid around payday comes off the month I paid it in', async () => {
+  // Rent is on the 24th, payday is the 23rd. Paid on the 22nd, it is last month's money
+  const w = await withBills({}, [{ id: 'rent01', name: 'Rent Street', amount: 1000, day: 24 }]);
+  await w.buy('2026-12-22', '10:00', 'Rent Street', '1.000 kr.');
+  assert.deepEqual(cash(), [4000, 4000]);
+  w.at('2026-12-23', '09:00'); addSalary(20000); await w.sync();
+  assert.deepEqual(cash(), [20000, 19000], 'January’s is on 24 January, before the next payday');
+  await w.go('2026-12-24');
+  assert.deepEqual(cash(), [20000, 19000]);
+  // The first of next month, paid on the 28th, has a row to undo it
+  const x = await withBills({ day: '2026-12-28' }, [{ id: 'rent01', name: 'Rent Street', amount: 1000, day: 1 }]);
+  await x.buy('2026-12-28', '10:00', 'Rent Street', '1.000 kr.');
+  assert.deepEqual([cash(), getWallet().payments.map((p) => [p.due, p.isDone])], [[4000, 4000], [['2026-12-01', false], ['2027-01-01', true]]]);
 });
 
 test('what is free today is what the script leaves on the day before payday, from any day', async () => {

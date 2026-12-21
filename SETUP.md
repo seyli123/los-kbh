@@ -256,7 +256,9 @@ There is no fake money any more: missions raise your stats, and your cash only c
    - **I pay it**: a mission every month, due the day before payday. It's in the list from 3 days before, and
      always on the Cash screen. **Done** takes the amount off your cash.
    - **Day 1** to **Day 31**: it comes off your cash by itself on that day. In a shorter month, that's the
-     last day. A receipt for it only clears its mission, and never takes it off again.
+     last day. A receipt for it only clears its mission, and never takes it off again. When you pay it with Apple Pay or
+     Revolut, that purchase counts and the payment doesn't. If the store has another name, the app asks once:
+     **Was this your … payment?** After a **Yes**, it knows that store. **Undo** is under **This month's missions**.
 
 **Payday** is the 25th, or the last business day before it when banks are closed on the 25th: a weekend, or a
 Danish bank closing day (1 January, Maundy Thursday, Good Friday, Easter Monday, Ascension Day and the Friday

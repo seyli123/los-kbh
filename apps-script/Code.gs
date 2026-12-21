@@ -76,6 +76,9 @@ const MONEY_ENTRIES = 1500;       // and no more than this, if a shortcut goes w
 const MAX_COSTS = 12;             // monthly payments
 const CLEAR_KR = 2;               // a purchase pays a mission when the amounts are this close
 const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
+const BILL_KR = 1;                // a purchase is a monthly payment when the amounts are this close, see "A purchase that is a monthly payment"
+const BILL_DAYS = 5;              // and this close to its day
+const ASK_DAYS = 14;              // and it is asked about for this long, or as long as it changes what I can spend
 const SAME_BUY_MINUTES = 15;      // a Wallet purchase and a Revolut payment of the same amount and store, this close, are one
 const SAME_BUY_ANY_NAME = 3;      // and this close, also when the names don't fit
 // Purchases in another currency, see "Other currencies"
@@ -229,6 +232,7 @@ function doGet(e) {
     noteDay_(today);
     settleRates_();
     chargeCosts_(today);
+    const asks = matchBills_(today); // before loadAll_, so the answer has what it matched
     noteHeists_(today);
     noteWeek_(today);
     const data = loadAll_();
@@ -242,7 +246,7 @@ function doGet(e) {
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank), movesCash: true }, heists: data.heists,
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank), movesCash: true, asks }, heists: data.heists,
     }, data.mine, count_(data, missions, today));
   });
 }
@@ -483,6 +487,7 @@ function refresh() {
     forgetOldInvites_();
     settleRates_();
     chargeCosts_(today_());
+    matchBills_(today_());
     noteHeists_(today_());
     noteBossNow_(today_()); // before the week, so Sunday's stars have the pardon
     noteWeek_(today_());
@@ -1279,7 +1284,9 @@ function moveImages_() {
 //   vault   my savings are this much now
 //   buy     a purchase from Missions Purchase (Apple Pay in Wallet) or Missions Revolut. `via` is "revolut"
 //           for one from Revolut, and "both" when both told about it: then `twin` is the other one's id. See saveBuy_
-//   fix     a monthly payment that goes by itself, on its day
+//           `bill` is the `fix` that this purchase was ("fix-<payment>-<month>"), so that one takes nothing off, or "no" when
+//           I said it wasn't one. See matchBills_
+//   fix     a monthly payment that goes by itself, on its day. Takes nothing off while a purchase has it as its `bill`
 //   paid    one that I pay myself. Its id is the one of its mission
 //   clear   a payment mission that finished by itself: "clear-<mission id>", with { mission, via, late,
 //           charge }. via is "purchase" or "revolut" (a purchase paid it, so it takes nothing off) or "receipt"
@@ -1302,11 +1309,11 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, cash, original, currency, rate, needsRate } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, cash, bill, original, currency, rate, needsRate } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
     mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
-    heist: heist || undefined, pocket: pocket || undefined, back: back || undefined, cash: cash || undefined,
+    heist: heist || undefined, pocket: pocket || undefined, back: back || undefined, cash: cash || undefined, bill: bill || undefined,
     original: currency ? original : undefined, currency: currency || undefined, rate: currency ? rate || undefined : undefined, needsRate: needsRate || undefined,
   }));
 }
@@ -1321,7 +1328,7 @@ function saveMoney_(text) {
   if (!Array.isArray(changes)) return;
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
-    const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash } = change || {};
+    const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash, bill } = change || {};
     const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep)-[\w-]{1,70}$/) || [];
     if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
@@ -1329,6 +1336,7 @@ function saveMoney_(text) {
       if (saved) putMoney_(id, Object.assign(saved, { undone: true }));
       return;
     }
+    if (prefix === 'buy') { answerBill_(id, bill); return; }
     const isAmount = typeof amount === 'number' && (amount >= 0 || kind === 'correction') && Math.abs(amount) < 1e8;
     if (!(FROM_APP[prefix] || []).includes(kind) || !isAmount || isNaN(Date.parse(at))) return;
     if (OF_HEIST.includes(kind)) {
@@ -1642,18 +1650,113 @@ function readCosts_(text) {
   try { return JSON.parse(text) || []; } catch (error) { return []; }
 }
 
+// Its day in that month, or the last one of a short month
+const costDay_ = (cost, year, month) => isoDay_(year, month, Math.min(cost.day, new Date(Date.UTC(year, month, 0)).getUTCDate()));
+
 // The ones that go by themselves. Also last month's, for when the script couldn't run on the day.
 function chargeCosts_(today) {
   const props = PropertiesService.getScriptProperties();
   readCosts_(props.getProperty(PRIVATE.costs)).filter((cost) => cost.day).forEach((cost) => {
     monthsAround_(today, -1, 0).forEach(([year, month]) => {
-      const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-      const day = isoDay_(year, month, Math.min(cost.day, last));
+      const day = costDay_(cost, year, month);
       const id = `fix-${cost.id}-${day.slice(0, 7)}`;
       if (day < cost.since || day > today || props.getProperty(MONEY + id)) return;
       putMoney_(id, { at: new Date(momentOf_(day, '00:00')).toISOString(), kind: 'fix', amount: cost.amount, name: cost.name });
     });
   });
+}
+
+/* ---------- A purchase that is a monthly payment ---------- */
+
+// A monthly payment with a day comes off by itself (`fix`), and when I pay it with Apple Pay or Revolut, it also comes in as a
+// purchase. That is one payment. The purchase is what really happened, so that one counts, and `bill` on it says
+// which `fix` it was: the app then counts that one as 0 (`once` in js/money.js). So it doesn't matter which comes first, and
+// when I undo the purchase, the `fix` counts again.
+// By itself only within 1 kr and 5 days, when the store is the payment's name or one I confirmed for it before. With
+// another store, the app asks me once. One purchase for each payment a month.
+const BILL_STORES = 'billstores'; // { payment id: [the stores I confirmed] }
+const NO_STORE = ['Purchase', 'Revolut']; // what saveBuy_ gets without a name
+const loadStores_ = () => load_(BILL_STORES, {});
+const isBillStore_ = (cost, stores, store) => [cost.name].concat(stores[cost.id] || [])
+  .some((name) => sameStore_(name, store) || name.toLowerCase() === store.toLowerCase());
+
+// { links: [{ buy, bill }], asks: [{ id, bills: [{ id, name }] }] }: what is sure, and what only I know
+function billMatches_(today) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const costs = readCosts_(all[PRIVATE.costs]).filter((cost) => cost.day);
+  if (!costs.length) return { links: [], asks: [] };
+  const entries = moneyFrom_(all);
+  const active = entries.filter((m) => !m.undone);
+  const byId = new Map(entries.map((m) => [m.id, m]));
+  const stores = loadStores_();
+  const taken = new Set(active.map((m) => m.bill).filter(Boolean));
+  // A step of a heist isn't a monthly payment
+  const steps = new Set(active.filter((m) => m.kind === 'clear' && String(m.mission).startsWith('heist-')).map((m) => `${m.at} ${m.amount}`));
+  const start = active.filter((m) => ['salary', 'set'].includes(m.kind)).pop();
+  const oldest = [addDays_(today, -ASK_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
+  const pairs = active.filter((m) => m.kind === 'buy' && !m.bill && !m.needsRate && !steps.has(`${m.at} ${m.amount}`)).flatMap((buy) => {
+    const on = day_(new Date(buy.at));
+    return costs.flatMap((cost) => monthsAround_(on, -1, 1).map(([year, month]) => {
+      const day = costDay_(cost, year, month);
+      const id = `fix-${cost.id}-${day.slice(0, 7)}`;
+      const fix = byId.get(id);
+      const apart = Math.abs(daysBetween_(on, day));
+      const off = Math.abs((fix || cost).amount - buy.amount);
+      if (apart > BILL_DAYS || day < cost.since || (fix && fix.undone) || taken.has(id) || [on, day].sort()[1] < oldest) return null;
+      // Converted, the day's rate isn't the bank's. That is close enough to ask, but not to be sure.
+      if (off > BILL_KR + 0.001 && !(buy.currency && off <= slack_(buy.amount, true))) return null;
+      return { buy, bill: id, name: cost.name, apart, isSure: off <= BILL_KR + 0.001 && isBillStore_(cost, stores, buy.name) };
+    }));
+  }).filter(Boolean).sort((a, b) => a.apart - b.apart || (a.buy.at < b.buy.at ? -1 : 1));
+  const linked = new Set();
+  const links = pairs.filter(({ buy, bill, isSure }) => {
+    if (!isSure || linked.has(buy.id) || taken.has(bill)) return false;
+    linked.add(buy.id);
+    taken.add(bill);
+    return true;
+  });
+  const asks = new Map();
+  pairs.filter(({ buy, bill }) => !linked.has(buy.id) && !taken.has(bill))
+    .forEach(({ buy, bill, name }) => asks.set(buy.id, (asks.get(buy.id) || []).concat({ id: bill, name })));
+  return { links, asks: [...asks].map(([id, bills]) => ({ id, bills })) };
+}
+
+// Notes what is sure, and returns what to ask me. On every sync and every 30 minutes, so it also works when the
+// payment was charged first, or when I add it in the settings later.
+function matchBills_(today) {
+  const found = billMatches_(today);
+  if (!found.links.length) return found.asks;
+  const lock = LockService.getUserLock(); // like saveBuy_, which can be merging that purchase
+  const isLocked = lock.tryLock(10000);
+  try {
+    const { links, asks } = billMatches_(today);
+    links.forEach(({ buy, bill }) => putMoney_(buy.id, Object.assign({}, buy, { bill })));
+    return asks;
+  } finally {
+    if (isLocked) lock.releaseLock();
+  }
+}
+
+// What I answered, or undid: `bill` is the payment's "fix-<payment>-<month>", or "no"
+function answerBill_(id, bill) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const buy = readMoney_(id, all[MONEY + id]);
+  if (!buy || buy.kind !== 'buy' || buy.undone || buy.bill === bill) return;
+  const costIn = (text) => (String(text).match(/^fix-([a-z0-9]{4,16})-\d{4}-\d\d$/) || [])[1];
+  const stores = loadStores_();
+  if (bill === 'no') {
+    // It was a mistake, so the store isn't sure any more either
+    const cost = costIn(buy.bill);
+    if (cost && stores[cost]) save_(BILL_STORES, Object.assign(stores, { [cost]: stores[cost].filter((name) => !sameStore_(name, buy.name) && name.toLowerCase() !== buy.name.toLowerCase()) }));
+  } else {
+    const cost = readCosts_(all[PRIVATE.costs]).find((c) => c.day && c.id === costIn(bill));
+    if (!cost || moneyFrom_(all).some((m) => m.bill === bill && !m.undone)) return; // another browser was first
+    if (!isBillStore_(cost, stores, buy.name) && !NO_STORE.includes(buy.name)) {
+      save_(BILL_STORES, Object.assign(stores, { [cost.id]: (stores[cost.id] || []).concat(buy.name).slice(-10) }));
+    }
+  }
+  putMoney_(id, Object.assign(buy, { bill }));
 }
 
 // The ones I pay myself, as errands. One that I forgot is overdue, like any other bill.
@@ -1705,7 +1808,10 @@ function forgetOldMoney_(today) {
   const oldest = [addDays_(today, -MONEY_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
   // The take of a heist goes back to its first day
   const heists = heistsFrom_(props.getProperties()).filter((h) => !h.over).map((h) => h.id);
-  entries.filter((m) => day_(new Date(m.at)) < oldest && m !== vault && !heists.includes(m.heist)).forEach((m) => props.deleteProperty(MONEY + m.id));
+  // Without its purchase, a monthly payment would count again
+  const isKept = (m) => day_(new Date(m.at)) >= oldest;
+  const pays = (m) => m.bill && entries.some((fix) => fix.id === m.bill && isKept(fix));
+  entries.filter((m) => !isKept(m) && !pays(m) && m !== vault && !heists.includes(m.heist)).forEach((m) => props.deleteProperty(MONEY + m.id));
 }
 
 /* ---------- Payments that finish by themselves ---------- */
