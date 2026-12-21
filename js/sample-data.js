@@ -247,7 +247,7 @@ export function sampleMoney() {
   const at = (hours) => new Date(Date.parse(startOf(today)) - hours * 3600000).toISOString();
   const entry = (id, kind, amount, name, when, more) => ({ id: `${kind === 'buy' ? 'buy' : 'money'}-sample-${today}-${id}`, kind, amount, name, at: when, ...more });
   const entries = [
-    entry('start', 'salary', 9800 + 2200, null, startOf(last), { from: last }),
+    entry('start', 'salary', 9949 + 2200, null, startOf(last), { from: last }),
     entry('vault', 'vault', 12500, null, startOf(last)),
     entry('1', 'buy', 1249, 'Bike shop', at(76.4)),
     entry('2', 'buy', 312.5, 'Supermarket', at(54.1)),
@@ -272,8 +272,10 @@ export function sampleMoney() {
     { id: 'phone', name: 'Phone', amount: 149, day: 28, since: last },
   ];
   for (const { id, name, amount, day: n } of costs.filter((cost) => cost.day)) {
-    const due = `${today.slice(0, 8)}${String(n).padStart(2, '0')}`;
-    if (due >= last && due <= today) entries.push({ id: `fix-${id}-${today.slice(0, 7)}`, kind: 'fix', amount, name, at: startOf(due) });
+    for (const month of new Set([last.slice(0, 7), today.slice(0, 7)])) {
+      const due = `${month}-${String(n).padStart(2, '0')}`;
+      if (due >= last && due <= today) entries.push({ id: `fix-${id}-${month}`, kind: 'fix', amount, name, at: startOf(due) });
+    }
   }
   // Made up, like everything here. Spendable is Revolut and Danske together, so it's less.
   const revolut = { balance: 2841.5, at: at(5.6) };

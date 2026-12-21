@@ -58,11 +58,10 @@ test('a salary that comes early is for the month after payday', () => {
 
 test('counts down to payday, and turns low at 7,500', () => {
   const w = look([entry('set', 4820, '2026-12-14T08:00')]);
-  assert.deepEqual([w.daysLeft, w.perDay, w.isLow], [11, 438, true]);
+  assert.deepEqual([w.daysLeft, w.isLow], [11, true]);
   assert.ok(Math.abs(w.part - 11 / 30) < 0.001);
   assert.equal(look([entry('set', 7500, '2026-12-14T08:00')]).isLow, true);
   assert.equal(look([entry('set', 7500.5, '2026-12-14T08:00')]).isLow, false);
-  assert.equal(look([entry('set', 10, '2026-12-14T08:00'), entry('buy', 50, '2026-12-14T09:00')]).perDay, 0);
 });
 
 test('knows the paydays when the script does not tell, or not any more', () => {
@@ -130,8 +129,9 @@ test('the demo has a month of its own, also on payday, and starts again the next
   for (const day of [TODAY, '2026-12-25', '2026-07-24', '2026-10-01', '2026-03-29']) {
     mock.timers.setTime(Date.parse(`${day}T10:00:00Z`));
     const { spendable, vault, salaryDue, payments } = getWallet();
-    assert.ok(spendable > 7500 && spendable <= 9800 && vault > 0 && !salaryDue, day);
+    assert.ok(spendable > 7500 && spendable <= 9949 && vault > 0 && !salaryDue, `${day}: ${spendable}`);
     assert.deepEqual(payments.map((p) => p.isLate), [false, false, false], day);
+    assert.ok(getWallet().coming.every((p) => p.due >= day), `${day}: nothing is coming that should be taken already`);
   }
   addSalary(20000);
   assert.equal(getWallet().spendable, 20000);

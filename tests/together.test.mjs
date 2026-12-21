@@ -17,10 +17,10 @@ const { bossDay, bossNow, pardonOf } = await import('../js/boss.js');
 const { loadBoss, loadLog, loadMissions, wantedLevel } = await import('../js/missions.js');
 const { heat } = await import('../js/wanted.js');
 const { lastWeek, mondayOf, recapOf, starsOf } = await import('../js/recap.js');
-const { addSalary, addToTake, correctTake, cutOnPayday, getHeistNow, getHeists, getLog, getWallet, notePrep, needsCorrectionScript, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
+const { addSalary, addToTake, correctTake, cutOnPayday, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePrep, needsCorrectionScript, notePaid, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
 const { prepId } = await import('../js/heist.js');
 const { allDone, complete, openGame, undo } = await import('../js/store.js');
-const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, getDecisions, sync } = await import('../js/sync.js');
+const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, setMine, getDecisions, sync } = await import('../js/sync.js');
 
 const MONDAY = '2026-12-14';
 // One phone and one script, with the same clock. `at` moves both.
@@ -205,6 +205,83 @@ test('correcting the take moves the cash in every browser, and waits for a scrip
     assert.deepEqual([getHeistNow().take, getWallet().spendable, needsCorrectionScript()], [0, 9000, false]);
     undoEntry(getHeistNow().latest.id); await w.sync();
     assert.deepEqual([getHeistNow().take, getWallet().spendable], [500, 8500], 'and Undo takes both back');
+  }
+});
+
+// Two bills that go by themselves and one that I pay myself, all made up
+const COSTS = [{ id: 'music1', name: 'Musikbox', amount: 99.5, day: 8 }, { id: 'phone1', name: 'Phone', amount: 149, day: 28 }, { id: 'robin1', name: 'Pay back Robin', amount: 500, day: null }];
+const coming = () => getWallet().coming.map((p) => [p.name, p.due, p.amount]);
+
+test('a whole payday adds up, with and without the automatic cut: salary, cut, banner, and each bill', async () => {
+  for (const autoCut of [true, false]) {
+    const w = await planned();
+    noteHeist(HEIST.id, { ...HEIST, autoCut, steps: [] });
+    setMine('costs', JSON.stringify(COSTS));
+    await w.sync();
+    // The sum is always the same: what I have, minus what still comes, is what is free
+    const step = async (day, time, spendable, bills, take, what) => {
+      w.at(day, time);
+      await what?.();
+      await w.sync();
+      const wallet = getWallet();
+      const name = `${autoCut ? 'automatic' : 'by hand'}, ${day} ${time}`;
+      assert.equal(wallet.spendable, spendable, `spendable, ${name}`);
+      assert.deepEqual(coming(), bills, name);
+      assert.equal(wallet.free, spendable - bills.reduce((sum, [, , amount]) => sum + amount, 0), `free, ${name}`);
+      assert.equal(wallet.perDay, Math.floor(wallet.free / wallet.daysLeft), `a day, ${name}`);
+      assert.equal(getHeistNow().take, take, `the take, ${name}`);
+      // Another browser only has the script's log
+      const { entries } = w.s.get().money;
+      assert.equal(entries.filter((e) => !e.undone && e.kind === 'cut').length, take ? 1 : 0);
+      assert.equal(new Set(entries.map((e) => e.id)).size, entries.length);
+    };
+    const robin = (month) => ['Pay back Robin', month, 500];
+    const [phone, music, cut] = [['Phone', '2026-12-28', 149], ['Musikbox', '2027-01-08', 99.5], ['The Rome Job’s cut', '2026-12-23', 2500]];
+    // The phone is after payday, so it's for the new salary. Nothing for the 8th: I added it later that month
+    await step('2026-12-21', '12:00', 9000, [robin('2026-12-22')], 0);
+    await step('2026-12-22', '12:00', 8500, [], 0, () => w.finish(w.find('Robin')).then(() => notePaid({ id: 'pay-robin1-2026-12-23', amount: 500, name: 'Pay back Robin' })));
+    assert.equal(getWallet().perDay, 8500);
+    // Payday, before I entered the salary: last month's money is no use for the new bills
+    w.at('2026-12-23', '07:00'); await w.sync();
+    assert.deepEqual([getWallet().salaryDue, getWallet().free, getWallet().coming, getWallet().perDay], [true, null, [], null]);
+    assert.equal(getWallet().spendable, autoCut ? 6000 : 8500);
+    w.at('2026-12-23', '09:00'); addSalary(20000);
+    const banner = cutOnPayday(getLog().findLast((e) => e.kind === 'salary'));
+    assert.deepEqual([banner.amount, banner.after, banner.canFund], [2500, 17500, !autoCut]);
+    if (autoCut) assert.equal(getWallet().spendable, banner.after, 'the cut of this morning is off already');
+    else {
+      await step('2026-12-23', '09:01', 20000, [cut, phone, music, robin('2027-01-24')], 0);
+      fundHeist(banner.payday, banner.amount);
+    }
+    await step('2026-12-23', '09:05', banner.after, [phone, music, robin('2027-01-24')], 2500);
+    await step('2026-12-28', '08:00', 17351, [music, robin('2027-01-24')], 2500);
+    await step('2027-01-08', '08:00', 17251.5, [robin('2027-01-24')], 2500);
+    await step('2027-01-23', '08:00', 16751.5, [], 2500, () => notePaid({ id: 'pay-robin1-2027-01-25', amount: 500, name: 'Pay back Robin' }));
+  }
+});
+
+test('what is free today is what the script leaves on the day before payday, from any day', async () => {
+  for (const autoCut of [true, false]) for (const start of ['2026-12-14', '2026-12-21', '2026-12-23', '2026-12-28', '2027-01-08', '2027-01-24']) for (const isEarly of [false, true]) {
+    if (isEarly && start !== '2026-12-21') continue;
+    const w = await planned({ day: start, time: '06:30' });
+    noteHeist(HEIST.id, { ...HEIST, autoCut, steps: [] });
+    setMine('costs', JSON.stringify([...COSTS, { id: 'gym001', name: 'Gym', amount: 200, day: 31 }]));
+    await w.sync();
+    w.at(start, '10:00');
+    if (isEarly || start === '2026-12-23') addSalary(20000); else setBalance(9000);
+    await w.sync();
+    const { free, coming: bills, next } = getWallet();
+    const name = `${start} ${isEarly} ${autoCut}`;
+    for (let day = start; day < next; day = addDays(day, 1)) {
+      w.at(day, '18:00');
+      for (const p of getWallet().coming) if (!autoCut && p.id.startsWith('cut-') && p.due <= day) fundHeist(p.due, p.amount); // on payday, by hand
+      await w.sync();
+      if (day !== start) assert.equal(getWallet().free, free, `${name}, on ${day}`);
+    }
+    for (const p of getWallet().coming) notePaid(p); // only what I pay myself is left
+    await w.sync();
+    assert.deepEqual([getWallet().spendable, getWallet().free, getWallet().coming], [free, free, []], name);
+    assert.ok(isEarly ? bills.some((p) => p.id.startsWith('cut-')) : true, name);
   }
 });
 

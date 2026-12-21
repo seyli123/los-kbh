@@ -75,7 +75,7 @@ const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry
 export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
-// Everything the screens show. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
+// Everything the screens show, except what is free after the bills: that's in coming.js. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
 export function overview({ entries, costs = [], paydays }, today) {
   const active = entries.filter((entry) => !entry.undone);
   // The salary counts from the start of payday, also when I enter it later that day or the day after.
@@ -95,12 +95,11 @@ export function overview({ entries, costs = [], paydays }, today) {
   const salaryDue = Boolean(last) && !has(last) && active.some((entry) => isReset(entry) && dayOf(entry.at) < last);
 
   return {
-    spendable, next, last, daysLeft, salaryDue,
+    spendable, next, last, daysLeft, salaryDue, since, paydays: days,
     isPayday: last === today && salaryDue,
     canBeEarly: !salaryDue && daysLeft <= CASH.earlyDays,
     isLow: spendable !== null && spendable <= CASH.low,
     part: Math.min(1, Math.max(0, daysLeft / Math.max(1, daysBetween(before, next)))),
-    perDay: spendable === null ? null : Math.max(0, Math.floor(spendable / Math.max(1, daysLeft))),
     vault: active.findLast((entry) => entry.kind === 'vault')?.amount ?? null,
     purchases: active.filter((entry) => entry.kind === 'buy').reverse(),
     // Payment missions that finished by themselves since the last payday, the newest first

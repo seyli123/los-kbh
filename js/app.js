@@ -3,7 +3,7 @@ import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
 import { bossCard, bossInTown, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { SKIPPED, askAmount, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash } from './cash-screen.js';
+import { SKIPPED, askAmount, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
@@ -237,6 +237,7 @@ function act(action, { step } = {}) {
   else if (action === 'tapes') openTapes();
   else if (action === 'cash') openCash({ synced: lastSync() });
   else if (action === 'cash-close') closeCash();
+  else if (action === 'cash-free') toggleComing({ synced: lastSync() });
   else if (action === 'cash-salary') enterAmount('salary');
   else if (action === 'cash-balance') enterAmount('balance');
   else if (action === 'cash-vault') enterAmount('vault');

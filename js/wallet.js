@@ -1,5 +1,6 @@
 // My cash in this browser: what the script or the demo has, with my own changes on top.
 import { dayOf } from './character.js';
+import { freeAfterBills } from './coming.js';
 import { activeOf, heistNow, paydayCut, prepId, takeOf } from './heist.js';
 import { overview, withChanges } from './money.js';
 import { sampleHeists, sampleMoney } from './sample-data.js';
@@ -21,9 +22,11 @@ export function getLog() {
   return withChanges(sampleMoney().entries, Object.fromEntries(changes));
 }
 
-export const getWallet = () => overview({
-  entries: getLog(), costs: getCosts(), paydays: isLive() ? getCached()?.money?.paydays : sampleMoney().paydays,
-}, today());
+export function getWallet() {
+  const [entries, costs] = [getLog(), getCosts()];
+  const wallet = overview({ entries, costs, paydays: isLive() ? getCached()?.money?.paydays : sampleMoney().paydays }, today());
+  return { ...wallet, ...freeAfterBills({ wallet, entries, costs, heist: getHeist(), today: today() }) };
+}
 
 // Revolut's balance from its last notification: { balance, at }, or null. Only to compare: spendable is
 // Revolut and Danske together, so nothing is corrected by it.

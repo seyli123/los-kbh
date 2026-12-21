@@ -100,6 +100,7 @@ export function refreshCash({ synced = null } = {}) {
 export function openCash(context) {
   screen.hidden = false;
   shownScreen = '';
+  showsComing = false;
   refreshCash(context);
   screen.scrollTop = 0;
   screen.querySelector('.cash-back').focus({ preventScroll: true });
@@ -162,6 +163,15 @@ function payment(p) {
     </li>`;
 }
 
+// What "Free after bills" is made of, under it
+let showsComing = false;
+export function toggleComing(context) {
+  showsComing = !showsComing;
+  const hadFocus = document.activeElement?.matches('.free'); // with a keyboard: it's a new button after this
+  refreshCash(context);
+  if (hadFocus) screen.querySelector('.free')?.focus({ preventScroll: true });
+}
+
 let shownScreen = '';
 function renderScreen(w, synced) {
   const isKnown = w.spendable !== null;
@@ -176,10 +186,13 @@ function renderScreen(w, synced) {
       <section class="cash-card">
         <h2>Spendable</h2>
         <div class="spend"><span data-spendable></span></div>
+        ${w.coming.length > 0 && html`
+          <button type="button" class="free" data-act="cash-free" aria-expanded="${showsComing}" aria-controls="coming"><span>Free after bills: <strong class="${w.short > 0 && 'minus'}">${kr(w.free, { exact: true })}</strong></span>${svg('back', 16, 2.6)}</button>
+          <ul id="coming" class="coming" ${!showsComing && raw('hidden')}>${w.coming.map((p) => html`<li><span>${p.name} <small>${date(p.due)}</small></span>${minus(p.amount)}</li>`)}</ul>`}
         <div class="payday-bar" role="img" aria-label="${days(w.daysLeft)} until payday"><span style="width:${Math.round(w.part * 100)}%"></span></div>
         <p class="payday-line">${w.isPayday ? 'Payday today' : html`Payday ${date(w.next)} · ${days(w.daysLeft)}`}</p>
         <p class="cash-line">${!isKnown ? 'Set what is on Revolut and Danske together now. Everything you spend comes off it.'
-          : w.salaryDue ? 'Enter your salary to start the new month.' : `About ${kr(w.perDay)} a day left`}</p>
+          : w.salaryDue ? 'Enter your salary to start the new month.' : w.short > 0 ? html`<strong class="minus">${kr(w.short, { exact: true })} short before payday</strong>` : `About ${kr(w.perDay)} a day left`}</p>
         <div class="cash-buttons">
           ${canEnter && html`<button type="button" class="button ${w.salaryDue && 'primary'}" data-act="cash-salary">Enter salary</button>`}
           <button type="button" class="button ${!isKnown && 'primary'}" data-act="cash-balance">${isKnown ? 'Correct it' : 'Set your cash'}</button>

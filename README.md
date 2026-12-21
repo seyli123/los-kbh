@@ -40,6 +40,7 @@ node tools/stamp.mjs
 | `js/character.js` | From what happened each day to the five stats, and the line under each of today's moves |
 | `js/character-screen.js` | The Character tab: the portrait, the five stats as rings, and "Today's moves" |
 | `js/money.js` | My real cash: what is left until payday, the savings, the monthly payments. Only sums |
+| `js/coming.js` | "Free after bills": what still comes off that cash before the next payday |
 | `js/wallet.js` | That cash in this browser: the script's log, with my own changes on top |
 | `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
 | `js/queue.js` | What shows when I open the app: one screen at a time, in one order, and SKIP ALL |
@@ -237,6 +238,10 @@ My real money, in kroner. It's the only cash in the app: missions give stats, no
 and `js/money.js` adds it up.
 
 - **Spendable** is the last salary or the last look at my account, minus every purchase and payment after it.
+- **Free after bills** (`js/coming.js`) is spendable minus what still comes off it before the next payday: monthly payments
+  that aren't taken or paid yet, also a late one that I pay myself, and the heist's cut of this payday (automatic, or while
+  it can be funded). Each is known by the id of its entry in the log, so nothing counts twice. "A day left" is this ÷ the
+  days, and below zero it's "X kr short before payday". Not on payday until the salary is in. Low cash is about spendable.
 - **Payday** is the 25th, or the last business day before it: not a weekend or a Danish bank closing day.
   `paydayIn_` in `Code.gs` and `paydayIn` in `js/money.js` work it out the same way, and a test compares them.
 - A **salary** counts from the start of payday, so what I spent that day before entering it comes off too.
