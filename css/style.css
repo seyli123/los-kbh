@@ -747,6 +747,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 }
 .settings-in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the screen, also with a long name on one line */
   gap: 16px;
   padding: calc(env(safe-area-inset-top) + 20px) var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
 }
@@ -766,7 +767,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
   font: 500 16px/1.4 Inter, sans-serif; /* below 16px, iOS zooms in on the field */
 }
 .settings-in input::placeholder { color: var(--muted); opacity: .7; }
-.settings-costs { min-width: 0; display: grid; gap: 8px; padding: 0; border: 0; }
+.settings-costs { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0; border: 0; }
 .settings-costs legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 .settings-costs .button { width: 100%; }
 [data-costs] { display: grid; gap: 8px; }
@@ -785,7 +786,8 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .image-frame { display: grid; place-items: center; aspect-ratio: 2 / 3; border: 1px dashed var(--star-off); border-radius: 10px; background: var(--card); overflow: hidden; }
 .image-frame:has(img) { border: 1px solid var(--border); }
 .image-frame img { width: 100%; height: 100%; object-fit: cover; }
-.image-tile input { position: absolute; inset: 0; min-height: 0; opacity: 0; cursor: pointer; }
+.settings-in .image-tile input { position: absolute; inset: 0; min-height: 0; padding: 0; opacity: 0; font-size: 0; cursor: pointer; }
+.image-tile input::file-selector-button { display: none; } /* nobody sees it, but on the iPhone it makes the page wider */
 .image-tile label:focus-within .image-frame { outline: 2px solid var(--text); outline-offset: 2px; }
 .image-tile button { min-height: 44px; color: var(--pink); font-size: 12px; font-weight: 600; }
 p.settings-hint { font-size: 13px; }
@@ -1164,7 +1166,7 @@ p.settings-hint { font-size: 13px; }
 .station-row img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #24152f; }
 .station-row input { flex: 1; min-width: 0; font: 400 16px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
 .station-row button, .playlist-row button { flex: none; min-width: 44px; height: 44px; color: var(--muted); }
-.playlist-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-row span:not(.cover-none) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .playlist-row button { color: var(--pink); font-weight: 700; }
 .playlist-row button:disabled { color: var(--star-off); }
 .station-gap { flex: none; width: 44px; }
