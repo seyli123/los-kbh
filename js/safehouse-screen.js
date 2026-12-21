@@ -115,11 +115,11 @@ export function openSaveGame() {
   selected = 'bedtime';
   render(saveBox, html`
     <div class="sh-scene">${sunset('safehouse', { className: 'sh-sky', height: 346, sun: 98, ground: '#0d0a14', palette: 'vice', rise: 40, palms: true })}</div>
+    <div class="sh-top">
+      <button type="button" class="sh-back" data-sh="close" aria-label="Back">${svg('back', 26, 2.8)}</button>
+      <h2 id="safehouse-title" class="sh-title">Safehouse</h2>
+    </div>
     <div class="sh-in">
-      <div class="sh-top">
-        <button type="button" class="sh-back" data-sh="close" aria-label="Back">${svg('back', 26, 2.8)}</button>
-        <h2 id="safehouse-title" class="sh-title">Safehouse</h2>
-      </div>
       <div class="sh-dial" data-dial>${dial(draft)}</div>
       <p class="sh-objective">Go to the <b class="pink">safehouse</b> and get some <b class="teal">rest</b>.</p>
       <div class="pause-menu">
@@ -135,7 +135,6 @@ export function openSaveGame() {
     <div class="letterbox top" aria-hidden="true"></div>
     <div class="letterbox bottom" aria-hidden="true"></div>`);
   saveBox.hidden = false;
-  saveBox.scrollTop = 0;
   saveBox.focus({ preventScroll: true });
   saveBox.parentElement.scrollTop = 0; // #app never scrolls, but a tap on a button at the bottom can make it
   if (!reducedMotion.matches) { saveBox.classList.remove('play'); void saveBox.offsetWidth; saveBox.classList.add('play'); }
