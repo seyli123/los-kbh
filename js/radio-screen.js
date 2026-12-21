@@ -47,9 +47,10 @@ function cardContent(view) {
       </div>
     </div>
     <div class="radio-buttons">
+      ${view.isStuck ? html`<a class="radio-open" href="${SPOTIFY_APP}" data-radio-open>Open Spotify</a>` : html`
       <button type="button" class="radio-button" data-radio="back" aria-label="Previous song">${svg('skip-back', 20, 2.2)}</button>
       <button type="button" class="radio-button play" data-radio="play" aria-label="${view.isPlaying ? 'Pause' : 'Play'}">${svg(view.isPlaying ? 'pause' : 'play', 22, 2.4)}</button>
-      <button type="button" class="radio-button" data-radio="next" aria-label="Next song">${svg('skip-next', 20, 2.2)}</button>
+      <button type="button" class="radio-button" data-radio="next" aria-label="Next song">${svg('skip-next', 20, 2.2)}</button>`}
       <button type="button" class="radio-stations" data-radio="stations">Stations</button>
     </div>
   </div>`;

@@ -1,12 +1,13 @@
 // The radio: my Spotify playlists as up to 7 stations, and RADIO OFF as the last. What's on, and the state
 // the card shows. The rules are pure, so they're easy to test; spotify.js talks to Spotify, radio-screen.js
 // draws the card and the wheel.
-import { read, write } from './storage.js';
+import { read, remove, write } from './storage.js';
 import * as spotify from './spotify.js';
 
 const STATIONS_KEY = 'missions.stations.v1'; // [{ id, uri, name, playlist, image, total }]
 export const MOST_STATIONS = 7;
 export const OFF = { id: 'off', name: 'Radio off', off: true };
+const HEARD_KEY = 'missions.radio.v1'; // what played last, see `heard`
 const POLL = 10 * 1000;
 export const IDLE = 10 * 60 * 1000; // paused this long, the card folds into one row
 
@@ -52,13 +53,15 @@ export function stationAt(dx, dy, count, { inner = 0 } = {}) {
 /* ---------- What's on ---------- */
 
 // The card: { kind, station, song, artist, image, isPlaying, isUnknown, title, isIdle }. `kind` is one of
-// disconnected, reconnect, no-device, busy, loading, playing or paused. `pausedSince` is when it was paused (ms).
-export function radioView({ connected, player, problem = null, stations, names = {}, pausedSince = null, now = Date.now() }) {
+// disconnected, reconnect, no-device, busy, loading, playing or paused. A moment after a pause, Spotify answers with
+// nothing at all. Then it's what I heard last, `heard`, for as long as a paused card stays. `isStuck`: Play didn't work.
+export function radioView({ connected, player: current, problem = null, stations, names = {}, heard = null, isStuck = false, now = Date.now() }) {
   if (!connected) return { kind: 'disconnected' };
   if (problem === 'unauthorized') return { kind: 'reconnect' };
-  if (problem === 'no-device' || player === null) return { kind: 'no-device' };
+  const isRecent = Boolean(heard) && now - heard.at < IDLE;
+  const player = !current?.item && isRecent ? { ...heard.player, is_playing: Boolean(current?.is_playing) } : current;
   if (player === undefined) return { kind: problem === 'busy' ? 'busy' : 'loading' };
-  const item = player.item;
+  const item = player?.item;
   if (!item) return { kind: 'no-device' };
   const context = player.context?.uri || null;
   const station = stations.find((s) => s.uri && s.uri === context) || null;
@@ -75,16 +78,34 @@ export function radioView({ connected, player, problem = null, stations, names =
     artist: (item.artists || []).map((a) => a.name).filter(Boolean).join(', ') || item.show?.publisher || '',
     image: station?.image || smallestOf(item.album?.images || item.images),
     isBusy: problem === 'busy',
-    isIdle: !player.is_playing && pausedSince !== null && now - pausedSince >= IDLE,
+    isIdle: !player.is_playing && Boolean(heard) && !isRecent,
+    isStuck: isStuck && !player.is_playing,
   };
 }
 // The big card only while something plays, or was paused a moment ago. Otherwise one slim row.
 export const isRadioOff = (view) => !['playing', 'paused'].includes(view.kind) || Boolean(view.isIdle);
-// When it was paused: Spotify's time of the last change, or when I first saw it, whichever is earlier
-export function pausedAt(player, since, now = Date.now()) {
+// When it was paused: Spotify's time of the last change, or when I first saw it, whichever is earlier. Never before I
+// last saw it playing, because that time of Spotify's can be from when the song began.
+export function pausedAt(player, since, now = Date.now(), playedAt = 0) {
   if (!player?.item || player.is_playing) return null;
   const changed = Number(player.timestamp);
-  return Math.min(since ?? now, changed > 0 && changed <= now ? changed : now);
+  return Math.max(playedAt, Math.min(since ?? now, changed > 0 && changed <= now ? changed : now));
+}
+// What I heard last: { player, name, isPlaying, playedAt, at }. `at` is when it was paused, or when I last saw it playing.
+// `name` is of the playlist, for an unknown frequency. An empty answer changes nothing.
+export function hear(heard, player, now = Date.now(), name = null) {
+  if (player?.is_playing) return heard || player.item ? { ...heard, ...(player.item && { player: brief(player), name }), isPlaying: true, playedAt: now, at: now } : null;
+  if (!player?.item) return heard && { ...heard, isPlaying: false };
+  const { isPlaying, at, playedAt = 0 } = heard || {};
+  return { player: brief(player), name, isPlaying: false, playedAt, at: pausedAt(player, heard && !isPlaying ? at : null, now, playedAt) };
+}
+// Only what the card shows
+function brief({ item, context }) {
+  const { name, artists, album, show, images } = item;
+  return {
+    item: { name, artists: artists?.map((a) => ({ name: a.name })), album: album && { name: album.name, images: album.images }, show: show && { name: show.name, publisher: show.publisher }, images },
+    context: context && { uri: context.uri },
+  };
 }
 const smallestOf = (images) => spotify.smallest(images);
 
@@ -94,14 +115,15 @@ const listeners = new Set();
 let player; // undefined: not asked yet, null: nothing playing
 let problem = null;
 let names = {}; // playlist uri → name, for unknown frequencies
-let pausedSince = null;
+let heard = read(HEARD_KEY); // on this phone, because iOS can start the app again when I switch apps
+let isStuck = false; // Play didn't work, so only Spotify itself helps
 let quietUntil = 0; // after a 429
 let timer = 0;
 let asking = null;
 
 export const onRadio = (listener) => { listeners.add(listener); };
 const tell = () => listeners.forEach((listener) => { try { listener(); } catch (error) { console.error(error); } });
-export const radioNow = () => radioView({ connected: spotify.isConnected(), player, problem, stations: getStations(), names, pausedSince });
+export const radioNow = () => radioView({ connected: spotify.isConnected(), player, problem, stations: getStations(), names: { ...names, ...(heard?.name && { [heard.player.context?.uri]: heard.name }) }, heard, isStuck });
 
 function noteProblem(error) {
   const code = error?.code || 'failed';
@@ -119,12 +141,14 @@ export function checkRadio() {
   asking ||= (async () => {
     try {
       player = await spotify.getPlayer();
-      pausedSince = pausedAt(player, pausedSince);
       problem = null;
+      if (player?.is_playing) isStuck = false;
       const context = player?.context?.uri;
       if (context?.startsWith('spotify:playlist:') && !(context in names) && !getStations().some((s) => s.uri === context)) {
         names = { ...names, [context]: await spotify.playlistName(context.split(':')[2]) };
       }
+      heard = hear(heard, player, Date.now(), names[context] || null);
+      write(HEARD_KEY, heard);
     } catch (error) { noteProblem(error); }
     asking = null;
     tell();
@@ -150,6 +174,7 @@ export function startRadio() {
   clearInterval(timer);
   if (paused || !watched) return;
   if (problem === 'unauthorized') problem = null; // one more try, after Settings or when I come back
+  isStuck = false; // I may have opened Spotify
   if (!spotify.isConnected()) { tell(); return; }
   checkRadio();
   timer = setInterval(checkRadio, POLL);
@@ -159,19 +184,31 @@ globalThis.document?.addEventListener('visibilitychange', () => {
   else startRadio();
 });
 
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 // A control, then what's on now. Spotify takes a moment to switch.
-async function control(work) {
+async function control(work, { isPlay = false } = {}) {
+  isStuck = false;
   try {
     await work();
     problem = null;
     quietUntil = 0; // Spotify takes requests again
-  } catch (error) { noteProblem(error); }
+  } catch (error) {
+    noteProblem(error);
+    isStuck = error?.code === 'no-device' || (isPlay && error?.code === 'failed');
+  }
   tell();
-  await new Promise((done) => setTimeout(done, 400));
+  await wait(400);
+  const wasStuck = isStuck;
   await checkRadio();
+  // It said yes, but nothing began. One more look, because another device can take longer.
+  if (isPlay && !wasStuck && player === null && !problem) {
+    await wait(1600);
+    await checkRadio();
+    if (player === null && !problem) { isStuck = true; tell(); }
+  }
 }
 export const tuneTo = (station) => control(() => (station.off ? spotify.pause() : spotify.playPlaylist(station)));
-export const togglePlay = () => control(() => (player?.is_playing ? spotify.pause() : spotify.resume()));
+export const togglePlay = () => (player?.is_playing ? control(spotify.pause) : control(spotify.resume, { isPlay: true }));
 export const skipNext = () => control(spotify.next);
 export const skipBack = () => control(spotify.previous);
 
@@ -179,7 +216,9 @@ export function forgetRadio() {
   spotify.disconnect();
   player = undefined;
   problem = null;
-  pausedSince = null;
+  heard = null;
+  isStuck = false;
+  remove(HEARD_KEY);
   clearInterval(timer);
   tell();
 }

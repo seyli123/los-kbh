@@ -1142,6 +1142,8 @@ p.settings-hint { font-size: 13px; }
 .radio-buttons { display: grid; grid-template-columns: 48px 56px 48px 1fr; gap: 8px; margin-top: 14px; }
 .radio-button { height: 48px; display: grid; place-items: center; border-radius: 12px; background: #24152f; color: var(--text); }
 .radio-button.play { background: var(--sunset); color: #1a0d26; box-shadow: 0 0 16px rgb(255 46 136 / .35); }
+.radio-open { grid-column: span 3; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--sunset); color: #1a0d26; font-size: 14px; font-weight: 700; text-decoration: none; }
+.radio-open:active { opacity: .7; }
 .radio-stations { height: 48px; border: 1.5px solid #ffa53a; border-radius: 12px; color: #ffa53a; font: 400 18px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
 
 /* The wheel */

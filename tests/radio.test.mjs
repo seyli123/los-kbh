@@ -205,7 +205,7 @@ test('what the card shows: playing, a station, an unknown frequency, and every p
 test('the card folds into one row unless something plays, or was paused a moment ago', () => {
   const song = { name: 'Made-up song', artists: [{ name: 'Someone' }], album: { name: 'An album' } };
   const now = Date.parse('2026-12-21T20:00:00Z');
-  const view = (player, pausedSince = null) => radio.radioView({ connected: true, stations: [], player, pausedSince, now });
+  const view = (player, at = null) => radio.radioView({ connected: true, stations: [], player, heard: at && { player, at }, now });
   assert.equal(radio.isRadioOff(view({ is_playing: true, item: song })), false);
   assert.equal(radio.isRadioOff(view({ is_playing: false, item: song }, now - 60e3)), false, 'paused a minute ago');
   assert.equal(radio.isRadioOff(view({ is_playing: false, item: song }, now - radio.IDLE)), true, 'paused for 10 minutes');
@@ -219,6 +219,74 @@ test('the card folds into one row unless something plays, or was paused a moment
   assert.equal(radio.pausedAt({ ...paused, timestamp: undefined }, now - 30e3, now), now - 30e3);
   assert.equal(radio.pausedAt({ ...paused, is_playing: true }, now - 30e3, now), null, 'playing again');
   assert.equal(radio.pausedAt(null, now - 30e3, now), null);
+  assert.equal(radio.pausedAt(paused, null, now, now - 10e3), now - 10e3, 'not before I last saw it playing');
+});
+
+const SONG = { name: 'Made-up song', artists: [{ name: 'Someone', id: 'x' }], album: { name: 'An album', images: [{ url: 'album', width: 300 }] }, duration_ms: 1 };
+const playing = (more) => ({ is_playing: true, item: SONG, context: { uri: 'spotify:playlist:p1' }, ...more });
+
+test('after a pause, an empty answer keeps the card for 10 minutes', () => {
+  const stations = [{ ...PLAYLISTS[0], playlist: 'Night drive', name: 'NIGHT DRIVE' }];
+  const start = Date.parse('2026-12-21T20:00:00Z');
+  const at = (seconds) => start + seconds * 1000;
+  let heard = null;
+  const look = (player, seconds) => { heard = radio.hear(heard, player, at(seconds)); return radio.radioView({ connected: true, stations, player, heard, now: at(seconds) }); };
+  assert.equal(look(playing(), 0).kind, 'playing');
+  // Spotify's time is from when the song began, long ago
+  assert.equal(look(playing({ is_playing: false, timestamp: start - 3600e3 }), 10).isIdle, false);
+  for (const seconds of [20, 30, 60, 599]) {
+    const view = look(null, seconds);
+    assert.deepEqual([view.kind, view.title, view.song, view.artist, view.image, radio.isRadioOff(view)], ['paused', 'NIGHT DRIVE', 'Made-up song', 'Someone', 'https://i.scdn.co/image/one', false], `${seconds} s`);
+  }
+  assert.deepEqual([look(null, 600).kind, radio.isRadioOff(look(null, 600))], ['no-device', true], '10 minutes after I last saw it playing');
+  // Paused and seen paused: 10 minutes from then
+  assert.equal(look(playing(), 1000).kind, 'playing');
+  look(playing({ is_playing: false }), 1010);
+  assert.equal(look(playing({ is_playing: false }), 1300).kind, 'paused');
+  assert.deepEqual([look(null, 1609).kind, look(null, 1610).kind], ['paused', 'no-device']);
+  // An advert: something plays, without a song
+  look(playing(), 2000);
+  assert.deepEqual([look({ is_playing: true, item: null }, 2010).kind, look({ is_playing: true, item: null }, 3000).song], ['playing', 'Made-up song']);
+  assert.equal(radio.hear(null, null, start), null);
+  assert.deepEqual(Object.keys(heard.player.item).sort(), ['album', 'artists', 'images', 'name', 'show'], 'only what the card shows is kept');
+});
+
+test('live: the card survives a pause, starting the app again, and a Play that Spotify does not allow', async () => {
+  saved.clear();
+  connect();
+  radio.setStations([{ ...PLAYLISTS[0], playlist: 'Night drive', name: 'NIGHT DRIVE' }]);
+  const now = () => { const v = radio.radioNow(); return [v.kind, v.title, v.isStuck]; };
+  reply({ body: playing() });
+  await radio.checkRadio();
+  reply({ status: 204 }, { status: 204 }); // Pause, and then nothing at all
+  await radio.togglePlay();
+  assert.deepEqual(now(), ['paused', 'NIGHT DRIVE', false]);
+  // The app starts again: only what is on the phone
+  const again = await import('../js/radio.js?again');
+  assert.equal(again.radioNow().kind, 'paused', 'at once');
+  reply({ status: 204 });
+  await again.checkRadio();
+  assert.deepEqual([again.radioNow().kind, again.radioNow().song], ['paused', 'Made-up song']);
+  // Play: no active device, but the phone's Spotify is still there
+  reply({ status: 404 }, { body: { devices: [{ id: 'phone', type: 'Smartphone' }] } }, { status: 204 }, { body: playing() });
+  await radio.togglePlay();
+  assert.match(asked[2].url, /play\?device_id=phone$/);
+  assert.deepEqual(now(), ['playing', 'NIGHT DRIVE', false]);
+  // No device at all, not allowed, or yes and then nothing: Open Spotify, with the song still there
+  for (const answers of [[{ status: 404 }, { body: { devices: [] } }, { status: 204 }], [{ status: 403 }, { status: 204 }], [{ status: 204 }, { status: 204 }, { status: 204 }]]) {
+    reply({ status: 204 });
+    await radio.checkRadio();
+    reply(...answers);
+    await radio.togglePlay();
+    assert.deepEqual(now(), ['paused', 'NIGHT DRIVE', true], JSON.stringify(answers));
+    assert.equal(asked.length, answers.length);
+  }
+  // Slow, but it plays
+  reply({ status: 204 }, { status: 204 }, { body: playing() });
+  await radio.togglePlay();
+  assert.deepEqual(now(), ['playing', 'NIGHT DRIVE', false]);
+  radio.forgetRadio();
+  assert.ok(!saved.has('missions.radio.v1'));
 });
 
 test('live: a 429 backs off, a 401 asks to reconnect, and a control updates what is on', async () => {
