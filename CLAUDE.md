@@ -458,7 +458,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   the first day, and only gives a star from the 8th.
 - **The lights** (`#police`, the last element in `#app`): two layers that swap every 0.6 s, with `mix-blend-mode: screen`
   and `pointer-events: none`. With Reduce Motion only a steady glow at the edges. `--power` is 1.5 on BUSTED.
-- **The WANTED card** (P1) at 3 and 4 stars, between the name and the cash. **BUSTED** (P2, `#busted`) at 5, once a day per
+- **The WANTED card** (P1) from 3 stars, between the name and the cash. Also at 5, so what causes them is still there after
+  BUSTED (owner, 21 December 2026); then without "Next star", because there is no room for one. **BUSTED** (P2, `#busted`) at 5, once a day per
   browser (`missions.bustedSeen.v1`): after "Payments cleared", before the boss.
 - **The siren** (`playSiren` in `js/effects.js`) is made with Web Audio, like the jingle. BUSTED mostly opens before any
   tap, so a tap in the first 4 seconds plays it.
@@ -468,10 +469,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 ### The wanted level
 
 - **Built without the mockups P1 and P2:** they weren't in the Codespace, only their description in the request.
-- **A chore counts from its date,** and only without one from the day the reminder was made (my call). Then a reminder for today that
-  was written weeks ago isn't "ignored".
-- **A chore is a reminder, or a heist's step with a date.** Undated errands from emails and messages are gone after 7 days
-  anyway. A step without a date has until the heist's deadline, or every heist would end in 5 stars (my call).
+- **A chore without a date never gives stars** (owner, 21 December 2026): it has no deadline. With one, it counts from that
+  date, and not from the day the reminder was made.
+- **A chore is a reminder, or a heist's step.** Errands from emails and messages are gone when their day is over.
 - **A failed payment is overdue after its deadline now** (`payment` in `isOverdue_`), because the owner's rule says
   payment, bill or subscription. A renewal isn't: it's over on its day.
 - **A debt without a deadline** still gives none.

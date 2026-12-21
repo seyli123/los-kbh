@@ -31,7 +31,8 @@ export function reasonText({ mission, why, days: n, nextIn }) {
 }
 // "Ignored 7 days → no star yet, 1 more day"
 export const waitingText = ({ days: n, nextIn }) => `Ignored ${days(n)} → no star yet, ${nextIn} more ${nextIn === 1 ? 'day' : 'days'}`;
-export const nextText = (nextIn) => (nextIn === null ? null : `Next star in ${days(nextIn)}`);
+// Null when there is none to come, or no room for it: 5 is the most
+export const nextText = ({ nextIn, total }) => (nextIn === null || total >= MAX_STARS ? null : `Next star in ${days(nextIn)}`);
 
 // "3 things have the cops looking for you. Clear one to lose a star." With more than 5 stars' worth, one can be too
 // few to see a star go, so then it says how much there is.
@@ -44,6 +45,5 @@ export const surplusText = ({ total }) => (total > MAX_STARS ? `That’s ${total
 /* ---------- When ---------- */
 
 export const hasLights = (level) => level >= WANTED.lightsFrom;
-export const isWantedCard = (level) => hasLights(level) && level < MAX_STARS; // with all of them, it's BUSTED
 // `seen` is the last day it showed
 export const isBustedDue = (level, seen, today) => level >= MAX_STARS && seen !== today;

@@ -42,9 +42,9 @@ export const MAX_STARS = 5;
 // The wanted level, see heatOf in missions.js. Code.gs has the same rules and numbers, and a test compares them.
 export const WANTED = {
   overdueExtraDays: 7, // a payment or a debt this many days past its date: one star more
-  ignoredDays: 8,      // a chore that is open this long: one star
+  ignoredDays: 8,      // a chore this many days past its date: one star
   never: ['plans', 'meal', 'gym'], // and "Clock in"
-  lightsFrom: 3,       // stars: the police lights, and the WANTED card until there are MAX_STARS
+  lightsFrom: 3,       // stars: the police lights and the WANTED card
   mostRows: 6,         // missions on the WANTED card and on BUSTED
 };
 

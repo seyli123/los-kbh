@@ -484,7 +484,7 @@ test('the script and the app give the same number of stars', async () => {
   } finally { mock.timers.reset(); }
 });
 
-test('stars from real reminders: payments at once, a second one after a week, chores after 8 days', () => {
+test('stars from real reminders: payments at once, a second one after a week, chores 8 days past their date', () => {
   const stars = (...reminders) => server().post({ reminders }).stars;
   assert.equal(stars({ title: 'Pay the phone bill', due: '2026-12-13' }), 1);
   assert.equal(stars({ title: 'Pay the phone bill', due: '2026-12-08' }), 1, '6 days');
@@ -494,9 +494,9 @@ test('stars from real reminders: payments at once, a second one after a week, ch
   assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-07' }), 0, '7 days');
   assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-06' }), 1, '8 days');
   assert.equal(stars({ title: 'Clean the kitchen', due: '2026-11-01' }), 0, 'a cold case');
-  // Without a date, it counts from when I wrote it down. With one, only from that day
-  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-12-07T10:00:00+01:00' }), 0);
-  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-12-06T10:00:00+01:00' }), 1);
+  // Without a date there is no deadline, however old it is. With one, only that day counts
+  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-12-06T10:00:00+01:00' }), 0);
+  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-10-01T10:00:00+02:00' }), 0);
   assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-13', created: '2026-11-01T10:00:00+01:00' }), 0);
   assert.equal(stars({ title: 'Leg day at the gym', due: '2026-12-01' }), 0);
   assert.equal(stars({ title: 'Coffee with Robin', due: '2026-12-01' }), 0);

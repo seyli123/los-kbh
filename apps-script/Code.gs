@@ -41,7 +41,7 @@ const DONE_DAYS = 400;            // remember finished missions this long, like 
 const STARS = { debt: 2 };        // an overdue payment gives 1 star, except these
 const MAX_STARS = 5;
 const OVERDUE_EXTRA_DAYS = 7;     // a payment or a debt this many days past its date: one star more
-const IGNORED_DAYS = 8;           // a chore that is open this long: one star
+const IGNORED_DAYS = 8;           // a chore this many days past its date: one star
 const NEVER_WANTED = ['plans', 'meal', 'gym']; // and "Clock in"
 // My job. Every working day has a "Clock in" mission, except on trips, public holidays, these
 // extra days (month-day) and days with an all-day event like "Ferie", "Day off" or "Syg".
@@ -306,8 +306,8 @@ function count_(data, missions, today) {
 
 // How many wanted stars a mission gives. Same rules as heatOf in js/missions.js, which also tells the app why.
 //   money past its date: 1, a debt 2, and one more from OVERDUE_EXTRA_DAYS on
-//   a chore that is open for IGNORED_DAYS or longer: 1. It counts from its date, or from when I got it without one.
-//   Only reminders and a heist's steps stay that long; a step without a day has until the heist's deadline
+//   a chore that is IGNORED_DAYS or more past its date: 1. Only reminders and a heist's steps stay that long.
+//   Without a date there is no deadline to miss, so it never gives one
 // Cold cases give none, unless it's a debt.
 function stars_(m, today) {
   if (NEVER_WANTED.includes(m.category) || m.shift || (m.cold && m.category !== 'debt')) return 0;
@@ -315,8 +315,8 @@ function stars_(m, today) {
   if (m.payment || ['bill', 'debt', 'subscription'].includes(m.category)) {
     return m.overdue ? (STARS[m.category] || 1) + (daysSince(m.dueDate) >= OVERDUE_EXTRA_DAYS ? 1 : 0) : 0;
   }
-  if (!['reminder', 'heist'].includes(m.source) || (m.heist && !m.dueDate)) return 0;
-  return daysSince(m.dueDate || m.since) >= IGNORED_DAYS ? 1 : 0;
+  if (!['reminder', 'heist'].includes(m.source)) return 0;
+  return daysSince(m.dueDate) >= IGNORED_DAYS ? 1 : 0;
 }
 
 // Checks the key first. Apps Script can't set a status code, so errors are JSON too:

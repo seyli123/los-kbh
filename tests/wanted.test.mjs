@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 } });
 const { MAX_STARS } = await import('../js/config.js');
 const { heatOf, wantedLevel } = await import('../js/missions.js');
-const { countText, hasLights, heat, isBustedDue, isWantedCard, nextText, reasonText, waitingText } = await import('../js/wanted.js');
+const { countText, hasLights, heat, isBustedDue, nextText, reasonText, waitingText } = await import('../js/wanted.js');
 const { complete, undo } = await import('../js/store.js');
 const { bossNow, pardonOf } = await import('../js/boss.js');
 
@@ -32,11 +32,17 @@ test('a payment past its date is 1 star, a debt 2, and one more from 7 days on',
 
 test('a chore is 1 star after 8 days, and never 2', () => {
   assert.deepEqual([1, 7, 8, 14].map((days) => stars(chore(days))), [0, 0, 1, 1]);
-  // Without a date, from the day I wrote it down. With one, that day doesn't matter
-  const undated = (n) => chore(0, { dueDate: null, since: ago(n) });
-  assert.deepEqual([7, 8, 60].map((n) => stars(undated(n))), [0, 1, 1]);
+  // The day I wrote it down doesn't matter
   assert.equal(stars(chore(1, { since: ago(60) })), 0);
   assert.equal(stars(chore(-3, { since: ago(60) })), 0);
+});
+
+test('a chore without a date has no deadline, so it never gives a star', () => {
+  for (const n of [7, 8, 60]) {
+    const undated = chore(0, { dueDate: null, since: ago(n) });
+    assert.deepEqual(heatOf(undated), { stars: 0, why: null, days: 0, nextIn: null }, `${n} days old`);
+    assert.deepEqual(heat([undated]), { list: [], waiting: null, nextIn: null, total: 0 });
+  }
 });
 
 test('a cold case gives nothing, unless it is a debt', () => {
@@ -50,7 +56,7 @@ test('plans, meals, the gym, shifts and appointments never count', () => {
   for (const category of ['plans', 'meal', 'gym']) assert.deepEqual(heatOf(chore(9, { category })), { stars: 0, why: null, days: 0, nextIn: null }, category);
   assert.equal(stars(chore(9, { category: 'work', shift: { from: '09:00', to: '17:00' } })), 0);
   assert.equal(stars(chore(9, { category: 'health', source: 'calendar' })), 0);
-  // A step of a heist without a day has until the heist's deadline; one with a day is a chore
+  // A step of a heist is a chore, so only one with a date
   assert.equal(stars(chore(0, { source: 'heist', heist: 'The Rome Job', dueDate: null, since: ago(40) })), 0);
   assert.equal(stars(chore(8, { source: 'heist', heist: 'The Rome Job' })), 1);
   // A boss that wasn't beaten is only its own mission: nothing on top
@@ -87,7 +93,8 @@ test('when the next star comes', () => {
   assert.equal(heatOf(bill(-2, { category: 'subscription', payment: false })).nextIn, null);
   assert.equal(heat([bill(3), chore(6), bill(8)]).nextIn, 2);
   assert.equal(heat([bill(8), chore(9)]).nextIn, null);
-  assert.deepEqual([nextText(1), nextText(4), nextText(null)], ['Next star in 1 day', 'Next star in 4 days', null]);
+  assert.deepEqual([[1, 3], [4, 4], [null, 3]].map(([nextIn, total]) => nextText({ nextIn, total })), ['Next star in 1 day', 'Next star in 4 days', null]);
+  assert.deepEqual([5, 7].map((total) => nextText({ nextIn: 1, total })), [null, null], 'no room for a sixth star');
 });
 
 test('why, for the screens: the most stars first, then the longest', () => {
@@ -108,9 +115,8 @@ test('the line above them doesn’t promise a star that stays', () => {
   assert.equal(countText(heat([debt(8), debt(9), bill(1)])), '3 things have the cops looking for you. That’s 7 stars’ worth, and 5 is the most.');
 });
 
-test('the lights from 3 stars, the card until 5, and BUSTED once a day at 5', () => {
+test('the lights and the card from 3 stars, and BUSTED once a day at 5', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(hasLights), [false, false, false, true, true, true]);
-  assert.deepEqual([2, 3, 4, 5].map(isWantedCard), [false, true, true, false]);
   assert.equal(isBustedDue(5, null, '2026-12-14'), true);
   assert.equal(isBustedDue(5, '2026-12-14', '2026-12-14'), false);
   assert.equal(isBustedDue(5, '2026-12-14', '2026-12-15'), true);

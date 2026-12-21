@@ -113,7 +113,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `bonus` | number | Optional. Extra for effort, e.g. a long appointment. Not shown either |
 | `payment` | boolean | A bill, debt, subscription or failed payment that can clear by itself. Finishing it counts as `pay`, or `paylate` when it was overdue |
 | `amount` | number or null | The amount in kroner, when it's known. For the daily boss: the bigger one wins a tie |
-| `since` | string or null | `"YYYY-MM-DD"`, when the email came or the reminder was made. For the daily boss, and for the stars of a chore without a date: how long I avoided it |
+| `since` | string or null | `"YYYY-MM-DD"`, when the email came or the reminder was made. For the daily boss: how long I avoided it |
 | `overdue` | boolean | Only reminders, and unpaid bills, debts and failed payments from before today. What that does to the stars is in "The wanted level" |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
@@ -176,13 +176,13 @@ notification, the recap and the boss; the numbers are in `WANTED` and `CATEGORIE
 | A payment, bill or subscription past its date | 1 |
 | A debt past its date | 2 |
 | One of those, 7 days or more past it | 1 more |
-| A chore that is open for 8 days or more: since its date, or since the reminder was made when it has none | 1 |
+| A chore that is 8 days or more past its date | 1 |
 | A cold case | 0, unless it's a debt |
-| Plans, invites, meals, the gym, sleep, "Clock in", appointments, a missed boss, a heist's step without a date | 0 |
+| Plans, invites, meals, the gym, sleep, "Clock in", appointments, a missed boss, anything without a date | 0 |
 
 Finishing a mission takes its stars off at once. Beating the boss takes off one more, for that day. From 3 stars there are
-police lights over the whole app, and the Character tab has the WANTED card until there are 5. With 5, BUSTED shows once a
-day when I open the app.
+police lights over the whole app, and the Character tab has the WANTED card. With 5, BUSTED also shows once a day when I
+open the app.
 
 ## The daily boss
 

@@ -222,7 +222,7 @@ export const moneyOf = (m) => (isMoney(m) && /\d/.test(m.cost || '') ? m.cost : 
 
 // What a mission does to the wanted level: { stars, why, days, nextIn }. Same rules as stars_ in Code.gs.
 //   why     'debt' or 'overdue' for money past its date, 'ignored' for a chore, or null when it never counts
-//   days    past its date. A chore without a date: since I got it
+//   days    past its date
 //   nextIn  the days until its next star, or null when there is none to come
 const NOTHING = { stars: 0, why: null, days: 0, nextIn: null };
 export function heatOf(m) {
@@ -241,11 +241,11 @@ export function heatOf(m) {
       nextIn: isLong ? null : WANTED.overdueExtraDays - days,
     };
   }
-  // Only reminders and a heist's steps stay until they're done. A step without a day has until the heist's deadline.
-  if (!['reminder', 'heist'].includes(m.source) || (m.heist && !m.dueDate)) return NOTHING;
-  const days = daysSince(m.dueDate || m.since);
+  // Only reminders and a heist's steps stay until they're done. Without a date there is no deadline to miss.
+  if (!['reminder', 'heist'].includes(m.source) || !m.dueDate) return NOTHING;
+  const days = daysSince(m.dueDate);
   const isIgnored = days >= WANTED.ignoredDays;
-  const later = m.dueDate ? Math.max(0, daysFromToday(m.dueDate)) : 0;
+  const later = Math.max(0, daysFromToday(m.dueDate));
   return { stars: isIgnored ? 1 : 0, why: 'ignored', days, nextIn: isIgnored ? null : WANTED.ignoredDays - days + later };
 }
 

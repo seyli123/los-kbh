@@ -4,7 +4,7 @@ import { MAX_STARS, WANTED } from './config.js';
 import { canPlay, playSiren, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { countText, hasLights, isWantedCard, nextText, reasonText, surplusText, waitingText } from './wanted.js';
+import { countText, hasLights, nextText, reasonText, surplusText, waitingText } from './wanted.js';
 
 const svg = (...args) => raw(icon(...args));
 const lights = document.querySelector('#police');
@@ -32,8 +32,9 @@ const rows = (list, side) => html`<ul class="wanted-rows">${list.slice(0, WANTED
 
 // `boss` is the id of today's boss while it can be beaten, `star` whether that takes a star off besides its own
 export function wantedCard({ level, heat, boss = null, star = false }) {
-  if (!isWantedCard(level)) return false;
-  const { list, waiting, nextIn } = heat;
+  if (!hasLights(level)) return false;
+  const { list, waiting } = heat;
+  const next = nextText(heat);
   return html`
     <section class="wanted-card" aria-labelledby="wanted-title">
       <div class="wanted-top"><h3 id="wanted-title">Wanted</h3><span>Heat rising</span></div>
@@ -44,9 +45,9 @@ export function wantedCard({ level, heat, boss = null, star = false }) {
         <span class="wanted-text"><strong>${waiting.mission.title}</strong><small>${waitingText(waiting)}</small></span>
         ${chevron}
       </button></li></ul>`}
-      ${(boss || nextIn !== null) && html`<div class="wanted-chips">
+      ${(boss || next) && html`<div class="wanted-chips">
         ${boss && html`<button type="button" class="wanted-chip boss" data-open="${boss}">Beat today’s boss${star && ' · −1 ★'}</button>`}
-        ${nextIn !== null && html`<span class="wanted-chip next">${nextText(nextIn)}</span>`}
+        ${next && html`<span class="wanted-chip next">${next}</span>`}
       </div>`}
     </section>`;
 }
