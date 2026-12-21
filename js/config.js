@@ -21,7 +21,7 @@ export const CATEGORIES = {
   appointment: { label: 'Appointment', icon: 'calendar', color: '#8fb8ff', reward: 300 },
   plans:     { label: 'Plans',       icon: 'glass',     color: '#ff5c9d', reward: 250 },
   meal:      { label: 'Meal',        icon: 'utensils',  color: '#c3e86b', reward: 50 },
-  // `stars` is how much it raises the wanted level when overdue. The others count for 1.
+  // `stars` is how much it raises the wanted level when overdue. Other payments count for 1, see WANTED.
   debt:      { label: 'Debt',        icon: 'warning',   color: '#ff5c5c', reward: 500, stars: 2 },
   other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
 };
@@ -39,6 +39,14 @@ export const CHAPTERS = [
 ];
 
 export const MAX_STARS = 5;
+// The wanted level, see heatOf in missions.js. Code.gs has the same rules and numbers, and a test compares them.
+export const WANTED = {
+  overdueExtraDays: 7, // a payment or a debt this many days past its date: one star more
+  ignoredDays: 8,      // a chore that is open this long: one star
+  never: ['plans', 'meal', 'gym'], // and "Clock in"
+  lightsFrom: 3,       // stars: the police lights, and the WANTED card until there are MAX_STARS
+  mostRows: 6,         // missions on the WANTED card and on BUSTED
+};
 
 /* ---------- My character, see character.js ---------- */
 

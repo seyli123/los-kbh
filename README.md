@@ -1,7 +1,7 @@
 # Missions
 
 A personal errands app for Copenhagen. Errands become missions on a dark city map:
-finish them for (fake) cash, and collect wanted stars when chores are overdue. Your character gets
+finish them for (fake) cash, and collect wanted stars for late payments and ignored chores. Your character gets
 fitter with every week of good habits.
 
 Plain HTML, CSS and JavaScript modules, plus a Google Apps Script that turns emails,
@@ -68,6 +68,7 @@ node tools/stamp.mjs
 | `js/cutout.js` | Cuts the character out of a plain dark background |
 | `js/silhouettes.js`, `js/skies.js` | The five bodies and the four skylines, until there are images |
 | `js/sun.js` | Sunrise and sunset in Copenhagen, and which skyline that makes it |
+| `js/wanted.js`, `js/wanted-screen.js` | The wanted level in words; the police lights, the WANTED card and BUSTED |
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
@@ -112,8 +113,8 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `bonus` | number | Optional. Extra for effort, e.g. a long appointment. Not shown either |
 | `payment` | boolean | A bill, debt, subscription or failed payment that can clear by itself. Finishing it counts as `pay`, or `paylate` when it was overdue |
 | `amount` | number or null | The amount in kroner, when it's known. For the daily boss: the bigger one wins a tie |
-| `since` | string or null | `"YYYY-MM-DD"`, when the email came or the reminder was made. For the daily boss: how long I avoided it |
-| `overdue` | boolean | Only reminders, unpaid bills and debts from before today. Each unfinished overdue mission is one wanted star, a debt two, up to 5 |
+| `since` | string or null | `"YYYY-MM-DD"`, when the email came or the reminder was made. For the daily boss, and for the stars of a chore without a date: how long I avoided it |
+| `overdue` | boolean | Only reminders, and unpaid bills, debts and failed payments from before today. What that does to the stars is in "The wanted level" |
 | `cold` | boolean | A reminder more than 14 days overdue. Only debts still count for the stars then, and it can be dropped |
 | `dueDate` | string or null | `"YYYY-MM-DD"` |
 | `activeFrom` | string or null | The day it stops being upcoming: `dueDate`, or 3 days before for what can be paid early. Null: right away |
@@ -164,6 +165,24 @@ from an hour before to an hour after, day in between, and night.
 
 Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
 weeks in a row give a badge and a glow at 2, 4 and 8.
+
+## The wanted level
+
+From 0 to 5 stars. `heatOf` in `js/missions.js` has the rules for the app and `stars_` in `Code.gs` the same ones for the
+notification, the recap and the boss; the numbers are in `WANTED` and `CATEGORIES`. A test compares the two.
+
+| What | Stars |
+| --- | --- |
+| A payment, bill or subscription past its date | 1 |
+| A debt past its date | 2 |
+| One of those, 7 days or more past it | 1 more |
+| A chore that is open for 8 days or more: since its date, or since the reminder was made when it has none | 1 |
+| A cold case | 0, unless it's a debt |
+| Plans, invites, meals, the gym, sleep, "Clock in", appointments, a missed boss, a heist's step without a date | 0 |
+
+Finishing a mission takes its stars off at once. Beating the boss takes off one more, for that day. From 3 stars there are
+police lights over the whole app, and the Character tab has the WANTED card until there are 5. With 5, BUSTED shows once a
+day when I open the app.
 
 ## The daily boss
 
@@ -249,7 +268,7 @@ Only emails that need something done. Receipts, newsletters and plain notificati
 | --- | --- | --- |
 | Failed or declined payment | Fix your Musik payment | Right away, or 3 days before the deadline |
 | Trial ending, renewal, price increase | Decide on Musik before 20 Dec | 3 days before |
-| Reminder, final notice, debt collection | Settle your Musik debt | 3 days before the deadline, then overdue (2 stars) |
+| Reminder, final notice, debt collection | Settle your Musik debt | 3 days before the deadline, then overdue (2 stars, 3 after a week) |
 | Unpaid bill | Pay Musik | 3 days before the due date, then overdue |
 | Parcel or order ready for pickup | Grab the Musik parcel | Right away, until the last pickup day |
 | Booking | Haircut at Salon Saks | On the day |

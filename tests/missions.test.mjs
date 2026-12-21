@@ -11,19 +11,19 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const { CATEGORIES } = await import('../js/config.js');
 const { icon } = await import('../js/icons.js');
 const {
-  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLocked, isWanted, leaveText, loadMissions, nextPlan, nextShift, noticeOffice, wantedLevel, whenWhere,
+  byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadMissions, nextPlan, nextShift, noticeOffice, wantedLevel, whenWhere,
 } = await import('../js/missions.js');
 const { complete, drop, openGame } = await import('../js/store.js');
 
 const overdue = (id, category) => ({ id, category, overdue: true, reward: 100 });
 
 test('an overdue debt counts double, up to 5 stars', () => {
-  assert.equal(wantedLevel([overdue('a', 'home')]), 1);
-  assert.equal(wantedLevel([overdue('a', 'home'), overdue('b', 'debt')]), 3);
+  assert.equal(wantedLevel([overdue('a', 'bill')]), 1);
+  assert.equal(wantedLevel([overdue('a', 'bill'), overdue('b', 'debt')]), 3);
   assert.equal(wantedLevel([{ ...overdue('b', 'debt'), overdue: false }]), 0);
   assert.equal(wantedLevel(['b', 'c', 'd'].map((id) => overdue(id, 'debt'))), 5);
   complete(overdue('b', 'debt'));
-  assert.equal(wantedLevel([overdue('a', 'home'), overdue('b', 'debt')]), 1);
+  assert.equal(wantedLevel([overdue('a', 'bill'), overdue('b', 'debt')]), 1);
 });
 
 test('every category has its own label, colour and icon', () => {
@@ -167,8 +167,8 @@ test('cold cases come last, raise no stars unless it is a debt, and disappear wh
   on('2026-12-14', () => {
     const missions = loadMissions();
     assert.deepEqual(byChapter(missions).map((c) => [c.id, titles(c.missions).join()]), [['heat', 'kitchen'], ['upcoming', 'drinks'], ['cold', 'photos,debt']]);
-    assert.equal(wantedLevel(missions), 3);
-    assert.deepEqual(titles(missions.filter(isWanted)), ['debt', 'kitchen']);
+    assert.equal(wantedLevel(missions), 3, 'only the debt, and one more because it is old');
+    assert.deepEqual(titles(missions.filter(isLate)), ['debt', 'kitchen']);
     drop('photos');
     assert.deepEqual(titles(loadMissions()), ['debt', 'kitchen', 'drinks']);
   });
@@ -180,7 +180,7 @@ test('the demo has a safehouse and something upcoming too', () => {
   const missions = loadMissions();
   assert.ok(homeSpot());
   assert.ok(inSafehouse(missions).some((m) => m.overdue) && inSafehouse(missions).some((m) => m.upcoming));
-  assert.equal(wantedLevel(missions), 2);
+  assert.equal(wantedLevel(missions), 3); // so the demo has the police lights and the WANTED card
 });
 
 /* ---------- Flights and trips ---------- */

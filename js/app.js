@@ -28,7 +28,7 @@ import { closeWheel, isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
-  isLocked, isWanted, leaveText, loadBoss, loadMissions, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
+  isLate, isLocked, leaveText, loadBoss, loadMissions, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
@@ -39,6 +39,8 @@ import { allDone, complete, drop, getLastPosition, isDone, isPayment, kindOf, op
 import { swipeDown } from './swipe.js';
 import { getCached, getSettings, getSlept, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
+import { heat, isBustedDue } from './wanted.js';
+import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
 import { addSalary, addToTake, correctTake, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, undoEntry } from './wallet.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -76,7 +78,7 @@ const animate = (element, frames, options) => { if (element && !reducedMotion.ma
 
 const svg = (...args) => raw(icon(...args));
 // Grey on the map and in the list: not here yet, or a cold case that does no harm.
-const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isWanted(m));
+const isFaded = (m) => Boolean(m.upcoming) || (m.cold && !isLate(m));
 const find = (id) => state.missions.find((m) => m.id === id);
 const SAFEHOUSE = 'safehouse';
 const OFFICE = 'office';
@@ -102,6 +104,7 @@ function renderHud() {
 
   const level = starLevel();
   showStars(level);
+  showLights(level);
   if (!isLive() || getCached()) noteStars(new Date(), level, overduePayments(mondayOf(characterDay())));
 
   for (const button of document.querySelectorAll('[data-tab-btn]')) {
@@ -110,7 +113,7 @@ function renderHud() {
     const [sign, label] = { map: ['map', 'Map'], missions: ['list', 'Missions'], character: ['user', 'Character'] }[tab];
     render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
-  if (state.tab === 'character') renderCharacter({ level, missions: state.missions });
+  if (state.tab === 'character') renderCharacter({ level, missions: state.missions, wanted: wantedPart(level) });
   refreshCash({ synced: lastSync() });
   refreshBoard();
   renderTrip();
@@ -220,7 +223,7 @@ function act(action, { step } = {}) {
   else if (action === 'heist-fund') enterTake('cut');
   else if (action === 'heist-step') tickStep(step);
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); }
+  else if (action === 'cleared-nice') { closeCleared(); askBusted(); askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); }
   else if (action === 'last-recap') showLastRecap();
 }
 
@@ -370,7 +373,7 @@ function showLastRecap() {
 
 // Payments that are overdue now, and were before the Sunday of the week that begins on `monday`
 const overduePayments = (monday) => state.missions
-  .filter((m) => isWanted(m) && isPayment(m) && !isDone(m.id) && m.dueDate && m.dueDate < addDays(monday, 6)).length;
+  .filter((m) => isLate(m) && isPayment(m) && !isDone(m.id) && m.dueDate && m.dueDate < addDays(monday, 6)).length;
 
 function weekRecap(monday) {
   const sent = (isLive() ? getCached() : sampleMissions()) || {};
@@ -392,8 +395,6 @@ const isBeaten = (m) => { const boss = bossState(); return boss.kind === 'beaten
 const starLevel = () => Math.max(0, wantedLevel(state.missions) - pardonOf(bossState()));
 // Whether beating it takes a star off: only when there is one besides its own
 const takesStar = (m) => wantedLevel(state.missions.filter((other) => other !== m && !isDone(other.id))) > 0;
-// The amount, for a payment: "642 kr"
-const moneyOf = (m) => ((isPayment(m) || ['bill', 'debt', 'subscription'].includes(m.category)) && /\d/.test(m.cost || '') ? m.cost : null);
 
 // At the top of the list: the boss, or "Quiet streets"
 function bossTop() {
@@ -451,6 +452,23 @@ setInterval(() => {
     syncBlips();
   } else if (boss.kind === 'active') tickBoss(document, boss.boss);
 }, 15000);
+
+/* ---------- The heat, see wanted.js and wanted-screen.js ---------- */
+
+function wantedPart(level) {
+  const boss = activeBoss()?.mission;
+  return wantedCard({ level, heat: heat(state.missions), boss: boss?.id, star: Boolean(boss) && takesStar(boss) });
+}
+
+const BUSTED_SEEN_KEYS = { demo: 'missions.bustedSeen.demo.v1', live: 'missions.bustedSeen.v1' }; // the last day it showed
+// With five stars, once a day when I open the app. After "Payments cleared", because that can take stars off.
+function askBusted() {
+  if (!isFree() || isScreenOpen() || state.syncing) return;
+  const key = BUSTED_SEEN_KEYS[isLive() ? 'live' : 'demo'];
+  if (!isBustedDue(starLevel(), read(key), characterDay())) return;
+  write(key, characterDay());
+  openBusted(heat(state.missions), { closed: () => { askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
+}
 
 /* ---------- Invites, see invites.js and offers.js ---------- */
 
@@ -528,6 +546,7 @@ useSafehouse({
   closed() {
     renderHud();
     askCleared();
+    askBusted();
     askBoss();
     askHeist();
     askRecap();
@@ -625,7 +644,7 @@ function row(m) {
   const done = isDone(m.id);
   const category = CATEGORIES[m.category];
   return html`
-    <li class="row ${done && 'done'} ${isWanted(m) && 'overdue'} ${isFaded(m) && 'faded'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
+    <li class="row ${done && 'done'} ${isLate(m) && 'overdue'} ${isFaded(m) && 'faded'} ${m.upcoming && 'upcoming'}" style="--color:${category.color}">
       <button type="button" class="row-main" data-open="${m.id}">
         <span class="disc">${svg(iconOf(m), 20, 2.2)}${m.heist && heistBadge()}</span>
         <span class="row-text">
@@ -694,7 +713,7 @@ function openCard(id) {
     <h2 class="card-title">${m.title}</h2>
     ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
     ${m.leave && html`<p class="card-countdown">${leaveText(m)}</p>`}
-    <p class="card-when ${isWanted(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
+    <p class="card-when ${isLate(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
     ${m.via && html`<p class="card-via">${m.via}</p>`}
     ${m.heist && html`<button type="button" class="card-heist" data-act="heist">${svg('mask', 15, 2.4)}Prep for ${m.heist}</button>`}
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
@@ -732,7 +751,7 @@ const placeBlip = (id) => (id === OFFICE ? officeBlip() : homeBlip());
 function homeBlip() {
   const spot = homeSpot();
   const there = listOf(SAFEHOUSE);
-  return spot ? { ...spot, id: SAFEHOUSE, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(there)} at home`, overdue: there.some(isWanted), ...nextDay(there) } : null;
+  return spot ? { ...spot, id: SAFEHOUSE, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(there)} at home`, overdue: there.some(isLate), ...nextDay(there) } : null;
 }
 
 // The office is always on the map, muted when there is nothing to do. With only "Clock in", that
@@ -742,7 +761,7 @@ function officeBlip() {
   const there = listOf(OFFICE);
   if (!spot || (there.length === 1 && there[0].shift)) return null;
   const left = countLeft(there);
-  return { ...spot, id: OFFICE, category: 'work', icon: CATEGORIES.work.icon, title: left ? `${left} at the office` : 'Office', landmark: !left, overdue: there.some(isWanted), ...nextDay(there) };
+  return { ...spot, id: OFFICE, category: 'work', icon: CATEGORIES.work.icon, title: left ? `${left} at the office` : 'Office', landmark: !left, overdue: there.some(isLate), ...nextDay(there) };
 }
 // When everything there is still to come: the first day
 const nextDay = (there) => (there.length && there.every((m) => m.upcoming) ? { dayLabel: dayLabel(there[0]) } : {});
@@ -823,7 +842,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen() && !isMomentOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen() && !isMomentOpen() && !isBustedOpen()
   && !isSafehouseOpen() && !isRecording()
   && ![banner, arrival].some((element) => element.classList.contains('show'));
 const isFree = () => isClear() && !document.hidden;
@@ -976,7 +995,7 @@ function syncBlips() {
   const boss = activeBoss()?.mission;
   shownBlips = [...onMap.filter((m) => !m.upcoming), ...upcoming]
     .map((m) => (m === boss ? bossBlip(m, m)
-      : { ...m, icon: iconOf(m), overdue: isWanted(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
+      : { ...m, icon: iconOf(m), overdue: isLate(m), faded: isFaded(m), ...(m.upcoming && { dayLabel: dayLabel(m) }) }))
     .concat(places, offerBlips());
   // A boss without a place sits on the safehouse, on its other corner
   const home = homeSpot();
@@ -1123,6 +1142,7 @@ async function syncNow() {
   state.slow = false;
   showMissions();
   askCleared();
+  askBusted();
   askBoss();
   askHeist();
   askRecap();
@@ -1219,7 +1239,7 @@ app.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
   if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
-  if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Past the portrait, the stats would run through the title.
@@ -1301,7 +1321,7 @@ async function start() {
   else explainLocation();
   recoverNight(); // a night that the app didn't see end
   if (!firstRun) syncNow(); // connecting has just done that
-  if (!isLive()) { askBoss(); askHeist(); askRecap(); askInvites(); } // the demo has no sync to wait for
+  if (!isLive()) { askBusted(); askBoss(); askHeist(); askRecap(); askInvites(); } // the demo has no sync to wait for
   loadMap();
   const connected = await spotify;
   startRadio();

@@ -22,13 +22,19 @@ export function sampleMissions() {
       id: 'kitchen', title: 'Clean the kitchen', category: 'home', chapter: 'heat',
       time: null, area: null, place: null, lat: null, lng: null,
       cost: 'Free', tip: 'Start with the sink. The rest follows.',
-      reward: 300, overdue: true, dueDate: day(-1), source: 'reminder',
+      reward: 300, overdue: true, dueDate: day(-7), source: 'reminder',
     },
     {
       id: 'laundry', title: 'Laundry run', category: 'laundry', chapter: 'heat',
       time: null, area: 'Nørrebro', place: 'Laundromat, Griffenfeldsgade 30', lat: 55.68763, lng: 12.55382,
       cost: '≈ 60 kr', tip: 'Bring detergent and a bag for the clean stuff.',
-      reward: 250, overdue: true, dueDate: day(-3), source: 'reminder',
+      reward: 250, overdue: true, dueDate: day(-9), source: 'reminder',
+    },
+    {
+      id: 'internet', title: 'Pay the internet bill', category: 'bill', chapter: 'heat',
+      time: null, area: null, place: null, lat: null, lng: null,
+      cost: '650 kr', tip: 'Pay it from your banking app.',
+      reward: 150, overdue: true, dueDate: day(-8), source: 'email',
     },
     {
       id: 'dentist', title: 'Dentist check-up', category: 'health', chapter: 'morning',
@@ -172,10 +178,10 @@ export function sampleMissions() {
   // The wanted level when last week began and on Sunday at 20:00, like `weeks` from the Apps Script
   const weekday = (new Date().getDay() + 6) % 7;
   const weeks = { [day(-weekday - 7)]: { start: 3, end: 0, overdue: 0 } };
-  // Today's boss, like `boss` from the Apps Script: the chore I avoided longest (pickBoss_), from 07:00
+  // Today's boss, like `boss` from the Apps Script: the oldest overdue payment (pickBoss_), from 07:00
   const hour = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Copenhagen', hour: '2-digit', hourCycle: 'h23' });
-  const laundry = `sample-${today}-laundry`;
-  const boss = hour >= '07' ? { date: dayOf(new Date()), id: laundry, ids: [laundry], rule: 'avoided', days: 3, status: 'picked' } : null;
+  const internet = `sample-${today}-internet`;
+  const boss = hour >= '07' ? { date: dayOf(new Date()), id: internet, ids: [internet], rule: 'overdue', days: 8, status: 'picked' } : null;
   // The hotel of the demo's heist is a mission already, because its day is close.
   const [heist] = sampleHeists();
   const hotel = heist.steps.find((step) => step.id === 'hotel');

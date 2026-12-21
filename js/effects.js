@@ -248,3 +248,36 @@ export function playHit() {
     tone.stop(start + 0.95);
   });
 }
+
+// BUSTED: a short siren of its own, two voices that climb and fall three times, a little apart so they beat, and
+// fade as if it drives off. Made here with Web Audio, as "ambient", and not with Reduce Motion, like the rest.
+export function playSiren() {
+  if (!canPlay()) return;
+  const start = audio.currentTime + 0.03;
+  const wail = 0.62; // seconds up and down
+  const end = start + 3 * wail;
+  const out = audio.createGain();
+  out.gain.setValueAtTime(0.0001, start);
+  out.gain.exponentialRampToValueAtTime(0.13, start + 0.06);
+  out.gain.setValueAtTime(0.13, start + 1.6 * wail);
+  out.gain.exponentialRampToValueAtTime(0.0001, end);
+  const soft = audio.createBiquadFilter();
+  soft.type = 'lowpass';
+  soft.frequency.value = 1700;
+  soft.connect(out).connect(audio.destination);
+  [['sawtooth', 1, 0.5], ['triangle', 1.012, 0.7]].forEach(([type, tune, loud]) => {
+    const tone = audio.createOscillator();
+    const level = audio.createGain();
+    tone.type = type;
+    level.gain.value = loud;
+    tone.frequency.setValueAtTime(430 * tune, start);
+    for (let i = 0; i < 3; i++) {
+      const top = 860 - i * 50; // each a bit lower
+      tone.frequency.exponentialRampToValueAtTime(top * tune, start + (i + 0.45) * wail);
+      tone.frequency.exponentialRampToValueAtTime(430 * tune, start + (i + 1) * wail);
+    }
+    tone.connect(level).connect(soft);
+    tone.start(start);
+    tone.stop(end + 0.05);
+  });
+}

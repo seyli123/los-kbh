@@ -37,6 +37,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the safehouse, the sleep recorder | Built (20 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and sleep a night with it (`SETUP.md`, section 5)** |
 | Extra: the alarm on silent | Built (20 December 2026), the owner has to test it with the silent switch on. `Code.gs` didn't change |
 | Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
+| Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -342,7 +343,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **BOSS DEFEATED** (N3, `#boss-defeated`) instead of MISSION PASSED or the arrival card. After a sync, once a day per
   browser (`missions.bossSeen.v1`): after "Payments cleared", before the recap. Undoing the boss shows it again next
   time. `playHit` in `js/effects.js` is made with Web Audio, like the jingle.
-- **The demo** has the laundry as its boss from 07:00, and beaten, missed and quiet days in its log.
+- **The demo** has a boss from 07:00 (the internet bill, since 21 December 2026), and beaten, missed and quiet days in its log.
 - **Also fixed:** the app didn't keep `weeks` from the answer, so the recap used the stars this browser saw.
 
 ## What came after that: the safehouse (20 December 2026)
@@ -426,7 +427,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   under the radio and the big moments (`#heist-moment`), `js/wallet.js` the changes. Settings → Heists saves one heist at a time
   (`missions.heists.v1` until the script has it).
 - **The mask** (`icon('mask')`, `.heist-badge`) is on the corner of a step's own category icon, on the map and in the list.
-- **The order after a sync:** Payments cleared, the boss, a heist's moment, the recap, job offers, then the other questions.
+- **The order after a sync:** Payments cleared, BUSTED, the boss, a heist's moment, the recap, job offers, then the other questions.
   Each moment once per browser (`missions.heistSeen.v1`); what was there the first time counts as seen.
 - **The recap** has a line under the bosses, not an objective (`weekHeist`). Putting money in a heist isn't "Spent".
 - **The demo** has "The Lisbon Job", with a new id each day, and one queued.
@@ -445,6 +446,39 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Entries of a heist are kept until it's over** (`forgetOldMoney_`), the others for 70 days as before.
 - **An older script** doesn't get what I put in a heist (`knowsHeists` in `sync`), because it would forget that. It waits.
 - **"TARGET HIT" doesn't end it.** The heist goes on until its deadline or the trip, and more can go in.
+
+## What came after that: the wanted level (21 December 2026)
+
+`README.md` ("The wanted level") has the rules in a table.
+
+- **`heatOf`** in `js/missions.js` says what one mission does: its stars, why, for how many days, and when the next star
+  comes. `wantedLevel` adds them up. `stars_` in `Code.gs` has the same rules; a test compares them for every category,
+  source and number of days around the limits. The numbers are in `WANTED` (`js/config.js`).
+- **`isLate` is only about looks:** red in the list and the red pulse, for anything overdue. An overdue chore is red from
+  the first day, and only gives a star from the 8th.
+- **The lights** (`#police`, the last element in `#app`): two layers that swap every 0.6 s, with `mix-blend-mode: screen`
+  and `pointer-events: none`. With Reduce Motion only a steady glow at the edges. `--power` is 1.5 on BUSTED.
+- **The WANTED card** (P1) at 3 and 4 stars, between the name and the cash. **BUSTED** (P2, `#busted`) at 5, once a day per
+  browser (`missions.bustedSeen.v1`): after "Payments cleared", before the boss.
+- **The siren** (`playSiren` in `js/effects.js`) is made with Web Audio, like the jingle. BUSTED mostly opens before any
+  tap, so a tap in the first 4 seconds plays it.
+- **The demo** has 3 stars now: an internet bill that is 8 days late (also its boss) and the laundry. The kitchen gets
+  its star tomorrow.
+
+### The wanted level
+
+- **Built without the mockups P1 and P2:** they weren't in the Codespace, only their description in the request.
+- **A chore counts from its date,** and only without one from the day the reminder was made (my call). Then a reminder for today that
+  was written weeks ago isn't "ignored".
+- **A chore is a reminder, or a heist's step with a date.** Undated errands from emails and messages are gone after 7 days
+  anyway. A step without a date has until the heist's deadline, or every heist would end in 5 stars (my call).
+- **A failed payment is overdue after its deadline now** (`payment` in `isOverdue_`), because the owner's rule says
+  payment, bill or subscription. A renewal isn't: it's over on its day.
+- **A debt without a deadline** still gives none.
+- **"−1 ★" on the boss chip** only when a star would come off besides its own, like on the boss card.
+- **More than 5 stars' worth:** WANTED and BUSTED say how much, because clearing one then may not show.
+- **No lights during a night in the safehouse.** They would flash next to the bed.
+- **There is no sound setting in the app.** The siren follows the silent switch, like the other effects.
 
 ## Decisions
 
@@ -494,7 +528,7 @@ Where these differ from the original brief, these win.
 - **MapLibre 5.24.1, not 6.x.** Version 6 is ESM-only with a separate worker file, which
   is fragile to load from a CDN on another origin. The library is loaded by `js/map.js`
   at runtime, so the Missions tab works even if the map can't load.
-- **Two overdue samples** (laundry, kitchen), so the demo starts at 2 stars.
+- **Three overdue samples** (internet bill, laundry, kitchen), so the demo starts at 3 stars.
 - **Completed missions** leave the map but stay in the list, crossed out, with undo.
   Undo takes the cash back.
 - **Tapping MAP while on the map** recentres on the owner. This replaces a locate button,
@@ -806,9 +840,9 @@ Where these differ from the original brief, these win.
   debt. They stay `todo`, so they keep their own title and day.
 - **Words that are only for reminders and events** go in `NOTE_RULES`, not in `CATEGORY_RULES`, because
   emails use those too. Then `RULES_VERSION` doesn't have to change.
-- **`cold` comes from the script,** next to `overdue`, which stays true. `isWanted` (the app) and
-  `isWanted_` (the script) decide about the stars, and have to say the same.
-- **A cold debt** moves to Cold cases too, but keeps its colour, its pulse and its 2 stars.
+- **`cold` comes from the script,** next to `overdue`, which stays true. `heatOf` (the app) and
+  `stars_` (the script) decide about the stars, and have to say the same.
+- **A cold debt** moves to Cold cases too, but keeps its colour, its pulse and its stars.
 - **Cold cases still count** as missions left. The owner only asked to stop the stars.
 - **Dropping** is finishing with `drop` instead of a reward, so it syncs the same way. The script
   leaves it out of `missions`, and there is no undo.
@@ -883,9 +917,9 @@ emails that need the owner to do something count. `README.md` has a table of the
   | From an email, without a date | Right away, gone after 7 days. Debts stay |
   | iPhone reminder without a date | Right away, and it stays |
 
-- **Overdue** is only for unfinished reminders, unpaid bills and debts dated before today.
-  Appointments, and reminders from earlier today, aren't overdue. An overdue debt is worth
-  2 stars. A debt without a deadline gives none.
+- **Overdue** is only for unfinished reminders, unpaid bills, debts and failed payments dated before today.
+  Appointments, and reminders from earlier today, aren't overdue. What it does to the stars is
+  in "The wanted level". A debt without a deadline gives none.
 - **One mission per conversation.** Emails are read oldest first (`readThread_`). An email
   opens a mission, updates it, or settles it.
 - **A receipt, pickup or cancellation closes the mission,** also from another conversation
@@ -928,6 +962,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**The wanted level:** the owner pastes `Code.gs` and deploys a new version. Not tried for real: the lights on the iPhone (the
+battery, and how smooth the map stays under them) and the siren there. To see BUSTED, make two reminders with
+"rykker" in the title, due 8 days ago: that's 6 stars.
 
 **Heists:** the owner pastes `Code.gs`, deploys a new version, and plans a heist. Not tried for real: a real payday with the
 transfer, a step that a real purchase or receipt finishes (a store's name on the card can be very different), a trip
@@ -1093,6 +1131,10 @@ the map, and the line in the recap. Not in WebKit.
 Heists were checked in Chromium at 390×844 and 320×568 with the demo, and at 390×844 with the real `Code.gs` behind a faked
 script.google.com: planning one, HTML in its name, payday, a purchase that finishes a step, undoing it on the board,
 TARGET HIT, another browser, and HEIST COMPLETE. The mask on a blip with the real map, in the demo. Not in WebKit.
+
+The wanted level was checked in Chromium at 390×844 and 320×568 and in WebKit at 390×844, with made-up missions behind a faked
+script.google.com: 2, 3 and 5 stars, the lights on every tab, taps through them, the contrast of the text under them (at least 4:1),
+the WANTED card, clearing a mission, BUSTED once a day and again the next, the siren after a tap, Reduce Motion, the night screen, and the demo.
 
 The safehouse was checked in Chromium at 393×852 and 320×568 with `--use-file-for-fake-audio-capture` and a made-up
 WAV (room at −62 dBFS, a 4 s snore at −24 dBFS): one tape of about 10 s with 3 s of quiet before it, the alarm with a

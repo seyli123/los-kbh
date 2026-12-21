@@ -19,6 +19,7 @@ import { allDone, isDone } from './store.js';
 import { skyNow } from './sun.js';
 import { title } from './titles.js';
 import { getMine, getSlept, isLive } from './sync.js';
+import { hasLights } from './wanted.js';
 
 const STAGE_KEY = 'missions.stage.v1'; // the body I saw last, so a new one fades in
 const FADE = 1200;
@@ -233,7 +234,8 @@ let before = {}; // where the rings were, so they can move from there
 let shownInfo = '';
 let shownSlot = null; // today and the meal of then, to see when one of its times passed
 
-export function renderCharacter({ level, missions }) {
+// `wanted` is the WANTED card, or false
+export function renderCharacter({ level, missions, wanted }) {
   const s = getStats();
   if (imagesReady()) showPortrait(s.stage); // or the drawing would show first
   showSky();
@@ -245,12 +247,13 @@ export function renderCharacter({ level, missions }) {
     <div class="who">
       <div class="who-tag">
         <h2 style="--letters:${[...name].length}">${nameImage ? html`<img class="name-image" src="${nameImage}" alt="${name}">` : html`<span class="name-text">${name}</span>`}</h2>
-        <div class="stars who-stars" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
+        <div class="stars who-stars ${hasLights(level) && 'hot'}" role="img" aria-label="Wanted level ${level} of ${MAX_STARS}">
           ${Array.from({ length: MAX_STARS }, (_, i) => html`<span class="${i < level && 'on'}">${svg('star', 15, 2)}${svg('star', 15, 2)}</span>`)}
         </div>
       </div>
       ${glow > 0 && html`<span class="streak" data-glow="${glow}" aria-label="${streakText(s)} in a row">${svg('flame', 16, 2.4)}${s.streak} weeks</span>`}
     </div>
+    ${wanted}
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>`;
   const below = html`

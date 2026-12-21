@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import vm from 'node:vm';
 
 const CODE = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
@@ -401,7 +401,7 @@ test('counts what is left for the notification', () => {
   const s = server();
   assert.equal(s.get().text, 'No missions. Lay low.');
   const reminders = [
-    { title: 'Clean the kitchen', due: '2026-12-12' },
+    { title: 'Pay the phone bill', due: '2026-12-12' },
     { title: 'Rykker from the gym', due: '2026-12-13' },
     { title: 'Buy milk', due: TODAY },
     { title: 'Done on the phone', due: TODAY, completed: 'Yes' },
@@ -412,9 +412,9 @@ test('counts what is left for the notification', () => {
   const id = (title) => missions.find((m) => m.title === title).id;
   const tell = (params) => s.get({ key: KEY, ...params });
   has(tell({ done: `${id('Rykker from the gym')},${id('Team sync')}` }), { left: 2, stars: 1, text: '2 missions today · 1 wanted star' });
-  has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' });
-  has(tell({ done: id('Clean the kitchen') }), { text: '1 mission today' }); // sent twice
-  has(tell({ undone: id('Clean the kitchen') }), { text: '2 missions today · 1 wanted star' });
+  has(tell({ done: id('Pay the phone bill') }), { text: '1 mission today' });
+  has(tell({ done: id('Pay the phone bill') }), { text: '1 mission today' }); // sent twice
+  has(tell({ undone: id('Pay the phone bill') }), { text: '2 missions today · 1 wanted star' });
   assert.equal(tell({}).missions.length, 4, 'the app still gets the finished ones, for undo');
   // The Shortcut sends everything again the next time; finished missions stay finished.
   has(s.post({ reminders }), { missions: 4, left: 2, text: '2 missions today · 1 wanted star' });
@@ -460,10 +460,47 @@ test('finished missions need the key, a real id, and are forgotten in the end', 
 });
 
 test('the script and the app give the same number of stars', async () => {
-  const { CATEGORIES, MAX_STARS } = await import('../js/config.js');
+  const { CATEGORIES, MAX_STARS, WANTED } = await import('../js/config.js');
   const inApp = Object.fromEntries(Object.entries(CATEGORIES).filter(([, c]) => c.stars).map(([name, c]) => [name, c.stars]));
   const { context } = server();
-  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([STARS, MAX_STARS])', context)), [inApp, MAX_STARS]);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify([STARS, MAX_STARS, OVERDUE_EXTRA_DAYS, IGNORED_DAYS, NEVER_WANTED])', context)),
+    [inApp, MAX_STARS, WANTED.overdueExtraDays, WANTED.ignoredDays, WANTED.never]);
+
+  // And the same rules: every kind of mission, on every day around the limits
+  const { heatOf } = await import('../js/missions.js');
+  mock.timers.enable({ apis: ['Date'], now: new Date(`${TODAY}T10:00:00`) });
+  try {
+    let compared = 0;
+    for (const category of Object.keys(CATEGORIES)) for (const source of ['reminder', 'calendar', 'email', 'heist', 'money', 'work']) {
+      for (const days of [null, -3, 0, 1, 6, 7, 8, 14, 15, 40]) for (const since of [null, 7, 8, 40]) for (const payment of [false, true]) {
+        const ago = (n) => (n === null ? null : context.addDays_(TODAY, -n));
+        const overdue = days !== null && days > 0;
+        const m = { id: 'x', aliases: [], category, source, payment, overdue, cold: overdue && days > 14, dueDate: ago(days), since: ago(since), heist: source === 'heist' ? 'The Rome Job' : null, ...(source === 'work' && { shift: { from: '09:00', to: '17:00' } }) };
+        assert.equal(heatOf(m).stars, context.stars_(m, TODAY), JSON.stringify(m));
+        compared += 1;
+      }
+    }
+    assert.ok(compared > 5000);
+  } finally { mock.timers.reset(); }
+});
+
+test('stars from real reminders: payments at once, a second one after a week, chores after 8 days', () => {
+  const stars = (...reminders) => server().post({ reminders }).stars;
+  assert.equal(stars({ title: 'Pay the phone bill', due: '2026-12-13' }), 1);
+  assert.equal(stars({ title: 'Pay the phone bill', due: '2026-12-08' }), 1, '6 days');
+  assert.equal(stars({ title: 'Pay the phone bill', due: '2026-12-07' }), 2, '7 days');
+  assert.equal(stars({ title: 'Musik subscription', due: '2026-12-13' }), 1);
+  assert.equal(stars({ title: 'Rykker from the gym', due: '2026-12-13' }), 2);
+  assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-07' }), 0, '7 days');
+  assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-06' }), 1, '8 days');
+  assert.equal(stars({ title: 'Clean the kitchen', due: '2026-11-01' }), 0, 'a cold case');
+  // Without a date, it counts from when I wrote it down. With one, only from that day
+  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-12-07T10:00:00+01:00' }), 0);
+  assert.equal(stars({ title: 'Clean the kitchen', created: '2026-12-06T10:00:00+01:00' }), 1);
+  assert.equal(stars({ title: 'Clean the kitchen', due: '2026-12-13', created: '2026-11-01T10:00:00+01:00' }), 0);
+  assert.equal(stars({ title: 'Leg day at the gym', due: '2026-12-01' }), 0);
+  assert.equal(stars({ title: 'Coffee with Robin', due: '2026-12-01' }), 0);
+  assert.equal(stars(...['A', 'B', 'C'].map((name) => ({ title: `Rykker from ${name}`, due: '2026-12-01' }))), 5);
 });
 
 test('reminders finished in the app go back to the Shortcut, until it has completed them', () => {
@@ -509,7 +546,7 @@ test('reminders more than 14 days overdue are cold cases, without stars except f
   const reminders = [
     { title: 'Sort photos', due: '2026-11-29' }, { title: 'Clean the kitchen', due: '2026-11-30' }, { title: 'Lowell', due: '2026-11-01' },
   ];
-  has(s.post({ reminders }), { left: 3, stars: 3 });
+  has(s.post({ reminders }), { left: 3, stars: 4 }); // the kitchen 1, the debt 3 because it's more than a week late
   const missions = Object.fromEntries(s.get().missions.map((m) => [m.title, m]));
   has(missions['Sort photos'], { cold: true, overdue: true, chapter: 'cold' }); // 15 days
   has(missions['Clean the kitchen'], { cold: false, overdue: true, chapter: 'heat' }); // 14 days
@@ -1022,7 +1059,7 @@ test('missions appear on their day, deadlines 3 days before, and undated ones fa
   assert.deepEqual(on({ kind: 'bill', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21', '2027-01-25'), ['hidden', 'shown', 'shown', 'overdue', 'hidden']);
   assert.deepEqual(on({ kind: 'debt', date }, '2026-12-16', '2026-12-17', '2026-12-21', '2027-03-01'), ['hidden', 'shown', 'overdue', 'overdue']);
   assert.deepEqual(on({ kind: 'renewal', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21'), ['hidden', 'shown', 'shown', 'hidden']);
-  assert.deepEqual(on({ kind: 'payment', date }, '2026-12-16', '2026-12-17', '2026-12-21'), ['hidden', 'shown', 'shown']);
+  assert.deepEqual(on({ kind: 'payment', date }, '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21', '2026-12-28'), ['hidden', 'shown', 'shown', 'overdue', 'hidden']);
   assert.deepEqual(on({ kind: 'plan', date }, '2026-12-19', '2026-12-20', '2026-12-21'), ['hidden', 'shown', 'hidden']);
   assert.deepEqual(on({ kind: 'parcel', date }, '2026-12-02', '2026-12-20', '2026-12-21'), ['shown', 'shown', 'hidden']);
   for (const kind of ['bill', 'payment', 'renewal', 'plan', 'action', 'parcel']) {
@@ -1332,9 +1369,9 @@ test('each week keeps the wanted level when it began, and on Sunday at 20:00', (
   assert.deepEqual(s.get().weeks[TODAY], { start: 2 });
   s.later(1.5 * 3600000); // 20:30: the trigger notes what is left
   s.context.refresh();
-  assert.deepEqual(s.get().weeks[TODAY], { start: 2, end: 1, overdue: 1 });
+  assert.deepEqual(s.get().weeks[TODAY], { start: 2, end: 2, overdue: 1 }, 'the one that is left is 8 days late: 2 stars');
   s.later(86400000); // Monday: a new week, and Sunday's stays as it was
-  assert.deepEqual(s.get().weeks, { [TODAY]: { start: 2, end: 1, overdue: 1 }, '2026-12-21': { start: 1 } });
+  assert.deepEqual(s.get().weeks, { [TODAY]: { start: 2, end: 2, overdue: 1 }, '2026-12-21': { start: 2 } });
   s.later(130 * 86400000);
   s.context.refresh();
   assert.ok(!s.props.has(`week:${TODAY}`));

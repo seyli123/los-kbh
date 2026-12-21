@@ -37,9 +37,12 @@ const EARLY_CATEGORIES = { bill: 3, debt: 3, subscription: 3 };
 const COLD_DAYS = 14;
 const MAX_ITEMS = 200;            // per list, so it fits in Script Properties
 const DONE_DAYS = 400;            // remember finished missions this long, like the app does
-// How much an overdue mission raises the wanted level, if not 1. Same as in js/config.js.
-const STARS = { debt: 2 };
+// The wanted level, see stars_. js/config.js has the same numbers, and a test compares them.
+const STARS = { debt: 2 };        // an overdue payment gives 1 star, except these
 const MAX_STARS = 5;
+const OVERDUE_EXTRA_DAYS = 7;     // a payment or a debt this many days past its date: one star more
+const IGNORED_DAYS = 8;           // a chore that is open this long: one star
+const NEVER_WANTED = ['plans', 'meal', 'gym']; // and "Clock in"
 // My job. Every working day has a "Clock in" mission, except on trips, public holidays, these
 // extra days (month-day) and days with an all-day event like "Ferie", "Day off" or "Syg".
 const WORK = { days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00', bonus: 100 };
@@ -235,7 +238,7 @@ function doGet(e) {
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
       money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) }, heists: data.heists,
-    }, data.mine, count_(missions, data.done, pardon_(data, today)));
+    }, data.mine, count_(data, missions, today));
   });
 }
 
@@ -278,7 +281,7 @@ function doPost(e) {
     const data = loadAll_();
     const missions = buildMissions_(data, today);
     noteBoss_(data, missions, today); // Missions Sync is often the first after 07:00
-    return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(missions, data.done, pardon_(data, today)));
+    return Object.assign({ missions: missions.length, completeReminders: finishedReminders_(data) }, count_(data, missions, today));
   });
 }
 
@@ -291,18 +294,30 @@ function finishedReminders_(data) {
 }
 
 // What's left today, counted like the app does: { left: 4, stars: 2, text: "4 missions today..." }
-// `pardon` is the star a beaten boss takes off, for the rest of that day.
-function count_(missions, done, pardon) {
-  const open = missions.filter((m) => ![m.id, ...m.aliases].some((id) => done.has(id)));
-  const wanted = Math.min(MAX_STARS, open.filter(isWanted_).reduce((sum, m) => sum + (STARS[m.category] || 1), 0));
-  const stars = Math.max(0, wanted - (pardon || 0));
+// A beaten boss takes one star off, for the rest of that day (pardon_).
+function count_(data, missions, today) {
+  const open = missions.filter((m) => ![m.id, ...m.aliases].some((id) => data.done.has(id)));
+  const wanted = Math.min(MAX_STARS, open.reduce((sum, m) => sum + stars_(m, today), 0));
+  const stars = Math.max(0, wanted - pardon_(data, today));
   const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const text = open.length ? `${some(open.length, 'mission')} today${stars ? ` · ${some(stars, 'wanted star')}` : ''}` : 'No missions. Lay low.';
   return { left: open.length, stars, text };
 }
 
-// Cold cases don't raise the wanted level, unless it's a debt. Same as in js/missions.js.
-const isWanted_ = (m) => m.overdue && (!m.cold || m.category === 'debt');
+// How many wanted stars a mission gives. Same rules as heatOf in js/missions.js, which also tells the app why.
+//   money past its date: 1, a debt 2, and one more from OVERDUE_EXTRA_DAYS on
+//   a chore that is open for IGNORED_DAYS or longer: 1. It counts from its date, or from when I got it without one.
+//   Only reminders and a heist's steps stay that long; a step without a day has until the heist's deadline
+// Cold cases give none, unless it's a debt.
+function stars_(m, today) {
+  if (NEVER_WANTED.includes(m.category) || m.shift || (m.cold && m.category !== 'debt')) return 0;
+  const daysSince = (day) => (day && day < today ? daysBetween_(day, today) : 0);
+  if (m.payment || ['bill', 'debt', 'subscription'].includes(m.category)) {
+    return m.overdue ? (STARS[m.category] || 1) + (daysSince(m.dueDate) >= OVERDUE_EXTRA_DAYS ? 1 : 0) : 0;
+  }
+  if (!['reminder', 'heist'].includes(m.source) || (m.heist && !m.dueDate)) return 0;
+  return daysSince(m.dueDate || m.since) >= IGNORED_DAYS ? 1 : 0;
+}
 
 // Checks the key first. Apps Script can't set a status code, so errors are JSON too:
 //   unauthorized  no key, or a wrong one. Nothing else is told
@@ -492,7 +507,7 @@ function checkSetup() {
   });
   check('Notification', () => {
     const data = loadAll_();
-    return count_(buildMissions_(data, today_()), data.done, pardon_(data, today_())).text;
+    return count_(data, buildMissions_(data, today_()), today_()).text;
   });
   check('Boss', () => {
     const data = loadAll_();
@@ -894,7 +909,7 @@ function noteWeek_(today) {
   if (!needs) return;
   const data = loadAll_();
   const missions = buildMissions_(data, today);
-  const { stars } = count_(missions, data.done, pardon_(data, today));
+  const { stars } = count_(data, missions, today);
   if (!('start' in saved)) saved.start = stars;
   if (isOver && !('end' in saved)) Object.assign(saved, { end: stars, overdue: overduePayments_(missions, data.done) });
   props.setProperty(WEEK + monday, JSON.stringify(saved));
@@ -2202,10 +2217,10 @@ function isExpired_(item, today) {
   return addDays_(item.date, { bill: BILL_DAYS_AFTER, payment: FADE_DAYS }[item.kind] || 0) < today;
 }
 
-// Only chores can be overdue: reminders, and bills and debts that should have been paid.
+// Only chores can be overdue: reminders, and bills, debts and failed payments that should have been paid.
 // An appointment whose time has passed is not.
 function isOverdue_(item, today) {
-  return ['todo', 'prep', 'bill', 'debt'].includes(item.kind) && Boolean(item.date) && item.date < today;
+  return ['todo', 'prep', 'bill', 'debt', 'payment'].includes(item.kind) && Boolean(item.date) && item.date < today;
 }
 
 // Reminders never go away by themselves, so the old ones get a chapter of their own.

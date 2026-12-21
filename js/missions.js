@@ -1,11 +1,11 @@
 // Where missions come from, and everything we work out about them.
 import { addDays, dayOf } from './character.js';
-import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES } from './config.js';
+import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
 import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
-import { doneAt, isDone, isDropped } from './store.js';
+import { doneAt, isDone, isDropped, isPayment } from './store.js';
 import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
 import { getCached, getHome, getMine, isLive } from './sync.js';
 
@@ -210,9 +210,47 @@ export function canWait(m, trip) {
 export const hasLocation = (m) => Number.isFinite(m.lat) && Number.isFinite(m.lng);
 export const countLeft = (missions) => missions.filter((m) => !m.upcoming && !isDone(m.id)).length;
 
-// Whether it raises the wanted level. A cold case doesn't, unless it's a debt. Same as in
-// Code.gs.
-export const isWanted = (m) => Boolean(m.overdue) && (!m.cold || m.category === 'debt');
+// Whether it's shown in red: overdue, and not a cold case, unless that is a debt. That isn't the same as
+// giving a star: an overdue chore only does after a while, see heatOf.
+export const isLate = (m) => Boolean(m.overdue) && (!m.cold || m.category === 'debt');
+
+export const isMoney = (m) => isPayment(m) || ['bill', 'debt', 'subscription'].includes(m.category);
+// The amount, for a payment: "642 kr"
+export const moneyOf = (m) => (isMoney(m) && /\d/.test(m.cost || '') ? m.cost : null);
+
+/* ---------- The wanted level ---------- */
+
+// What a mission does to the wanted level: { stars, why, days, nextIn }. Same rules as stars_ in Code.gs.
+//   why     'debt' or 'overdue' for money past its date, 'ignored' for a chore, or null when it never counts
+//   days    past its date. A chore without a date: since I got it
+//   nextIn  the days until its next star, or null when there is none to come
+const NOTHING = { stars: 0, why: null, days: 0, nextIn: null };
+export function heatOf(m) {
+  if (WANTED.never.includes(m.category) || m.shift || (m.cold && m.category !== 'debt')) return NOTHING;
+  const daysSince = (day) => (day ? Math.max(0, -daysFromToday(day)) : 0);
+  if (isMoney(m)) {
+    if (!m.overdue) {
+      // The day after its date it's overdue. A renewal from an email isn't: it's over then.
+      const canBeLate = Boolean(m.dueDate) && daysFromToday(m.dueDate) >= 0 && (isPayment(m) || m.source === 'reminder');
+      return canBeLate ? { ...NOTHING, nextIn: daysFromToday(m.dueDate) + 1 } : NOTHING;
+    }
+    const days = daysSince(m.dueDate);
+    const isLong = days >= WANTED.overdueExtraDays;
+    return {
+      stars: (CATEGORIES[m.category].stars || 1) + (isLong ? 1 : 0), why: m.category === 'debt' ? 'debt' : 'overdue', days,
+      nextIn: isLong ? null : WANTED.overdueExtraDays - days,
+    };
+  }
+  // Only reminders and a heist's steps stay until they're done. A step without a day has until the heist's deadline.
+  if (!['reminder', 'heist'].includes(m.source) || (m.heist && !m.dueDate)) return NOTHING;
+  const days = daysSince(m.dueDate || m.since);
+  const isIgnored = days >= WANTED.ignoredDays;
+  const later = m.dueDate ? Math.max(0, daysFromToday(m.dueDate)) : 0;
+  return { stars: isIgnored ? 1 : 0, why: 'ignored', days, nextIn: isIgnored ? null : WANTED.ignoredDays - days + later };
+}
+
+export const wantedLevel = (missions) =>
+  Math.min(MAX_STARS, missions.filter((m) => !m.upcoming && !isDone(m.id)).reduce((level, m) => level + heatOf(m).stars, 0));
 
 // What's waiting at home: the overdue ones first, the upcoming ones and cold cases last.
 export const inSafehouse = (missions) => byChapter(missions.filter((m) => m.atHome && !isDone(m.id)))
@@ -220,10 +258,6 @@ export const inSafehouse = (missions) => byChapter(missions.filter((m) => m.atHo
 // And at the office: the work there, and "Clock in" once I've been there today.
 export const inOffice = (missions) => byChapter(missions.filter((m) => (m.atOffice || (m.shift && hasLocation(m))) && !isDone(m.id)))
   .flatMap((chapter) => chapter.missions);
-export const wantedLevel = (missions) =>
-  Math.min(MAX_STARS, missions
-    .filter((m) => isWanted(m) && !isDone(m.id))
-    .reduce((level, m) => level + (CATEGORIES[m.category].stars || 1), 0));
 
 export function byChapter(missions) {
   return CHAPTERS
