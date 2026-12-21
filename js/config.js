@@ -26,6 +26,9 @@ export const CATEGORIES = {
   other:     { label: 'Side job',    icon: 'star',      color: '#b3a8c4', reward: 150 },
 };
 
+// What is really done at home or on the phone, so without an address its place is "At home". Replies too, see missions.js.
+export const DONE_AT_HOME = ['bill', 'debt', 'subscription', 'home', 'laundry'];
+
 // The order is the order of the story. Overdue missions always go in `heat`, or in `cold` when
 // they have been for weeks, and what's coming this week in `upcoming`.
 export const CHAPTERS = [

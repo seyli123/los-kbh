@@ -1,6 +1,6 @@
 // Where missions come from, and everything we work out about them.
 import { addDays, dayOf } from './character.js';
-import { CATEGORIES, CHAPTERS, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
+import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
 import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
@@ -131,6 +131,10 @@ function located(m) {
   return { lat: spot?.lat ?? null, lng: spot?.lng ?? null, area };
 }
 
+// A payment, a chore in the house, or "Reply to Robin". A heist's step is a payment too, but it can be in any shop.
+const REPLY = /^(?:reply|respond|rsvp|svar)(?!\p{L})/iu;
+const isDoneAtHome = (m, category) => DONE_AT_HOME.includes(category) || (isPayment(m) && !m.heist) || REPLY.test(m.title || '');
+
 function normalise(original) {
   const m = { ...original, ...workplace(original) };
   // The same errand can come back under another id, e.g. first from an email and
@@ -144,13 +148,13 @@ function normalise(original) {
     : CHAPTERS.some((c) => c.id === m.chapter && !['heat', 'upcoming', 'cold'].includes(c.id)) ? m.chapter
     : 'anytime';
   const reward = Number.isFinite(m.reward) ? m.reward : CATEGORIES[category].reward + (Number(m.bonus) || 0);
-  // Bills and the like need no trip, so on the map they are in the safehouse. An address that
-  // nobody can find isn't at home, though.
+  // Without an address, it's in the safehouse on the map. One that nobody can find isn't, though.
   const spot = located(m);
   const atOffice = category === 'work' && !m.shift && isAtOffice(m, spot);
   const atHome = !atOffice && !m.address && !hasLocation(m) && !m.travel?.departs;
-  // "Dinner with Robin, at home" would sound like I'm the one cooking.
-  const noPlace = atOffice ? 'At the office' : !atHome ? null : ['plans', 'appointment'].includes(category) ? 'No place yet' : 'At home';
+  // That doesn't say where it happens: only some of it is really at home, and a match or a holiday has no place at all.
+  const noPlace = atOffice ? 'At the office' : !atHome ? null : ['plans', 'appointment'].includes(category) ? 'No place yet'
+    : isDoneAtHome(m, category) ? 'At home' : null;
   const mission = { ...m, ...spot, ...(atOffice && { lat: null, lng: null }), atHome, atOffice, place: m.place || noPlace, id, ids, category, chapter, cold, reward };
   return { ...mission, ...leaveBy(mission) };
 }
@@ -252,7 +256,7 @@ export function heatOf(m) {
 export const wantedLevel = (missions) =>
   Math.min(MAX_STARS, missions.filter((m) => !m.upcoming && !isDone(m.id)).reduce((level, m) => level + heatOf(m).stars, 0));
 
-// What's waiting at home: the overdue ones first, the upcoming ones and cold cases last.
+// What's waiting in the safehouse: the overdue ones first, the upcoming ones and cold cases last.
 export const inSafehouse = (missions) => byChapter(missions.filter((m) => m.atHome && !isDone(m.id)))
   .flatMap((chapter) => chapter.missions);
 // And at the office: the work there, and "Clock in" once I've been there today.

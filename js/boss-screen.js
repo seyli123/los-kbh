@@ -31,7 +31,7 @@ export function bossCard({ boss, mission: m, money = null, star = false, sheet =
         <h3 class="boss-title">${m.title}</h3>
         <p class="boss-why">${whyText(boss, m)}</p>
         ${sheet && html`<div class="card-facts boss-facts">
-          <div><span>Where</span><strong>${sheet.where}</strong></div>
+          ${sheet.where && html`<div><span>Where</span><strong>${sheet.where}</strong></div>`}
           <div><span>Getting there</span><strong id="travel">${sheet.travel}</strong></div>
         </div>`}
         <p class="boss-reward">

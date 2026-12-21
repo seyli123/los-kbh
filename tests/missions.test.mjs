@@ -72,6 +72,37 @@ test('missions without a location are in the safehouse', () => {
   });
 });
 
+test('only what is really done at home or on the phone says "At home"', () => {
+  const today = { dueDate: '2026-12-14' };
+  const atHome = {
+    bill: { category: 'bill' }, debt: { category: 'debt' }, subscription: { category: 'subscription' }, 'failed payment': { payment: true },
+    'Reply to Robin': { source: 'chat' }, 'Svar senest fredag': { source: 'email' }, 'Clean the kitchen': { category: 'home' }, 'Wash the towels': { category: 'laundry' },
+  };
+  const nowhere = {
+    'Football match': { category: 'gym', source: 'calendar', time: '18:00' }, 'Public holiday': { source: 'calendar' }, 'Buy a present': { source: 'reminder' },
+    'A proper lunch': { category: 'meal' }, Haircut: { category: 'barber' }, 'Replying machine': {}, 'Book the hotel': { payment: true, heist: 'The Rome Job', source: 'heist' },
+  };
+  const unknown = { Dinner: { category: 'plans' }, 'Pension talk': { category: 'appointment' } };
+  synced(Object.entries({ ...atHome, ...nowhere, ...unknown }).map(([title, more]) => mission(title, { ...today, ...more })));
+  on('2026-12-14', () => {
+    const missions = loadMissions();
+    const find = (title) => missions.find((m) => m.title === title);
+    for (const title of Object.keys(atHome)) assert.deepEqual([find(title).place, whenWhere(find(title))], ['At home', 'Any time today · At home'], title);
+    for (const title of Object.keys(nowhere)) assert.deepEqual([find(title).place, whenWhere(find(title))], [null, find(title).time || 'Any time today'], title);
+    for (const title of Object.keys(unknown)) assert.equal(whenWhere(find(title)), 'Any time today · No place yet', title);
+    // Only the label: on the map they are all still in the safehouse
+    assert.equal(inSafehouse(missions).length, missions.length);
+  });
+});
+
+test('one that is still to come, without a place or a time, is only its day', () => {
+  synced([], [mission('Autumn holiday', { source: 'calendar', dueDate: '2026-12-18', activeFrom: '2026-12-18' })]);
+  on('2026-12-14', () => {
+    const [m] = loadMissions();
+    assert.deepEqual([m.upcoming, countdown(m), whenWhere(m)], [true, 'Fri 18 Dec', '']);
+  });
+});
+
 test('the safehouse is where the home address is found, without the floor', () => {
   synced([], [], '');
   assert.equal(homeLookup(), null);

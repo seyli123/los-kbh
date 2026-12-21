@@ -417,7 +417,7 @@ ul { list-style: none; padding: 0; }
   text-transform: uppercase;
 }
 .card-facts strong { display: block; margin-top: 3px; font-weight: 600; overflow-wrap: anywhere; }
-.card-facts div:nth-child(3):last-child { grid-column: span 2; }
+.card-facts div:nth-child(3):last-child, .card-facts div:only-child { grid-column: span 2; }
 .card-info { margin-top: 14px; }
 .card-place { font-weight: 600; font-size: 14px; }
 .card-tip { margin-top: 2px; color: var(--muted); font-size: 14px; }

@@ -397,7 +397,7 @@ function renderBossSheet(boss) {
       <span class="card-category boss-category">${skull(16, '#ff3b47')}Boss</span>
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
     </div>
-    ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || whenWhere(m), travel: gettingThere(m) } })}`);
+    ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || m.area, travel: gettingThere(m) } })}`);
 }
 
 function showBossDefeated() {
@@ -780,7 +780,7 @@ const placeBlip = (id) => (id === OFFICE ? officeBlip() : homeBlip());
 function homeBlip() {
   const spot = homeSpot();
   const there = listOf(SAFEHOUSE);
-  return spot ? { ...spot, id: SAFEHOUSE, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(there)} at home`, overdue: there.some(isLate), ...nextDay(there) } : null;
+  return spot ? { ...spot, id: SAFEHOUSE, category: 'home', icon: CATEGORIES.home.icon, title: `${countLeft(there)} at the safehouse`, overdue: there.some(isLate), ...nextDay(there) } : null;
 }
 
 // The office is always on the map, muted when there is nothing to do. With only "Clock in", that
@@ -810,7 +810,7 @@ function renderPlace(id) {
   const left = countLeft(missions);
   const { color, icon: sign, label } = CATEGORIES[isOffice ? 'work' : 'home'];
   const next = isOffice && nextShift(state.missions);
-  const where = isOffice ? 'at the office' : 'at home';
+  const where = isOffice ? 'at the office' : 'at the safehouse';
   const scrolled = card.querySelector('.card-list')?.scrollTop || 0;
   card.style.setProperty('--color', color);
   render(card, html`
