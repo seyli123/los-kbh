@@ -28,6 +28,12 @@ export function distanceKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+// "340 m", "2.1 km", "1,200 km"
+export function distanceText(meters) {
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return meters < 100000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters / 1000).toLocaleString('en-GB')} km`;
+}
+
 // Minutes by metro, train or bus, with a suitcase.
 export const transitMinutes = (from, to) =>
   Math.round(((distanceKm(from, to) * TRAVEL.detour) / TRAVEL.transitKmh) * 60) + TRAVEL.transitWait;

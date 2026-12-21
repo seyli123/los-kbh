@@ -267,6 +267,16 @@ export const LOOKUP = {
   keep: 400,            // addresses to remember
 };
 
+// The search on the map (search.js), with Photon: worldwide, the nearest first.
+export const SEARCH = {
+  letters: 3,           // from this many
+  waitMs: 300,          // after the last key
+  timeoutMs: 8000,
+  results: 6,
+  recent: 5,            // places I chose, on this phone only
+  positionDecimals: 2,  // about a kilometre: enough to put the nearest first
+};
+
 // The daily boss (boss.js): Code.gs picks it at `from` (BOSS_FROM), and it can be beaten until `until` (BOSS_UNTIL).
 // A test compares them. Beating it gives CHARACTER.perBoss Respect and takes `pardon` wanted stars off for that day.
 export const BOSS = { from: '07:00', until: '22:00', pardon: 1 };

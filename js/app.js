@@ -6,7 +6,7 @@ import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js'
 import { SKIPPED, askAmount, askBills, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
-import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
+import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, LOOKUP, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
 import { hidePayday, isPaydayOpen } from './effects.js';
 import { every } from './every.js';
@@ -19,6 +19,7 @@ import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from '.
 import { createMap } from './map.js';
 import { firstUpcoming, leaveInText, minutesToLeave, nextMissions } from './next.js';
 import { hideUndo, offerUndo, renderNext, useNextCard } from './next-card.js';
+import { closeSearch, isSearchOpen, placeOf, useSearch } from './search-screen.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
@@ -156,6 +157,7 @@ function renderTrip() {
   const { trip } = state;
   app.classList.toggle('has-trip', Boolean(trip));
   render($('#trip'), trip ? tripStrip(trip) : '');
+  showCovered(); // the search moves down for the boss and the trip
 }
 
 // The stars stay the same elements, so each one can fill in or fade out after the one before.
@@ -936,7 +938,7 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isOnTop() && !isWheelOpen()
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isOnTop() && !isWheelOpen() && !isSearchOpen()
   && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
 const isFree = () => isClear() && !document.hidden;
 
@@ -1117,8 +1119,27 @@ function finishNext(id) {
 }
 useNextCard({
   select: selectNext, done: finishNext, undo: (id) => { if (isDone(id)) toggle(id); }, gps: openCard,
-  covers: (height) => map?.setCovered(height ? height + TAB_BAR_AND_GAP : 0),
+  covers: showCovered,
 });
+// What the map can't use: the search under the title, and the card with the tab bar
+function showCovered() {
+  const height = $('#next').offsetHeight;
+  map?.setCovered(height ? height + TAB_BAR_AND_GAP : 0, $('#search-pill').offsetTop + $('#search-pill').offsetHeight);
+}
+
+/* ---------- Searching a place, see search.js ---------- */
+
+function myPlaces() {
+  const home = homeSpot();
+  const office = officeSpot();
+  const today = nextMissions(state.missions).filter((m) => !m.cold && !m.shift && hasLocation(m));
+  return [
+    home && placeOf('home', home, { name: 'Safehouse', type: 'Home', area: home.area }),
+    office && placeOf('work', office, { name: 'Office', type: 'Work', area: office.area }),
+    ...today.map((m) => placeOf(m.category, m, { name: m.title, icon: iconOf(m), type: m.time || CATEGORIES[m.category].label, area: (m.place || '').split(',')[0] || m.area, missionId: m.id })),
+  ].filter(Boolean);
+}
+useSearch({ mine: myPlaces, near: () => state.me || LOOKUP.center, from: () => state.me, choose: (place) => { closeCard(); leaveNext(); map?.flyTo(place); } });
 
 let shownBlips = [];
 const spotKey = ({ lat, lng }) => `${lat.toFixed(4)} ${lng.toFixed(4)}`;
@@ -1311,7 +1332,7 @@ function openedNow() {
 document.addEventListener('visibilitychange', () => {
   state.meIsFresh = false; // I can be somewhere else by now
   app.classList.toggle('behind', document.hidden); // every animation waits, see style.css
-  if (document.hidden) { if (!isRecording()) stopLocation(); return; }
+  if (document.hidden) { closeSearch(); if (!isRecording()) stopLocation(); return; }
   if (!getSettings()) return;
   openedNow();
   if (read(LOCATION_KEY) === 'yes' && !isRecording()) startLocation();
@@ -1380,7 +1401,7 @@ app.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
-  if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
+  if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSearchOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
   if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
@@ -1427,7 +1448,7 @@ async function loadMap() {
   mapIsLoading = false;
   renderPill();
   if (!map) return;
-  map.setCovered($('#next').offsetHeight ? $('#next').offsetHeight + TAB_BAR_AND_GAP : 0);
+  showCovered();
   syncBlips();
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();

@@ -126,7 +126,11 @@ ul { list-style: none; padding: 0; }
 /* ---------- A trip, and what can wait until after it ---------- */
 .trip { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 26px; }
 .trip b { font-weight: 700; letter-spacing: .08em; }
-#trip { position: absolute; inset: calc(env(safe-area-inset-top) + 83px) var(--gutter) auto; z-index: 3; pointer-events: none; }
+/* On the map, from top to bottom: the date, BOSS IN TOWN, the trip, the search, the pill */
+#app { --under-date: 85px; --search: var(--under-date); }
+#app.has-boss { --under-date: 103px; }
+#app.has-trip { --search: calc(var(--under-date) + 25px); }
+#trip { position: absolute; inset: calc(env(safe-area-inset-top) + var(--under-date) - 2px) var(--gutter) auto; z-index: 3; pointer-events: none; }
 #trip .trip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #app:not([data-tab="map"]) #trip { display: none; }
 #story .trip { margin-bottom: 16px; padding: 4px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
@@ -136,7 +140,7 @@ ul { list-style: none; padding: 0; }
 /* ---------- The pill under the header ---------- */
 #pill {
   position: absolute;
-  inset: calc(env(safe-area-inset-top) + 85px) 0 auto;
+  inset: calc(env(safe-area-inset-top) + 85px) 0 auto; /* on the Character tab */
   z-index: 5;
   display: grid;
   justify-items: center;
@@ -146,7 +150,8 @@ ul { list-style: none; padding: 0; }
   translate: 0 -8px;
   transition: opacity .25s, translate .35s var(--ease), visibility 0s .25s;
 }
-#app.has-trip #pill { top: calc(env(safe-area-inset-top) + 107px); }
+#app[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + var(--search) + 48px); }
+#app[data-tab="map"].card-open #pill { top: calc(env(safe-area-inset-top) + var(--search)); }
 #app[data-tab="missions"] #pill { top: calc(env(safe-area-inset-top) + 113px); }
 #pill.show { opacity: 1; visibility: visible; translate: none; transition-delay: 0s; }
 #pill button { pointer-events: auto; }
@@ -188,7 +193,7 @@ ul { list-style: none; padding: 0; }
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
-  height: calc(env(safe-area-inset-top) + 132px);
+  height: calc(env(safe-area-inset-top) + 142px);
   background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / .6) 50%, rgb(13 10 20 / 0));
   pointer-events: none;
 }
@@ -1251,9 +1256,6 @@ p.settings-hint { font-size: 13px; }
 
 /* Under COPENHAGEN on the map. The trip and the pill move down for it. */
 .boss-in-town { display: inline-flex; align-items: center; gap: 6px; color: #ff3b47; text-shadow: 0 0 10px rgb(255 59 71 / .6); }
-#app.has-boss[data-tab="map"] #trip { top: calc(env(safe-area-inset-top) + 101px); }
-#app.has-boss[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + 107px); }
-#app.has-boss.has-trip[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + 125px); }
 
 /* The map: every blip has a black outline, like a radar icon, and the boss is a skull */
 .blip-dot { border: 2px solid #000; }
@@ -1894,6 +1896,46 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
   .next-card { padding-block: 10px 11px; }
   .next-buttons { padding-top: 7px; }
 }
+
+/* ---------- Searching a place (search-screen.js) ---------- */
+
+#search-pill {
+  position: absolute; top: calc(env(safe-area-inset-top) + var(--search)); left: var(--gutter); z-index: 3; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 17px 0 14px;
+  border: 1.5px solid #000; border-radius: 22px; background: rgb(23 13 34 / .94); box-shadow: 0 0 0 1px #5a3a6b, 0 4px 12px rgb(0 0 0 / .4); color: #d9cfe8; font-size: 14px; font-weight: 600; transition: opacity .2s, visibility 0s;
+}
+#search-pill .icon { color: #ff5c9d; }
+#search-pill:active { background: #2a1638; }
+#app:not([data-tab="map"]) #search-pill { visibility: hidden; transition: none; }
+.card-open #search-pill { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
+#search { position: absolute; inset: 0; z-index: 7; background: rgb(8 5 14 / .72); }
+#search[hidden] { display: none; }
+.search-bar {
+  position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 12px; right: 12px; height: 54px; display: flex; align-items: center; gap: 10px; padding-left: 16px;
+  border: 1.5px solid #000; border-radius: 17px; background: #170d22; box-shadow: 0 0 0 1.5px #ff2e88, 0 0 24px rgb(255 46 136 / .3);
+}
+.search-bar > .icon { flex: none; color: #ff5c9d; }
+/* 16px, or iOS zooms in */
+.search-bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: #fff; font: inherit; font-size: 17px; font-weight: 600; appearance: none; }
+.search-bar input::placeholder { color: #877a9c; }
+.search-bar input::-webkit-search-cancel-button { display: none; }
+.search-bar button { flex: none; width: 50px; height: 100%; display: grid; place-items: center; color: var(--muted); }
+.search-results {
+  position: absolute; top: calc(env(safe-area-inset-top) + 74px); left: 12px; right: 12px; max-height: calc(var(--seen, 100dvh) - env(safe-area-inset-top) - 84px); overflow: hidden auto; overscroll-behavior: contain;
+  padding: 6px 6px 8px; border: 1.5px solid #000; border-radius: 20px; background: #170d22; box-shadow: 0 0 0 1px #4a2148;
+}
+.search-head { padding: 9px 10px 4px; color: #ff5c9d; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.search-recent { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; border-top: 1px solid #2e1d3d; }
+.search-recent button { min-width: 64px; min-height: 44px; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.search-says { display: grid; gap: 3px; padding: 14px 12px; color: var(--muted); font-size: 14px; }
+.search-says b { color: var(--text); font-size: 15px; }
+.place { width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 13px; text-align: left; }
+.place:active { background: #2a1638; }
+.place .disc { flex: none; }
+.place-main { flex: 1; min-width: 0; }
+.place-main > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-main b { font-size: 15px; font-weight: 600; }
+.place-main span { color: var(--muted); font-size: 13px; }
+.place-far { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 /* ---------- Battery ---------- */
 

@@ -14,9 +14,9 @@ const LIBRARY_STYLE = {
 };
 const LOAD_TIMEOUT = 20000;
 // The strip of map between the header and the open card, in px.
-const HEADER_HEIGHT = 115;
+const HEADER_HEIGHT = 91;
 const CARD_GAP = 36;
-const MIN_ROUTE_HEIGHT = 50;
+const MIN_ROUTE_HEIGHT = 70;
 const FAR_AWAY_KM = 30;
 const POP_GAP = 45;      // ms between two blips popping in
 const LEAVE_TIME = 260;  // ms, matches blip-out in style.css
@@ -76,6 +76,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let selected = null;
   let cardHeight = 0;      // how much of the map the open card and tab bar cover
   let covered = 0;         // and the next mission's card with the tab bar, when nothing is selected
+  let top = HEADER_HEIGHT; // the header, with the search under it
   let hasMoved = false;    // once I pan the map, stop recentring it for me
 
   map.on('dragstart', () => { hasMoved = true; });
@@ -110,17 +111,17 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   map.on('style.load', drawReach);
 
   // The middle of what I can see of the map, between the header and `bottom`, from the middle of the whole map
-  const middle = (bottom) => [0, (HEADER_HEIGHT - bottom) / 2];
+  const middle = (bottom) => [0, (top - bottom) / 2];
 
   // Show me and the blip together in the free strip above the card. On a very
   // short screen, or when I'm far away, just centre the blip in that strip.
   function frameSelected() {
     const height = container.clientHeight;
     const bottom = cardHeight + CARD_GAP;
-    const free = height - HEADER_HEIGHT - bottom;
+    const free = height - top - bottom;
     if (me && free >= MIN_ROUTE_HEIGHT && distanceKm(me, selected) < FAR_AWAY_KM) {
       const bounds = new maplibregl.LngLatBounds(lngLat(me), lngLat(me)).extend(lngLat(selected));
-      map.fitBounds(bounds, { padding: { top: HEADER_HEIGHT, bottom, left: 56, right: 56 }, maxZoom: 15, duration: 700 });
+      map.fitBounds(bounds, { padding: { top: top + 24, bottom, left: 56, right: 56 }, maxZoom: 15, duration: 700 });
     } else {
       map.easeTo({ center: lngLat(selected), offset: middle(bottom), duration: 600 });
     }
@@ -190,9 +191,10 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     },
 
     // The next mission's card came, went or changed its height. The map stays where I moved it.
-    setCovered(height) {
-      if (height === covered) return;
+    setCovered(height, header) {
+      if (height === covered && header === top) return;
       covered = height;
+      top = header;
       if (!hasMoved && !selected) map.easeTo({ center: opensOn(), offset: middle(covered), duration: 0 });
     },
 
@@ -202,6 +204,11 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       for (const [id, { element }] of blips) element.classList.toggle('selected', id === mission?.id);
       drawWaypoint();
       if (mission) frameSelected();
+    },
+
+    flyTo(spot) {
+      hasMoved = true;
+      map.easeTo({ center: lngLat(spot), offset: middle(covered), zoom: 15.5, duration: 700 });
     },
 
     setReach(spot) {

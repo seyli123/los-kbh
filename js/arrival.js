@@ -2,7 +2,7 @@
 // the script or anywhere else.
 import { dayOf } from './character.js';
 import { ARRIVAL } from './config.js';
-import { distanceKm } from './geo.js';
+import { distanceKm, distanceText } from './geo.js';
 import { hasLocation, isDueToday, isLocked } from './missions.js';
 import { read, write } from './storage.js';
 import { isDone } from './store.js';
@@ -35,6 +35,5 @@ export function gpsText(places, me) {
   const [nearest] = places;
   if (!isPrecise(me)) return 'GPS on · not precise';
   if (!nearest) return 'GPS on';
-  const { meters } = nearest;
-  return `GPS on · ${meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`} away`;
+  return `GPS on · ${distanceText(nearest.meters)} away`;
 }
