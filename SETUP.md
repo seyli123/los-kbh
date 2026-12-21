@@ -842,8 +842,8 @@ removes the tokens. To take the app's access away completely, go to your Spotify
 
 - **Hold and slide** on the wheel: the station under your finger grows. Let go to switch to it, on shuffle.
   RADIO OFF pauses. Tap outside the wheel to close it without changing anything.
-- When nothing is playing, the card says **Open Spotify to tune in**. Its button opens the Spotify app; when you
-  come back, the card looks again. A station also starts on a device where Spotify is open but not playing.
+- When nothing is playing, or it has been paused for 10 minutes, the card folds into one row: **Radio off**, with
+  **Open Spotify**. That opens the Spotify app; when you come back, the card looks again. A station also starts on a device where Spotify is open but not playing.
 - A playlist that isn't one of your stations shows as **UNKNOWN FREQUENCY**, with its name, or the album's.
 - The card asks Spotify what's on every 10 seconds while the app is open, and stops while it's closed.
 
@@ -853,7 +853,7 @@ removes the tokens. To take the app's access away completely, go to your Spotify
   `https://seyli123.github.io/los-kbh/`, and that the Client ID is the one of that app. Then tap
   **Connect Spotify** again.
 - **"INVALID_CLIENT: Invalid redirect URI"** on Spotify's page: the same, the Redirect URI.
-- **"Reconnect Spotify"** on the card: Spotify stopped taking the app's tokens, for instance after you removed it
+- **Reconnect** on the radio row: Spotify stopped taking the app's tokens, for instance after you removed it
   under Manage apps. Open the settings and connect again.
 - **Spotify's login opens outside the app** (in Safari, or in the Spotify app) and doesn't come back: finish the
   login there, then open the app from the home screen and tap **Connect Spotify** again. The home screen app and

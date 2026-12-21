@@ -39,6 +39,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -318,8 +319,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **What's on** every 10 seconds while the app is in front (`startRadio`), and at once after a control. A playlist that
   isn't a station is "Unknown frequency", with its name (`playlistName`, which Spotify refuses for some of its own) or
   the album's.
-- **Errors:** 401 renews once, then "Reconnect Spotify", and it stops asking until Settings or the app comes back. 404 on
-  a control, or nothing playing: "Open Spotify to tune in", with a `spotify:` link. 429 waits for `Retry-After` (30
+- **Errors:** 401 renews once, then "Reconnect", and it stops asking until Settings or the app comes back. 404 on
+  a control, or nothing playing: "Open Spotify", with a `spotify:` link. 429 waits for `Retry-After` (30
   seconds without it). `renderRadio` catches everything, so the Character tab never breaks.
 - **The policy** has `accounts.spotify.com` and `api.spotify.com` in `connect-src`, and `*.scdn.co` and
   `*.spotifycdn.com` in `img-src` for the covers, because Spotify uses several image hosts. Covers are shown with
@@ -510,7 +511,25 @@ Nothing new to see. It made what came before work together.
 - **A hand tap on a prep step takes nothing off my cash,** as before: only a purchase or a receipt does.
 - **`INVITE_STATUSES` in `Code.gs` isn't used.** Take it out with the next real change, it isn't worth a new version.
 
-## Decisions
+## The Character tab's polish (21 December 2026)
+
+Nothing new to do, only how it looks.
+
+- **The slim header:** scrolled past 60 px, the header itself folds into a bar of 56 px (`.scrolled` in `css/style.css`):
+  the title at 24 px, the five stats as mini rings of 24 px with their numbers (`#hud-rings`, `miniRing` in
+  `js/character-screen.js`), and the header's own cash, which opens the Cash screen. The stars and "Body:" go. At the
+  top the full header comes back. The rings and the cash go at once on the way back, so they don't fade where they were.
+- **The radio folds into one row** (`isRadioOff` in `js/radio.js`): the icon, "Radio off" and a text button, unless
+  something plays or was paused less than 10 minutes ago (`IDLE`). Paused since is Spotify's `timestamp` or when the app
+  first saw it, whichever is earlier (`pausedAt`). The button is "Open Spotify", except "Connect" or "Reconnect" when
+  Spotify isn't connected, because opening Spotify can't fix that (my call). While it tunes in: "Tuning in…".
+- **The safehouse card** is a card like the radio's and the heist's: rounded, a thin border, the same padding, with a
+  pink border and glow. Its SAVE & SLEEP stands straight with rounded corners; elsewhere the slanted button stays.
+- **A ring without a value** (Sleep before it's known) is "–" in a faint ring, in the same row. It had the class
+  `empty`, which is also the missions' empty state, and that made it a big block on a row of its own. Now `no-value`.
+- **Checked** in Chromium at 390×844 and 320×568: the demo, and the real `Code.gs` behind a faked script.google.com with
+  a made-up character, Spotify faked as playing, paused, paused for 25 minutes and with nothing on. Not in WebKit.
+
 
 Where these differ from the original brief, these win.
 

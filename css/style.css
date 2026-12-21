@@ -498,7 +498,45 @@ ul { list-style: none; padding: 0; }
 /* Cash and stars are under the portrait here */
 #app[data-tab="character"] .hud-right { visibility: hidden; }
 #app[data-tab="character"] .hud { padding-bottom: 30px; background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / 0)); }
-#app[data-tab="character"].scrolled .hud { background: linear-gradient(var(--bg) 78%, rgb(13 10 20 / 0)); }
+/* Scrolled, the header folds into a slim bar of 56px: the small title, the stats as mini rings, and the cash. At the
+   top the full header comes back. The rings and the cash go at once, so they don't fade where they were. */
+.hud-rings { display: none; }
+#app[data-tab="character"] .hud-rings { position: absolute; display: flex; gap: 5px; opacity: 0; visibility: hidden; }
+#app[data-tab="character"] .hud::before {
+  content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(env(safe-area-inset-top) + 56px);
+  background: rgb(13 10 20 / .9); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border); box-shadow: 0 6px 18px rgb(0 0 0 / .35); opacity: 0; transition: opacity .2s;
+}
+#app[data-tab="character"] #hud-title .title { transition: height .3s var(--ease); }
+#app[data-tab="character"] .hud-sub { transition: opacity .25s; }
+#app[data-tab="character"].scrolled .hud { align-items: center; padding-top: env(safe-area-inset-top); padding-bottom: 0; gap: 10px; pointer-events: auto; }
+#app[data-tab="character"].scrolled .hud::before { opacity: 1; transition-duration: .3s; }
+#app[data-tab="character"].scrolled .hud-left { display: flex; align-items: center; height: 56px; min-height: 0; }
+#app[data-tab="character"].scrolled #hud-title { min-width: 0; }
+#app[data-tab="character"].scrolled #hud-title .title { --h: 24px; }
+#app[data-tab="character"].scrolled .hud-sub { position: absolute; opacity: 0; visibility: hidden; transition: none; }
+#app[data-tab="character"].scrolled .hud-rings { position: static; margin-left: auto; opacity: 1; visibility: visible; animation: bar-in .3s var(--ease) both; }
+#app[data-tab="character"].scrolled .hud-right { display: flex; align-items: center; visibility: visible; animation: bar-in .3s .05s var(--ease) both; }
+#app[data-tab="character"].scrolled #stars { display: none; }
+#app[data-tab="character"].scrolled #cash { min-height: 44px; font-size: 20px; line-height: 44px; }
+@keyframes bar-in { from { opacity: 0; translate: 0 -6px; } }
+@media (max-width: 359px) {
+  #app[data-tab="character"].scrolled .hud { gap: 8px; }
+  #app[data-tab="character"] .hud-rings { gap: 3px; }
+  #app[data-tab="character"].scrolled #cash { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app[data-tab="character"] #hud-title .title, #app[data-tab="character"] .hud::before { transition: none; }
+  #app[data-tab="character"].scrolled :is(.hud-rings, .hud-right) { animation: none; }
+}
+.mini-ring { position: relative; flex: none; width: 24px; height: 24px; display: grid; place-items: center; }
+.mini-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--color) 60%, transparent)); }
+.mini-ring circle { fill: none; stroke: var(--border); stroke-width: 2.5; }
+.mini-ring .ring-fill { stroke: var(--color); }
+.mini-ring b { position: relative; font: 400 10px/1 var(--display); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.mini-ring.no-value svg { filter: none; }
+.mini-ring.no-value circle { stroke: rgb(46 37 64 / .6); }
+.mini-ring.no-value b { color: var(--muted); }
 #portrait { position: relative; height: clamp(300px, 58dvh, 560px); overflow: hidden; background: var(--bg); }
 #sky, #figure, .layer { position: absolute; inset: 0; }
 .layer > * { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 10%; }
@@ -1049,8 +1087,6 @@ p.settings-hint { font-size: 13px; }
   box-shadow: 0 0 26px rgb(255 46 136 / .16);
 }
 .radio-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--sunset); }
-.radio-card.quiet { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
-.radio-card.quiet .radio-ask { grid-column: 1 / -1; }
 .radio-now { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .radio-text { flex: 1; min-width: 0; }
 .radio-kicker { display: flex; align-items: center; gap: 8px; color: #ffa53a; font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
@@ -1060,8 +1096,12 @@ p.settings-hint { font-size: 13px; }
 }
 .radio-from, .radio-song { margin-top: 3px; overflow: hidden; color: #b9a9c6; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .radio-from { color: #ffa53a; }
-.radio-message { margin-top: 4px; color: var(--text); font-size: 15px; font-weight: 600; }
-.radio-ask { flex: none; display: grid; place-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid #ffa53a; border-radius: 12px; color: #ffa53a; font: 400 16px/1 var(--display); letter-spacing: .06em; text-decoration: none; text-transform: uppercase; }
+/* Nothing playing: one slim row, with a text button */
+.radio-slim { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 26px; padding: 4px 4px 4px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+.radio-slim-icon { flex: none; display: flex; color: var(--muted); }
+.radio-slim-words { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; font-weight: 600; }
+.radio-ask { flex: none; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 10px; color: #ffa53a; font-size: 14px; font-weight: 700; text-decoration: none; }
+.radio-ask:active { opacity: .7; }
 
 /* The record: the cover as a disc, with a black ring and a hole */
 .record {
@@ -1069,7 +1109,6 @@ p.settings-hint { font-size: 13px; }
   border: 3px solid #000; background: repeating-radial-gradient(circle, #1a1220 0 2px, #0d0910 2px 4px); color: #ff2e88;
   box-shadow: 0 0 0 1.5px #4a2148, 0 6px 16px rgb(0 0 0 / .5);
 }
-.radio-card.quiet .record { width: 56px; height: 56px; }
 .record img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .record::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 3px, rgb(0 0 0 / .12) 3px 4px); }
 .record b { position: relative; z-index: 1; width: 12px; height: 12px; border-radius: 50%; background: #000; box-shadow: 0 0 0 5px rgb(0 0 0 / .35); }
@@ -1266,7 +1305,11 @@ p.settings-hint { font-size: 13px; }
 }
 /* The rings glow in their colour, like neon. Not one without a value. */
 .ring svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--color) 75%, transparent)); }
-.rings li.empty .ring svg { filter: none; }
+.rings .no-value .ring svg { filter: none; }
+/* No value yet: "–" in a faint ring, in the same row */
+.rings .no-value .ring circle { stroke: rgb(46 37 64 / .6); }
+.rings .no-value .ring strong { color: var(--muted); }
+.rings .no-value .ring-name { opacity: .6; }
 .ring-button { display: block; width: 100%; border-radius: 12px; }
 .ring-button:active { opacity: .75; }
 
@@ -1282,8 +1325,8 @@ p.settings-hint { font-size: 13px; }
 .sh-go:disabled { opacity: .6; }
 
 .sh-card {
-  position: relative; margin-top: 26px; padding: 16px; background: linear-gradient(135deg, #2a0d3d, #14081f);
-  border: 2px solid var(--pink); box-shadow: 0 0 24px color-mix(in srgb, var(--pink) 35%, transparent);
+  position: relative; margin-top: 16px; padding: 16px 14px 14px; overflow: hidden; background: linear-gradient(135deg, #24102f, #170d22 60%);
+  border: 1.5px solid color-mix(in srgb, var(--pink) 55%, #4a2148); border-radius: 20px; box-shadow: 0 0 24px color-mix(in srgb, var(--pink) 30%, transparent);
 }
 .sh-card-top { display: flex; align-items: center; gap: 12px; }
 .sh-blip {
@@ -1292,12 +1335,14 @@ p.settings-hint { font-size: 13px; }
 }
 .sh-card-name { flex: 1; min-width: 0; }
 .sh-kicker { color: var(--teal); font: 400 12px/1.2 var(--display); letter-spacing: .16em; text-transform: uppercase; }
-.sh-name { font: italic 400 30px/1.05 var(--display); letter-spacing: .01em; text-transform: uppercase; }
+.sh-name { font: 400 30px/1.05 var(--display); letter-spacing: .01em; text-transform: uppercase; }
 .sh-bedtime { color: var(--star); font: 400 22px/1 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .sh-line { margin: 10px 0 14px; font-size: 14px; }
 .sh-line b, .sh-objective .pink { color: var(--pink); font-weight: 700; }
 .sh-objective .teal { color: var(--teal); font-weight: 700; }
-.sh-card .sh-go { width: calc(100% - 8px); margin: 0 4px; }
+/* On the card the button stands straight, with rounded corners like the card's */
+.sh-card .sh-go { min-height: 50px; transform: none; border-radius: 14px; }
+.sh-card .sh-go > span { transform: none; font-size: 22px; }
 
 /* Save & sleep: a cutscene, with black bars at the top and the bottom */
 #safehouse {

@@ -30,7 +30,8 @@ const portrait = document.querySelector('#portrait');
 const figure = document.querySelector('#figure');
 const sky = document.querySelector('#sky');
 const info = document.querySelector('#character');
-const more = document.querySelector('#character-more'); // under the radio card: the heist, the safehouse in the evening, today's moves and the recap link
+const more = document.querySelector('#character-more');
+const hudRings = document.querySelector('#hud-rings'); // the stats in the slim header // under the radio card: the heist, the safehouse in the evening, today's moves and the recap link
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const today = () => dayOf(new Date());
@@ -145,10 +146,14 @@ export function resetPortrait() {
 // The circle is 100 long, so the value is the length of the colour.
 // Energy is orange when it's low, like my cash.
 // Sleep opens the night tapes, once there is a recorded night.
+// Without a value yet (Sleep before I said), "–" in a faint ring, in the same row.
+function ringValue(name, s) {
+  const value = s[name] === null ? null : Math.round(s[name]);
+  return { value, color: name === 'energy' && value !== null && value <= CHARACTER.lowEnergy ? 'var(--money-low)' : STATS[name].color };
+}
 function ring(name, s) {
   const { label } = STATS[name];
-  const value = s[name] === null ? null : Math.round(s[name]);
-  const color = name === 'energy' && value <= CHARACTER.lowEnergy ? 'var(--money-low)' : STATS[name].color;
+  const { value, color } = ringValue(name, s);
   const meter = html`
       <div class="ring" data-stat="${name}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" ${raw(value === null ? '' : `aria-valuenow="${value}"`)}>
         <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -160,9 +165,19 @@ function ring(name, s) {
       <span class="ring-name" aria-hidden="true">${label}</span>`;
   const tapes = name === 'sleep' && lastNight();
   return html`
-    <li style="--color:${color}" class="${value === null && 'empty'}">
+    <li style="--color:${color}" class="${value === null && 'no-value'}">
       ${tapes ? html`<button type="button" class="ring-button" data-act="tapes" aria-label="${label}${value !== null && ` ${value}`}, night tapes">${meter}</button>` : meter}
     </li>`;
+}
+
+// The same, small, in the header once I've scrolled: the ring and its number
+function miniRing(name, s) {
+  const { value, color } = ringValue(name, s);
+  return html`<span class="mini-ring ${value === null && 'no-value'}" style="--color:${color}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/>
+      <circle class="ring-fill" cx="12" cy="12" r="10.5" pathLength="100" stroke-dasharray="100 200" stroke-dashoffset="${100 - (value ?? 0)}"/></svg>
+    <b>${value ?? '–'}</b>
+  </span>`;
 }
 
 /* ---------- Today's moves ---------- */
@@ -262,10 +277,12 @@ export function renderCharacter({ level, missions, wanted }) {
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>
     ${recapLink()}`;
-  if (content.value + below.value === shownInfo) return;
-  shownInfo = content.value + below.value;
+  const mini = html`${Object.keys(STATS).map((key) => miniRing(key, s))}`;
+  if (content.value + below.value + mini.value === shownInfo) return;
+  shownInfo = content.value + below.value + mini.value;
   render(info, content);
   render(more, below);
+  render(hudRings, mini);
   fitName();
   // At 11:00 without breakfast, Energy drops: "−25" rises from its ring.
   const mealTime = `${today()} ${s.today.slot}`;

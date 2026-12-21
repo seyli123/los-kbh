@@ -202,6 +202,25 @@ test('what the card shows: playing, a station, an unknown frequency, and every p
   assert.equal(view({ player: { is_playing: true, item: song, context: null }, problem: 'busy' }).isBusy, true);
 });
 
+test('the card folds into one row unless something plays, or was paused a moment ago', () => {
+  const song = { name: 'Made-up song', artists: [{ name: 'Someone' }], album: { name: 'An album' } };
+  const now = Date.parse('2026-12-21T20:00:00Z');
+  const view = (player, pausedSince = null) => radio.radioView({ connected: true, stations: [], player, pausedSince, now });
+  assert.equal(radio.isRadioOff(view({ is_playing: true, item: song })), false);
+  assert.equal(radio.isRadioOff(view({ is_playing: false, item: song }, now - 60e3)), false, 'paused a minute ago');
+  assert.equal(radio.isRadioOff(view({ is_playing: false, item: song }, now - radio.IDLE)), true, 'paused for 10 minutes');
+  for (const off of [radio.radioView({ connected: false, stations: [] }), view(null), view(undefined), view({ is_playing: false, item: null })]) {
+    assert.equal(radio.isRadioOff(off), true, off.kind);
+  }
+  // Paused since: Spotify's time of the last change, or when I first saw it, whichever is earlier. Never in the future.
+  const paused = { is_playing: false, item: song, timestamp: now - 20 * 60e3 };
+  assert.equal(radio.pausedAt(paused, null, now), now - 20 * 60e3);
+  assert.equal(radio.pausedAt({ ...paused, timestamp: now + 5000 }, null, now), now);
+  assert.equal(radio.pausedAt({ ...paused, timestamp: undefined }, now - 30e3, now), now - 30e3);
+  assert.equal(radio.pausedAt({ ...paused, is_playing: true }, now - 30e3, now), null, 'playing again');
+  assert.equal(radio.pausedAt(null, now - 30e3, now), null);
+});
+
 test('live: a 429 backs off, a 401 asks to reconnect, and a control updates what is on', async () => {
   saved.clear();
   connect();

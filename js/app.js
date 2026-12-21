@@ -1271,7 +1271,7 @@ document.addEventListener('keydown', (event) => {
   if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
-// Past the portrait, the stats would run through the title.
+// Scrolled, the header folds into the slim bar with the stats (character-screen.js, style.css).
 $('#character-view').addEventListener('scroll', ({ target }) => { app.classList.toggle('scrolled', target.scrollTop > 60); }, { passive: true });
 
 let stopLocation = () => {};

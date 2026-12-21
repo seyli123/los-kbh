@@ -3,7 +3,7 @@
 import { canPlay, playStatic, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { angleOf, getStations, radioNow, stationAt, stationList, togglePlay, skipBack, skipNext, tuneTo } from './radio.js';
+import { angleOf, getStations, isRadioOff, radioNow, stationAt, stationList, togglePlay, skipBack, skipNext, tuneTo } from './radio.js';
 
 const card = document.querySelector('#radio');
 const wheel = document.querySelector('#radio-wheel');
@@ -15,21 +15,23 @@ const equaliser = (on) => html`<span class="eq ${on && 'on'}" aria-hidden="true"
 const record = (image, spinning) => html`<span class="record ${spinning && 'spinning'}" aria-hidden="true">
   ${image ? html`<img src="${image}" alt="" referrerpolicy="no-referrer"><b></b>` : svg('radio', 26, 2)}</span>`;
 
-// What the card says when it can't play: the words and the button
-const MESSAGES = {
-  disconnected: ['Connect Spotify in Settings', html`<button type="button" class="radio-ask" data-act="radio-settings">Settings</button>`],
-  reconnect: ['Reconnect Spotify', html`<button type="button" class="radio-ask" data-act="radio-settings">Reconnect</button>`],
-  'no-device': ['Open Spotify to tune in', html`<a class="radio-ask" href="${SPOTIFY_APP}" data-radio-open>Open Spotify</a>`],
+// When nothing plays, one slim row: the words and the button that helps
+const openSpotify = html`<a class="radio-ask" href="${SPOTIFY_APP}" data-radio-open>Open Spotify</a>`;
+const SLIM = {
+  disconnected: ['Radio off', html`<button type="button" class="radio-ask" data-act="radio-settings" aria-label="Connect Spotify in Settings">Connect</button>`],
+  reconnect: ['Radio off', html`<button type="button" class="radio-ask" data-act="radio-settings" aria-label="Reconnect Spotify in Settings">Reconnect</button>`],
+  'no-device': ['Radio off', openSpotify],
+  paused: ['Radio off', openSpotify],
   loading: ['Tuning in…', ''],
-  busy: ['Spotify needs a moment', ''],
+  busy: ['Radio off', ''],
 };
 
 function cardContent(view) {
-  if (MESSAGES[view.kind]) {
-    const [words, button] = MESSAGES[view.kind];
-    return html`<div class="radio-card quiet">
-      ${record(null, false)}
-      <div class="radio-text"><p class="radio-kicker">Radio ${equaliser(false)}</p><p class="radio-message">${words}</p></div>
+  if (isRadioOff(view)) {
+    const [words, button] = SLIM[view.kind] || SLIM['no-device'];
+    return html`<div class="radio-slim">
+      <span class="radio-slim-icon" aria-hidden="true">${svg('radio', 20, 2)}</span>
+      <p class="radio-slim-words">${words}</p>
       ${button}
     </div>`;
   }

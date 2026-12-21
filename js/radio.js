@@ -8,6 +8,7 @@ const STATIONS_KEY = 'missions.stations.v1'; // [{ id, uri, name, playlist, imag
 export const MOST_STATIONS = 7;
 export const OFF = { id: 'off', name: 'Radio off', off: true };
 const POLL = 10 * 1000;
+export const IDLE = 10 * 60 * 1000; // paused this long, the card folds into one row
 
 /* ---------- Stations ---------- */
 
@@ -50,9 +51,9 @@ export function stationAt(dx, dy, count, { inner = 0 } = {}) {
 
 /* ---------- What's on ---------- */
 
-// The card: { kind, station, song, artist, image, isPlaying, isUnknown, title }. `kind` is one of
-// disconnected, reconnect, no-device, busy, loading, playing or paused.
-export function radioView({ connected, player, problem = null, stations, names = {} }) {
+// The card: { kind, station, song, artist, image, isPlaying, isUnknown, title, isIdle }. `kind` is one of
+// disconnected, reconnect, no-device, busy, loading, playing or paused. `pausedSince` is when it was paused (ms).
+export function radioView({ connected, player, problem = null, stations, names = {}, pausedSince = null, now = Date.now() }) {
   if (!connected) return { kind: 'disconnected' };
   if (problem === 'unauthorized') return { kind: 'reconnect' };
   if (problem === 'no-device' || player === null) return { kind: 'no-device' };
@@ -74,7 +75,16 @@ export function radioView({ connected, player, problem = null, stations, names =
     artist: (item.artists || []).map((a) => a.name).filter(Boolean).join(', ') || item.show?.publisher || '',
     image: station?.image || smallestOf(item.album?.images || item.images),
     isBusy: problem === 'busy',
+    isIdle: !player.is_playing && pausedSince !== null && now - pausedSince >= IDLE,
   };
+}
+// The big card only while something plays, or was paused a moment ago. Otherwise one slim row.
+export const isRadioOff = (view) => !['playing', 'paused'].includes(view.kind) || Boolean(view.isIdle);
+// When it was paused: Spotify's time of the last change, or when I first saw it, whichever is earlier
+export function pausedAt(player, since, now = Date.now()) {
+  if (!player?.item || player.is_playing) return null;
+  const changed = Number(player.timestamp);
+  return Math.min(since ?? now, changed > 0 && changed <= now ? changed : now);
 }
 const smallestOf = (images) => spotify.smallest(images);
 
@@ -84,13 +94,14 @@ const listeners = new Set();
 let player; // undefined: not asked yet, null: nothing playing
 let problem = null;
 let names = {}; // playlist uri → name, for unknown frequencies
+let pausedSince = null;
 let quietUntil = 0; // after a 429
 let timer = 0;
 let asking = null;
 
 export const onRadio = (listener) => { listeners.add(listener); };
 const tell = () => listeners.forEach((listener) => { try { listener(); } catch (error) { console.error(error); } });
-export const radioNow = () => radioView({ connected: spotify.isConnected(), player, problem, stations: getStations(), names });
+export const radioNow = () => radioView({ connected: spotify.isConnected(), player, problem, stations: getStations(), names, pausedSince });
 
 function noteProblem(error) {
   const code = error?.code || 'failed';
@@ -108,6 +119,7 @@ export function checkRadio() {
   asking ||= (async () => {
     try {
       player = await spotify.getPlayer();
+      pausedSince = pausedAt(player, pausedSince);
       problem = null;
       const context = player?.context?.uri;
       if (context?.startsWith('spotify:playlist:') && !(context in names) && !getStations().some((s) => s.uri === context)) {
@@ -167,6 +179,7 @@ export function forgetRadio() {
   spotify.disconnect();
   player = undefined;
   problem = null;
+  pausedSince = null;
   clearInterval(timer);
   tell();
 }
