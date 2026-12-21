@@ -80,6 +80,8 @@ export function shouldRing(now, window, lastStir) {
 export const hoursOf = (night) => Math.max(0, Math.round((night.end - night.start) / 36000) / 100);
 // Under an hour it isn't a night, so a mistake at 23:30 doesn't become my sleep. Its tapes stay.
 export const counts = (night) => hoursOf(night) >= S.minHours;
+// What it adds to my sleep: { day, hours }, or null for a cancelled night, which leaves that day's sleep as it is
+export const sleepOf = (night) => (counts(night) ? { day: nightDay(night), hours: hoursOf(night) } : null);
 // The day it counts for: the day it ends in Copenhagen, like the script's 18:00-to-18:00 nights
 export const nightDay = (night) => dayOf(night.end);
 
@@ -90,10 +92,12 @@ export function wokeInWindow(night) {
   return night.end >= night.window.from && night.end <= night.window.to;
 }
 
-// The end-of-mission list: { hours, score, woke, inWindow, sounds, objectives, passed, medal, counts }
+// The end-of-mission list: { hours, score, woke, inWindow, sounds, objectives, passed, medal, counts }. A cancelled night
+// (`counts` is false) has nothing to score.
 export function morningOf(night) {
   const hours = hoursOf(night);
   const inWindow = wokeInWindow(night);
+  if (!counts(night)) return { hours, inWindow, objectives: [], passed: 0, counts: false, score: null, woke: clockOf(night.end), sounds: night.sounds, medal: null };
   const objectives = [
     { id: 'hours', label: `Sleep ${S.goalHours} h`, passed: hours >= S.goalHours },
     { id: 'window', label: 'Wake inside the window', passed: inWindow },
@@ -101,8 +105,8 @@ export function morningOf(night) {
   ];
   const passed = objectives.filter((o) => o.passed).length;
   return {
-    hours, inWindow, objectives, passed, counts: counts(night),
-    score: counts(night) ? Math.round(sleepScore(hours)) : null,
+    hours, inWindow, objectives, passed, counts: true,
+    score: Math.round(sleepScore(hours)),
     woke: clockOf(night.end),
     sounds: night.sounds,
     medal: S.medals.find((m) => passed >= m.from) || S.none,

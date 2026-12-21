@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { allNights, deleteNight, persistOnce, saveNight } from './night-db.js';
 import { canRecord, endNight, isRecording, nightNow, onNight, restartMic, startNight, tapForSound, toggleSound } from './night.js';
 import {
-  asleepText, canGoOn, clockOf, cutOff, getChoices, hoursText, isEvening, isOld, morningOf, nightDay, pausedText, plannedMinutes, setChoices, step,
+  asleepText, canGoOn, clockOf, cutOff, getChoices, hoursText, isEvening, isOld, morningOf, pausedText, plannedMinutes, setChoices, sleepOf, step,
 } from './safehouse.js';
 import { read, remove, write } from './storage.js';
 import { sunset } from './sunset.js';
@@ -396,25 +396,28 @@ async function resume(button) {
 
 let shownNight = null;
 function ended(night) {
-  const { hours, counts, sounds } = { ...morningOf(night), sounds: night.sounds };
-  if (counts) write(LAST_KEY, { id: night.id, day: nightDay(night), hours, sounds });
-  hooks.ended?.(night, counts ? { day: nightDay(night), hours } : null);
+  const sleep = sleepOf(night);
+  if (sleep) write(LAST_KEY, { id: night.id, ...sleep, sounds: night.sounds });
+  hooks.ended?.(night, sleep);
   openMorning(night);
 }
 
 // One line of the list, with dots up to the value
 const line = (label, value, className = '', style = '') => html`<div class="mo-row"><dt>${label}</dt><i aria-hidden="true"></i><dd class="${className}" style="${style}">${value}</dd></div>`;
 
-function openMorning(night) {
-  shownNight = night;
-  const m = morningOf(night);
-  const paused = pausedText(night);
-  render(morningBox, html`
-    <div class="mo-scene">${sunset('morning', { className: 'mo-sky', height: 736, sun: 70, ground: '#0d0a14', palette: 'sunrise', rise: 300, palms: true })}</div>
-    <div class="mo-in">
+const replayButton = () => html`<button type="button" class="mo-replay" data-mo="replay"><span>${playMark(16)} Replay the night</span></button>`;
+
+// Under an hour, mostly a mistake: only how long it was and its tapes, nothing won or lost
+const cancelledPart = (night, m) => html`
+      <div class="mo-band"><h2 id="morning-title" class="mo-cancelled">Night cancelled</h2></div>
+      <dl class="mo-list">${line('Time', asleepText(m.hours))}</dl>
+      <p class="mo-note">${night.cut && `The app closed at ${clockOf(night.end)}. `}Under ${SAFEHOUSE.minHours} hour, so it doesn’t count as a night.</p>
+      ${night.sounds > 0 && replayButton()}`;
+
+const passedPart = (night, m, paused) => html`
       <div class="mo-band">
         <h2 id="morning-title">${title('mission-passed', 'Mission passed', 'mo-title-image')}</h2>
-        <p class="mo-gain" style="--color:${STATS.sleep.color}">${m.counts ? `Sleep +${m.score}` : 'Short nap'}</p>
+        <p class="mo-gain" style="--color:${STATS.sleep.color}">Sleep +${m.score}</p>
       </div>
       <dl class="mo-list">
         ${line('Time asleep', asleepText(m.hours), m.hours >= SAFEHOUSE.goalHours ? 'ok' : '')}
@@ -425,9 +428,15 @@ function openMorning(night) {
         ${line('Medal', m.medal.label, 'medal', `--medal:${m.medal.color}`)}
       </dl>
       ${paused && html`<p class="mo-note">${paused}</p>`}
-      ${!m.counts && html`<p class="mo-note">Under ${SAFEHOUSE.minHours} hour, so it doesn’t count as a night. Its tapes stay.</p>`}
-      ${night.sounds > 0 ? html`<button type="button" class="mo-replay" data-mo="replay"><span>${playMark(16)} Replay the night</span></button>`
-        : html`<p class="mo-note">No tapes: nothing was loud enough to keep.</p>`}
+      ${night.sounds > 0 ? replayButton() : html`<p class="mo-note">No tapes: nothing was loud enough to keep.</p>`}`;
+
+function openMorning(night) {
+  shownNight = night;
+  const m = morningOf(night);
+  render(morningBox, html`
+    <div class="mo-scene">${sunset('morning', { className: 'mo-sky', height: 736, sun: 70, ground: '#0d0a14', palette: 'sunrise', rise: 300, palms: true })}</div>
+    <div class="mo-in">
+      ${m.counts ? passedPart(night, m, pausedText(night)) : cancelledPart(night, m)}
       <button type="button" class="sh-go big" data-mo="continue"><span>Continue</span></button>
     </div>`);
   morningBox.hidden = false;
@@ -438,7 +447,7 @@ function openMorning(night) {
   morningBox.classList.remove('play');
   void morningBox.offsetWidth;
   morningBox.classList.add('play');
-  if (canPlay()) playJingle();
+  if (m.counts && canPlay()) playJingle();
 }
 
 export function closeMorning() {

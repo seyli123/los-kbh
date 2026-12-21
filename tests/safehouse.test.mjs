@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SAFEHOUSE, SLEEP_SOUNDS, WAKE_TONES } from '../js/config.js';
 import {
-  asleepText, bars, canGoOn, counts, cutOff, getChoices, hoursOf, isEvening, isOld, morningOf, nightDay, pausedText, plannedMinutes, shouldRing, step, wakeWindow,
+  asleepText, bars, canGoOn, counts, cutOff, getChoices, hoursOf, isEvening, isOld, morningOf, nightDay, pausedText, plannedMinutes, shouldRing, sleepOf, step, wakeWindow,
 } from '../js/safehouse.js';
 
 process.env.TZ = 'Europe/Copenhagen';
@@ -69,6 +69,32 @@ test('the morning: three objectives and a medal', () => {
   assert.equal(morningOf(night('2026-12-21T05:30', SAFEHOUSE.quietSounds, null)).objectives[2].passed, true, `${SAFEHOUSE.quietSounds} sounds is still quiet`);
 });
 
+test('a night under an hour is cancelled: no medal, no objectives, no points, and no sleep to save', () => {
+  const start = at('2026-12-20T23:41');
+  const window = { from: at('2026-12-21T05:00'), to: at('2026-12-21T05:15') };
+  for (const [after, sounds] of [[4000, 0], [25 * MIN, 3], [59 * MIN, 0]]) {
+    const night = { start, end: start + after, window, sounds, rungAt: null };
+    const m = morningOf(night);
+    assert.deepEqual([m.counts, m.medal, m.objectives, m.passed, m.score, m.sounds], [false, null, [], 0, null, sounds]);
+    assert.equal(sleepOf(night), null, 'nothing to save, so what was logged for that day stays');
+  }
+  assert.equal(asleepText(morningOf({ start, end: start + 4000, window, sounds: 0 }).hours), '0H 00M');
+  const hour = { start, end: start + SAFEHOUSE.minHours * 60 * MIN, window, sounds: 0, rungAt: null };
+  assert.deepEqual([morningOf(hour).counts, morningOf(hour).medal.id, morningOf(hour).objectives.length], [true, 'bronze', 3], 'from an hour, as before');
+  assert.deepEqual(sleepOf(hour), { day: '2026-12-21', hours: 1 });
+  // Also one that the app didn't see end
+  assert.equal(sleepOf(cutOff({ start, lastSeen: start + 20 * MIN, window, status: 'open', gaps: [] })), null);
+});
+
+test('a cancelled night has its own screen, and the jingle is only for a night that counts', () => {
+  const screen = read('js/safehouse-screen.js');
+  const part = screen.slice(screen.indexOf('const cancelledPart'), screen.indexOf('const passedPart'));
+  assert.match(part, /Night cancelled/);
+  assert.doesNotMatch(part, /medal|objectives|score|mission-passed/i);
+  assert.equal(screen.match(/playJingle\(\)/g).length, 1);
+  assert.match(screen, /if \(m\.counts && canPlay\(\)\) playJingle\(\);/);
+});
+
 test('a night that was cut off goes on before the end of its window, and ends where the app last saw it after', () => {
   const night = { start: at('2026-12-20T23:41'), lastSeen: at('2026-12-21T03:12'), window: { from: at('2026-12-21T05:00'), to: at('2026-12-21T05:15') }, status: 'open', gaps: [] };
   assert.equal(canGoOn(night, at('2026-12-21T04:00')), true);
@@ -82,7 +108,7 @@ test('a night that was cut off goes on before the end of its window, and ends wh
 
 test('the words never blame', () => {
   const window = { from: at('2026-12-21T05:00'), to: at('2026-12-21T05:15') };
-  for (const [end, sounds] of [['2026-12-21T00:10', 40], ['2026-12-21T05:30', 0], ['2026-12-21T09:00', 12]]) {
+  for (const [end, sounds] of [['2026-12-21T00:50', 40], ['2026-12-21T05:30', 0], ['2026-12-21T09:00', 12]]) {
     const m = morningOf({ start: at('2026-12-20T23:41'), end: at(end), window, sounds, rungAt: null });
     const words = [...m.objectives.map((o) => o.label), m.medal.label, pausedText({ end: at(end), gaps: [], cut: true })];
     for (const line of words) assert.doesNotMatch(line, /undefined|null|NaN|missed|failed|bad|should|only/i);

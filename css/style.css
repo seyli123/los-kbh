@@ -1458,6 +1458,10 @@ p.settings-hint { font-size: 13px; }
 .mo-in { position: relative; display: flex; flex-direction: column; min-height: 100%; padding: calc(env(safe-area-inset-top) + 100px) 0 calc(env(safe-area-inset-bottom) + 160px); }
 .mo-band { padding: 20px 0 16px; background: rgb(0 0 0 / .72); text-align: center; }
 .mo-band .title { --h: auto; width: min(320px, 86%); height: auto; margin: 0 auto; object-position: center; filter: drop-shadow(0 4px 0 #000); }
+.mo-cancelled {
+  color: #fff; font: 400 min(46px, 13vw)/1.15 var(--display); letter-spacing: .01em; text-transform: uppercase;
+  -webkit-text-stroke: 2px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
+}
 .mo-gain { margin-top: 6px; color: var(--color); font: 400 26px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 0 14px color-mix(in srgb, var(--color) 60%, transparent); }
 .mo-list { margin: 50px var(--gutter) 0; padding: 12px 16px; background: rgb(0 0 0 / .72); }
 .mo-row { width: 100%; height: 40px; display: flex; align-items: baseline; gap: 8px; color: #fff; text-align: left; }
