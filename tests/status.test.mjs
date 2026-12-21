@@ -48,11 +48,11 @@ test('every problem has words for both places', () => {
   }
 });
 
-test('the map, the location and an empty day', () => {
-  const now = { ...fine, mapFailed: true, locationOff: true, allDone: true };
+test('the map and the location', () => {
+  const now = { ...fine, mapFailed: true, locationOff: true };
   assert.equal(pill(now).action, 'map');
   assert.equal(pill({ ...now, mapFailed: false }).action, 'location');
-  assert.equal(pill({ ...now, mapFailed: false, locationOff: false }).text, 'No missions. Lay low.');
+  assert.equal(pill({ ...now, mapFailed: false, locationOff: false }), null, 'an empty day is the card at the bottom');
 });
 
 test('how long ago', () => {

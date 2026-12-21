@@ -38,11 +38,18 @@ export function transitText(from, to) {
   return km < TRAVEL.walkUnderKm || minutes > TRAVEL.maxBikeMinutes ? travelText(from, to) : `${minutes} min by transit`;
 }
 
+// Minutes by bike, or on foot when it's close. Null when it's too far for that, and 0 when I'm there.
+export function travelMinutes(from, to) {
+  const km = distanceKm(from, to) * TRAVEL.detour;
+  if (km < 0.05) return 0;
+  const minutes = Math.max(1, Math.round((km / (km < TRAVEL.walkUnderKm ? TRAVEL.walkKmh : TRAVEL.bikeKmh)) * 60));
+  return minutes > TRAVEL.maxBikeMinutes ? null : minutes;
+}
+
 export function travelText(from, to) {
   const km = distanceKm(from, to) * TRAVEL.detour;
-  const minutes = (kmh) => Math.max(1, Math.round((km / kmh) * 60));
-  if (km < 0.05) return "You're here";
-  if (km < TRAVEL.walkUnderKm) return `${minutes(TRAVEL.walkKmh)} min on foot`;
-  if (minutes(TRAVEL.bikeKmh) > TRAVEL.maxBikeMinutes) return `${Math.round(km)} km away`;
-  return `${minutes(TRAVEL.bikeKmh)} min by bike`;
+  const minutes = travelMinutes(from, to);
+  if (minutes === 0) return "You're here";
+  if (minutes === null) return `${Math.round(km)} km away`;
+  return `${minutes} min ${km < TRAVEL.walkUnderKm ? 'on foot' : 'by bike'}`;
 }

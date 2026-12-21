@@ -75,12 +75,14 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let meMarker = null;
   let selected = null;
   let cardHeight = 0;      // how much of the map the open card and tab bar cover
+  let covered = 0;         // and the next mission's card with the tab bar, when nothing is selected
   let hasMoved = false;    // once I pan the map, stop recentring it for me
 
   map.on('dragstart', () => { hasMoved = true; });
   map.on('click', onBackground);
 
   const lngLat = (p) => [p.lng, p.lat];
+  const opensOn = () => (me || start ? lngLat(me || start) : MAP.fallbackCenter);
 
   function drawWaypoint() {
     const features = me && selected ? [{
@@ -107,6 +109,9 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   }
   map.on('style.load', drawReach);
 
+  // The middle of what I can see of the map, between the header and `bottom`, from the middle of the whole map
+  const middle = (bottom) => [0, (HEADER_HEIGHT - bottom) / 2];
+
   // Show me and the blip together in the free strip above the card. On a very
   // short screen, or when I'm far away, just centre the blip in that strip.
   function frameSelected() {
@@ -117,8 +122,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       const bounds = new maplibregl.LngLatBounds(lngLat(me), lngLat(me)).extend(lngLat(selected));
       map.fitBounds(bounds, { padding: { top: HEADER_HEIGHT, bottom, left: 56, right: 56 }, maxZoom: 15, duration: 700 });
     } else {
-      const stripCentre = HEADER_HEIGHT + free / 2;
-      map.easeTo({ center: lngLat(selected), offset: [0, stripCentre - height / 2], duration: 600 });
+      map.easeTo({ center: lngLat(selected), offset: middle(bottom), duration: 600 });
     }
   }
 
@@ -185,6 +189,13 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       }
     },
 
+    // The next mission's card came, went or changed its height. The map stays where I moved it.
+    setCovered(height) {
+      if (height === covered) return;
+      covered = height;
+      if (!hasMoved && !selected) map.easeTo({ center: opensOn(), offset: middle(covered), duration: 0 });
+    },
+
     select(mission, coveredHeight = 0) {
       selected = mission;
       cardHeight = coveredHeight;
@@ -213,13 +224,13 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       if (me.heading !== null) meMarker.setRotation(me.heading);
       drawWaypoint();
       if (firstFix && selected) frameSelected();
-      else if (firstFix && !hasMoved) { map.jumpTo({ center: lngLat(me) }); onOpen(me); }
+      else if (firstFix && !hasMoved) { map.easeTo({ center: lngLat(me), offset: middle(covered), duration: 0 }); onOpen(me); }
     },
 
     recenter() {
       hasMoved = false;
       onOpen(me);
-      map.easeTo({ center: me ? lngLat(me) : MAP.fallbackCenter, zoom: MAP.zoom, duration: 600 });
+      map.easeTo({ center: me ? lngLat(me) : MAP.fallbackCenter, offset: middle(covered), zoom: MAP.zoom, duration: 600 });
     },
   };
 }

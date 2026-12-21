@@ -14,7 +14,7 @@ const oldKeyEnds = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-G
 const withLabel = (text, action) => ({ text, action, label: LABELS[action] });
 
 // The most important thing to say, or null: { text, action, label }. `now` has:
-// tab, updateReady, offline, problem, syncing, slow, listTime, mapFailed, oldKey, locationOff, allDone
+// tab, updateReady, offline, problem, syncing, slow, listTime, mapFailed, oldKey, locationOff
 export function pill(now) {
   if (now.updateReady) return { text: 'New version', action: 'update', label: 'Tap to update' };
   if (now.tab !== 'map') return null; // the list has its own notice
@@ -24,7 +24,6 @@ export function pill(now) {
   if (now.mapFailed) return withLabel('The map can’t load', 'map');
   if (now.oldKey) return withLabel(`Your old key stops ${oldKeyEnds(now.oldKey)}`, 'settings');
   if (now.locationOff) return withLabel('Location is off', 'location');
-  if (now.allDone) return { text: 'No missions. Lay low.' };
   return null;
 }
 

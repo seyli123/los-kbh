@@ -17,6 +17,8 @@ import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
 import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
+import { firstUpcoming, leaveInText, minutesToLeave, nextMissions } from './next.js';
+import { hideUndo, offerUndo, renderNext, useNextCard } from './next-card.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
@@ -57,6 +59,7 @@ const state = {
   tab: 'map',
   missions: [],
   trip: null,       // see currentTrip
+  nextId: null,     // the mission I swiped to on the card at the bottom of the map, while its blip is selected
   selectedId: null, // a mission id, or SAFEHOUSE, OFFICE, LOCATION or SLEEP while that card is open
   from: null,       // SAFEHOUSE or OFFICE, when the open mission was picked from that list
   me: null,
@@ -144,6 +147,7 @@ function renderHud() {
   renderTrip();
   renderMapTitle();
   renderPill();
+  refreshNext();
 }
 
 // "TRIP · Lisbon · 18–22 Dec", on the map here and in the list above the missions
@@ -174,7 +178,7 @@ function showStars(level) {
 
 function setTab(tab) {
   if (tab === state.tab) {
-    if (tab === 'map') { closeCard(); map?.recenter(); }
+    if (tab === 'map') { closeCard(); leaveNext(); map?.recenter(); }
     else $(`#${tab}-view`).scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
@@ -197,7 +201,6 @@ function situation() {
     listTime: lastSync(),
     oldKey: isLive() && getCached()?.oldKey,
     locationOff: state.locationOff && !state.locationHelpSeen && state.selectedId !== LOCATION,
-    allDone: hasList() && !countLeft(state.missions),
   };
 }
 const hasList = () => !isLive() || Boolean(getCached());
@@ -773,6 +776,7 @@ function refreshTravel() {
   const selected = find(state.selectedId);
   const box = $('#travel');
   if (selected && box) box.textContent = gettingThere(selected);
+  refreshNext();
 }
 
 const travelBox = (text) => text && html`<div><span>Getting there</span><strong id="travel">${text}</strong></div>`;
@@ -971,6 +975,7 @@ function blipOf(m) {
 }
 
 function showRoute() {
+  state.nextId = null; // the open card's blip takes over
   const m = find(state.selectedId);
   const blip = isPlace(state.selectedId) ? placeBlip(state.selectedId) : m && !isDone(m.id) ? blipOf(m) : null;
   map?.select(blip, card.offsetHeight + TAB_BAR_AND_GAP);
@@ -1011,7 +1016,7 @@ function toggle(id, { arrived = false } = {}) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
   }
   if (wasBeaten && !isBeaten(m)) remove(bossSeenKey()); // beaten again, it shows again
-  if (wasDone) { hideBanner(); hideArrival(); }
+  if (wasDone) { hideBanner(); hideArrival(); hideUndo(); }
   // Instead of MISSION PASSED, also when I arrived. After what still has to show from opening the app
   else if (isBoss && isBeaten(m)) { if (queue.isWaiting()) goOn(); else showBossDefeated(); }
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
@@ -1070,6 +1075,51 @@ function afterChange(ids, from) {
   syncBlips();
 }
 
+/* ---------- The next mission, on the map. See next.js and next-card.js ---------- */
+
+// Where a mission is on the map, or null
+const spotOf = (m) => (m.atOffice ? officeSpot() : hasLocation(m) ? m : null);
+
+function refreshNext() {
+  const boss = activeBoss()?.mission || null;
+  const from = state.me || homeSpot();
+  const cards = nextMissions(state.missions, boss).map((m, i) => {
+    const spot = spotOf(m);
+    return {
+      id: m.id, title: m.title, isBoss: m === boss, isLocked: isLocked(m), canGo: Boolean(spot),
+      kicker: m === boss ? 'Today’s boss' : i === 0 ? 'Next mission' : 'After that',
+      leave: leaveInText(minutesToLeave(m, { from, spot })),
+      time: isLate(m) || m.shift ? whenWhere(m).split(' · ')[0] : m.leave ? leaveText(m) : m.time,
+      place: (m.place || m.area || '').split(',')[0], travel: spot && from ? (m.travel?.departs ? transitText(from, spot) : travelText(from, spot)) : null,
+    };
+  });
+  renderNext({ cards, low: firstUpcoming(state.missions), isKnown: Boolean(getSettings()) && hasList() });
+  if (state.nextId && !cards.some((c) => c.id === state.nextId)) leaveNext();
+}
+function leaveNext() {
+  if (state.nextId === null) return;
+  state.nextId = null;
+  map?.select(null);
+}
+// Swiping to a mission selects its blip, or the safehouse's for one at home.
+function selectNext(id) {
+  const m = find(id);
+  if (!m || state.selectedId !== null) return;
+  state.nextId = id;
+  map?.select(blipOf(m), $('#next').offsetHeight + TAB_BAR_AND_GAP);
+}
+// The same as ticking it in the list
+function finishNext(id) {
+  const m = find(id);
+  if (!m) return;
+  toggle(id);
+  if (isDone(id)) offerUndo(id, m.title);
+}
+useNextCard({
+  select: selectNext, done: finishNext, undo: (id) => { if (isDone(id)) toggle(id); }, gps: openCard,
+  covers: (height) => map?.setCovered(height ? height + TAB_BAR_AND_GAP : 0),
+});
+
 let shownBlips = [];
 const spotKey = ({ lat, lng }) => `${lat.toFixed(4)} ${lng.toFixed(4)}`;
 function syncBlips() {
@@ -1090,6 +1140,7 @@ function syncBlips() {
   if (boss && !hasLocation(boss) && home) shownBlips.push(bossBlip(boss, home, true));
   map?.setMissions(shownBlips);
   showReach();
+  refreshNext();
 }
 
 // The boss's skull, at its place or the safehouse's
@@ -1376,6 +1427,7 @@ async function loadMap() {
   mapIsLoading = false;
   renderPill();
   if (!map) return;
+  map.setCovered($('#next').offsetHeight ? $('#next').offsetHeight + TAB_BAR_AND_GAP : 0);
   syncBlips();
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();
