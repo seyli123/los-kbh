@@ -191,6 +191,9 @@ test('what the card shows: playing, a station, an unknown frequency, and every p
   assert.deepEqual([other.kind, other.title, other.from, other.image], ['paused', 'Unknown frequency', 'Gym mix', 'album']);
   assert.equal(view({ player: { is_playing: true, item: song, context: { uri: 'spotify:album:a1' } } }).from, 'An album');
   assert.equal(view({ player: { is_playing: true, item: song, context: null } }).from, 'An album');
+  // A single: the album has the song's name, so it would be there twice
+  assert.equal(view({ player: { is_playing: true, item: { ...song, album: { name: ' made-up SONG' } }, context: null } }).from, null);
+  assert.equal(view({ player: { is_playing: true, item: song, context: { uri: 'spotify:playlist:p9' } }, names: { 'spotify:playlist:p9': 'Made-up song' } }).from, null);
   assert.equal(radio.radioView({ connected: false, stations }).kind, 'disconnected');
   assert.equal(view({ player: null, problem: 'unauthorized' }).kind, 'reconnect');
   assert.equal(view({ player: null }).kind, 'no-device', 'nothing playing');

@@ -73,7 +73,7 @@ export function radioView({ connected, player: current, problem = null, stations
     station,
     isUnknown: !station,
     title: station ? station.name || defaultName(station.playlist) : 'Unknown frequency',
-    from: station ? null : contextName || album,
+    from: station || isSame(contextName || album, item.name) ? null : contextName || album, // a single has the name of its song
     song: item.name || '',
     artist: (item.artists || []).map((a) => a.name).filter(Boolean).join(', ') || item.show?.publisher || '',
     image: station?.image || smallestOf(item.album?.images || item.images),
@@ -82,6 +82,7 @@ export function radioView({ connected, player: current, problem = null, stations
     isStuck: isStuck && !player.is_playing,
   };
 }
+const isSame = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 // The big card only while something plays, or was paused a moment ago. Otherwise one slim row.
 export const isRadioOff = (view) => !['playing', 'paused'].includes(view.kind) || Boolean(view.isIdle);
 // When it was paused: Spotify's time of the last change, or when I first saw it, whichever is earlier. Never before I

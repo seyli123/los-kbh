@@ -94,7 +94,7 @@ function slotHtml(station, i) {
       aria-label="${station.off ? 'Radio off' : `Tune in to ${station.name}`}">
     ${station.off ? html`<span class="wheel-off">${svg('pause', 22, 2.4)}<b>Off</b></span>`
       : station.image ? html`<img src="${station.image}" alt="" referrerpolicy="no-referrer">` : html`<span class="wheel-off">${svg('radio', 22, 2)}</span>`}
-  </button>`;
+  </button>${!station.off && html`<span class="wheel-label" data-label="${i}" style="--x:${x}%;--y:${y}%" aria-hidden="true">${station.name}</span>`}`;
 }
 // Where a slot is, in % of the wheel, on a circle of 39%
 function pointOf(degrees) {
@@ -135,11 +135,18 @@ function renderWheelMiddle() {
   const view = radioNow();
   const station = picked === null ? null : slots[picked];
   const on = view.kind === 'playing' || view.kind === 'paused';
+  middle.classList.toggle('tuning', Boolean(station));
   render(middle, station
     ? html`<p class="wheel-name">${station.name}</p><p class="wheel-song">${station.off ? 'Pause the music' : 'Let go to tune in'}</p>`
     : html`<p class="wheel-name">${on ? view.title : 'Radio'}</p>
       <p class="wheel-song">${on ? [view.song, view.artist].filter(Boolean).join(' · ') : 'Nothing on'}</p>${equaliser(view.isPlaying)}`);
-  for (const slot of wheel.querySelectorAll('[data-slot]')) slot.classList.toggle('picked', Number(slot.dataset.slot) === picked);
+  const live = view.isPlaying && view.station ? slots.findIndex((slot) => slot.id === view.station.id) : -1;
+  for (const slot of wheel.querySelectorAll('[data-slot], [data-label]')) {
+    const i = Number(slot.dataset.slot ?? slot.dataset.label);
+    slot.classList.toggle('picked', i === picked);
+    slot.classList.toggle('live', i === live);
+    if (slot.dataset.slot && i === live) slot.setAttribute('aria-current', 'true'); else slot.removeAttribute('aria-current');
+  }
   const pointer = wheel.querySelector('.wheel-pointer');
   pointer.hidden = picked === null;
   if (picked !== null) pointer.style.setProperty('--turn', `${angleOf(picked, slots.length)}deg`);
