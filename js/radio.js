@@ -120,9 +120,15 @@ export function checkRadio() {
   return asking;
 }
 
-// Every 10 seconds while the app is in front, and at once when it comes back (after "Open Spotify").
-// During a night in the safehouse it doesn't ask Spotify every 10 seconds
+// Every 10 seconds while the Character tab is on the screen, at once when it gets there, and when the app comes back
+// (after "Open Spotify"). Not during a night in the safehouse.
 let paused = false;
+let watched = false;
+export function watchRadio(on) {
+  if (on === watched) return;
+  watched = on;
+  if (on) startRadio(); else clearInterval(timer);
+}
 export function pauseRadio(on) {
   paused = on;
   if (on) clearInterval(timer); else startRadio();
@@ -130,7 +136,7 @@ export function pauseRadio(on) {
 
 export function startRadio() {
   clearInterval(timer);
-  if (paused) return;
+  if (paused || !watched) return;
   if (problem === 'unauthorized') problem = null; // one more try, after Settings or when I come back
   if (!spotify.isConnected()) { tell(); return; }
   checkRadio();

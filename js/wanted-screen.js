@@ -1,9 +1,10 @@
 // The wanted level on the screen: the police lights, the WANTED card on the Character tab (P1), and BUSTED (P2).
 // What's in them is in wanted.js; app.js decides when BUSTED shows.
 import { MAX_STARS, WANTED } from './config.js';
-import { canPlay, playSiren, wakeSound } from './effects.js';
+import { canPlay, hush, playSiren, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
+import { skipButton } from './queue.js';
 import { countText, hasLights, nextText, reasonText, surplusText, waitingText } from './wanted.js';
 
 const svg = (...args) => raw(icon(...args));
@@ -56,13 +57,11 @@ export function wantedCard({ level, heat, boss = null, star = false }) {
 
 const SHUT_AFTER = 500; // ms, so a tap that was on its way can't close it
 const LATE_TAP = 4000; // a tap this soon after it opened still plays the siren
-let onClosed = null;
 let openedAt = 0;
 
 export const isBustedOpen = () => !box.hidden;
 
-export function openBusted(heat, { closed } = {}) {
-  onClosed = closed || null;
+export function openBusted(heat, { canSkip = false } = {}) {
   const surplus = surplusText(heat);
   render(box, html`
     <div class="busted-in">
@@ -76,6 +75,7 @@ export function openBusted(heat, { closed } = {}) {
         ${surplus && html`<p class="wanted-more">${surplus}</p>`}
       </section>
       <button type="button" class="busted-go" data-open="${heat.list[0].mission.id}">Clear my name</button>
+      ${canSkip && skipButton}
     </div>`);
   box.hidden = false;
   box.scrollTop = 0;
@@ -84,20 +84,17 @@ export function openBusted(heat, { closed } = {}) {
   if (canPlay()) playSiren();
 }
 
-// `isOver`: I closed it, so the next question can come. Not when it opened a mission.
-export function closeBusted(isOver = true) {
+export function closeBusted() {
   if (box.hidden) return;
+  hush();
   box.hidden = true;
   render(box, '');
-  const closed = onClosed;
-  onClosed = null;
-  if (isOver) closed?.();
 }
 
 box.addEventListener('click', (event) => {
   if (performance.now() - openedAt < SHUT_AFTER) { event.stopPropagation(); return; }
-  if (event.target.closest('[data-open]')) closeBusted(false); // and app.js opens the mission
-  else if (event.target.closest('[data-busted-close]') || !event.target.closest('.busted-card')) closeBusted();
+  if (event.target.closest('[data-act]')) return; // SKIP ALL, see app.js
+  if (event.target.closest('[data-busted-close]') || !event.target.closest('.busted-card') || event.target.closest('[data-open]')) closeBusted(); // and app.js opens the mission
 });
 box.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') { event.stopPropagation(); closeBusted(); }

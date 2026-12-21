@@ -2,7 +2,7 @@
 // BOSS DEFEATED. The rules are in boss.js; app.js decides when each shows.
 import { clock, leftText, whyText } from './boss.js';
 import { BOSS, CHARACTER } from './config.js';
-import { canPlay, playHit } from './effects.js';
+import { canPlay, hush, playHit } from './effects.js';
 import { html, raw, render } from './html.js';
 import { skullSvg } from './icons.js';
 import { sunset } from './sunset.js';
@@ -68,15 +68,13 @@ export function tickBoss(root, boss, now = Date.now()) {
 /* ---------- BOSS DEFEATED (N3) ---------- */
 
 const box = document.querySelector('#boss-defeated');
-let onClosed = null;
 let openedAt = 0;
 const SHUT_AFTER = 500; // ms, so the tap that beat it can't close it too
 
 export const isDefeatedOpen = () => !box.hidden;
 
 // `title` and `at` of the mission, `record` "5 bosses down this month · 3-day streak", `star` whether a star came off
-export function openDefeated({ title, at, record, star }, { closed } = {}) {
-  onClosed = closed || null;
+export function openDefeated({ title, at, record, star }) {
   const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   render(box, html`
     <div class="defeated-in">
@@ -102,11 +100,9 @@ export function openDefeated({ title, at, record, star }, { closed } = {}) {
 
 export function closeDefeated() {
   if (box.hidden) return;
+  hush();
   box.hidden = true;
   render(box, '');
-  const closed = onClosed;
-  onClosed = null;
-  closed?.();
 }
 
 box.addEventListener('click', () => { if (performance.now() - openedAt > SHUT_AFTER) closeDefeated(); });

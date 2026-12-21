@@ -4,8 +4,15 @@
 import { CHARACTER as C, SLEEP_SCORE, STAGES, STREAKS } from './config.js';
 
 const COPENHAGEN = 'Europe/Copenhagen';
+// Made once: toLocaleDateString makes a new one on every call, and that was a third of the app's start.
+const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: COPENHAGEN, year: 'numeric', month: '2-digit', day: '2-digit' });
+const CLOCK = new Intl.DateTimeFormat('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 // "2026-12-14", in Copenhagen like the script, also when I'm abroad
-export const dayOf = (at) => new Date(at).toLocaleDateString('sv-SE', { timeZone: COPENHAGEN });
+export const dayOf = (at) => {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? 'Invalid Date' : DAY.format(date);
+};
+const clockOf = (at) => CLOCK.format(new Date(at));
 export const addDays = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 const weekdayOf = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday is 0
@@ -15,7 +22,7 @@ const weekdayOf = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; /
 export const MEALS = ['breakfast', 'lunch', 'dinner'];
 export const MEAL_ENDS = { breakfast: C.breakfastBy, lunch: C.lunchBy, dinner: C.dinnerBy };
 export function mealSlot(at) {
-  const [hour, minute] = new Date(at).toLocaleTimeString('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).split(':').map(Number);
+  const [hour, minute] = clockOf(at).split(':').map(Number);
   return MEALS.find((meal) => hour + minute / 60 < MEAL_ENDS[meal]) || null;
 }
 
@@ -26,7 +33,6 @@ export function startOf(day) {
   return new Date([2, 1].map((hours) => midnight - hours * 3600000).find((at) => dayOf(at) === day)).toISOString();
 }
 
-const clockOf = (at) => new Date(at).toLocaleTimeString('en-GB', { timeZone: COPENHAGEN, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 // The moment it's `clock` on `day` in Copenhagen, as an ISO time
 export function momentOf(day, clock) {
   const [hours, minutes] = clock.split(':').map(Number);

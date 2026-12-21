@@ -13,10 +13,20 @@
 import { SAFEHOUSE } from './config.js';
 
 let context = null;
+let resting = 0;       // the timer until it rests
+let isResting = false; // suspend() takes a moment, and `state` still says "running" then
 export function audioContext() {
+  clearTimeout(resting);
   context ||= new AudioContext();
-  if (context.state !== 'running') context.resume().catch(() => {});
+  if (context.state !== 'running' || isResting) context.resume().catch(() => {});
+  isResting = false;
   return context;
+}
+// A running AudioContext keeps the phone's sound on, also in silence. So a few seconds after the last sound, it rests.
+const REST_AFTER = 3000;
+function rest() {
+  clearTimeout(resting);
+  if (context) resting = setTimeout(() => { isResting = true; context.suspend?.()?.catch(() => {}); }, REST_AFTER);
 }
 export function useSession(type) {
   try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch { /* iOS decides */ }
@@ -113,20 +123,15 @@ export function playSound(key, { volume = SAFEHOUSE.soundVolume, minutes = SAFEH
   gain.connect(c.destination);
   source.start();
   gain.gain.linearRampToValueAtTime(volume, c.currentTime + 2);
-  const timer = minutes ? setTimeout(() => stopSound({ fade: true, then: onFaded }), minutes * 60000) : 0;
+  const timer = minutes ? setTimeout(() => stopSound({ fade: true }), minutes * 60000) : 0;
   playing = { key, source, gain, extra, timer };
 }
 
-// Told when a sleep sound faded out by its timer, so the night's button can say so
-let onFaded = () => {};
-export const whenFaded = (listener) => { onFaded = listener; };
-
-export function stopSound({ fade = false, then = () => {} } = {}) {
+export function stopSound({ fade = false } = {}) {
   if (!playing) return;
   const { source, gain, extra, timer } = playing;
   playing = null;
   clearTimeout(timer);
-  then();
   const end = () => { try { source.stop(); extra.forEach((o) => o.stop()); gain.disconnect(); } catch { /* gone */ } quiet(); };
   if (!fade) { end(); return; }
   const c = audioContext();
@@ -249,7 +254,7 @@ export function stopTone() {
 // Nothing of ours is playing any more: the silent switch counts again, like for the rest of the app
 export function quiet() {
   if (held) useSession(held);
-  else if (!ringing && !playing && !backup && !document.querySelector('audio[data-tape]:not([data-paused])')) useSession('ambient');
+  else if (!ringing && !playing && !backup && !document.querySelector('audio[data-tape]:not([data-paused])')) { useSession('ambient'); rest(); }
 }
 
 /* ---------- The alarm on silent: an <audio> element ---------- */

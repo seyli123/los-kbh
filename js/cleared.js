@@ -7,8 +7,9 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { kr } from './money.js';
 import { read, write } from './storage.js';
+import { skipButton } from './queue.js';
 import { title } from './titles.js';
-import { isLive } from './sync.js';
+import { getCached, isLive } from './sync.js';
 import { getLog, getWallet } from './wallet.js';
 
 const SEEN_KEY = 'missions.cleared.v1'; // the ids I have seen, in this browser
@@ -24,7 +25,7 @@ const respectText = (n) => `+${n} ${STATS.respect.label}`;
 // What I haven't seen yet. The first time, everything from before counts as seen: a new browser doesn't
 // tell what I knew already.
 export function unseenClears() {
-  if (!isLive()) return [];
+  if (!isLive() || !getCached()) return []; // before the first sync, everything would count as seen
   const all = getLog().filter((entry) => entry.kind === 'clear' && !entry.undone);
   const seen = read(SEEN_KEY);
   if (!Array.isArray(seen)) { write(SEEN_KEY, all.map((entry) => entry.id).slice(-KEEP)); return []; }
@@ -42,7 +43,7 @@ const row = (entry) => html`
     </div>
   </li>`;
 
-export function showCleared(clears) {
+export function showCleared(clears, { canSkip = false } = {}) {
   shown = clears;
   const { spendable, isLow } = getWallet();
   const respect = Math.round(getStats().respect);
@@ -66,6 +67,7 @@ export function showCleared(clears) {
         </div>
       </div>
       <button type="button" class="button primary cleared-nice" data-act="cleared-nice">Nice</button>
+      ${canSkip && skipButton}
     </div>`);
   box.hidden = false;
   box.scrollTop = 0;
@@ -84,10 +86,11 @@ export function showCleared(clears) {
   requestAnimationFrame(step);
 }
 
-// NICE: never these again
-export function closeCleared() {
+// NICE: never these again. Without `isSeen` (SKIP ALL) they come back.
+export function closeCleared({ isSeen = true } = {}) {
+  if (box.hidden) return;
   const seen = read(SEEN_KEY) || [];
-  write(SEEN_KEY, [...seen, ...shown.map((entry) => entry.id).filter((id) => !seen.includes(id))].slice(-KEEP));
+  if (isSeen) write(SEEN_KEY, [...seen, ...shown.map((entry) => entry.id).filter((id) => !seen.includes(id))].slice(-KEEP));
   shown = [];
   box.hidden = true;
   box.replaceChildren();

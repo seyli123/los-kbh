@@ -269,6 +269,8 @@ function endMicTest(form) {
   const button = form?.querySelector('[data-do="mic-test"]');
   if (button) { button.textContent = 'Test the microphone'; form.querySelector('[data-mic]').hidden = true; }
 }
+// Not behind another app
+document.addEventListener('visibilitychange', () => { if (document.hidden && stopTest) endMicTest(document.querySelector('#settings form')); });
 // −80 dBFS on the left, 0 on the right, like night mode
 const across = (db) => `${Math.min(100, Math.max(0, ((db + 80) / 80) * 100)).toFixed(1)}%`;
 async function micTest(form) {

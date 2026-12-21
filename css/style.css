@@ -1742,3 +1742,22 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
   .busted-line, .busted-card, .busted-go { animation: fade-in .35s .55s backwards; }
 }
 @media (max-width: 350px) { .busted-stars .icon { width: 28px; height: 28px; } .busted-title { font-size: 78px; } }
+
+/* ---------- What shows when I open the app (queue.js) ---------- */
+
+/* Small, under the button of each screen, when 3 or more are waiting */
+.skip-all { display: block; min-height: 44px; margin: 8px auto 0; padding: 0 18px; color: rgb(255 255 255 / .72); font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.skip-all:active { opacity: .6; }
+#heist-moment .skip-all { color: #fff; text-shadow: 0 1px 4px #000; }
+
+/* ---------- Battery ---------- */
+
+/* What moves all the time waits while nobody can see it: behind another app, on another tab, or under a screen that
+   covers it. Last in this file, because `animation` sets the state back to running. A new endless animation goes in
+   this list too; tests/queue.test.mjs checks that. */
+#app:not([data-tab="map"]) #map-view, #app:not([data-tab="character"]) #character-view,
+#app:has(> [aria-modal="true"]:not([hidden], #prompt)) main { --motion: paused; }
+.blip.overdue::before, .boss-zone, #portrait::before, .who h2, [data-spendable].low, .record.spinning, .eq.on i, .nm-rec i, .nm-tap, .spinner, #police i {
+  animation-play-state: var(--motion, running);
+}
+#app.behind *, #app.behind *::before, #app.behind *::after { animation-play-state: paused !important; }

@@ -8,6 +8,7 @@ import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf } from './money.js';
 import { isLive } from './sync.js';
+import { skipButton } from './queue.js';
 import { title } from './titles.js';
 import { getLog, getRevolut, getWallet, needsNewScript } from './wallet.js';
 
@@ -40,9 +41,17 @@ export const cashRow = () => html`
 
 let seen = null;  // { log, vault, spendable }: what I have seen on the screen
 let known = null; // the log of the last time, also when it wasn't on the screen
+let landed = null; // the salary that just came in, until app.js has shown PAYDAY
+export const landedSalary = () => landed;
+export function celebrate() {
+  const salary = landed;
+  landed = null;
+  showPayday(kr(salary.amount), paydayText(salary));
+}
 export function resetCash() {
   seen = null;
   known = null;
+  landed = null;
   shownScreen = '';
 }
 
@@ -68,7 +77,7 @@ export function refreshCash({ synced = null } = {}) {
   }
   const { salary } = changesBetween(known, log);
   // Not for one from before this browser was connected.
-  if (salary && dayOf(salary.at) === dayOf(new Date())) showPayday(kr(salary.amount), paydayText(salary));
+  if (salary && dayOf(salary.at) === dayOf(new Date())) landed = salary;
   known = log;
 
   const isVisible = !screen.hidden || app.dataset.tab === 'character';
@@ -208,10 +217,11 @@ const QUESTIONS = {
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
 
-// Resolves to the number, or null when I close it. `value` is there to begin with. One with a note resolves to { amount, note }.
+// Resolves to the number, null when I close it, or SKIPPED. `value` is there to begin with. One with a note resolves to { amount, note }.
 const MORE_THAN_0 = ['salary', 'extra', 'cut'];
 let answer = null;
-export function askAmount(kind, { focus = true, value = null } = {}) {
+export const SKIPPED = Symbol('skipped'); // SKIP ALL, so it can be asked again
+export function askAmount(kind, { focus = true, value = null, canSkip = false } = {}) {
   closePrompt();
   const { title, text, button, note } = QUESTIONS[kind];
   const spent = kind === 'salary' && getWallet().salaryDue ? spentSince(getWallet().last) : 0;
@@ -224,6 +234,7 @@ export function askAmount(kind, { focus = true, value = null } = {}) {
       <p class="settings-problem" id="prompt-problem" role="alert"></p>
       <button class="button primary">${button}</button>
       <button type="button" class="button quiet" data-act="prompt-close">Not now</button>
+      ${canSkip && skipButton}
     </form>`);
   prompt.hidden = false;
   const form = prompt.querySelector('form');

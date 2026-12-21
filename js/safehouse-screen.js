@@ -2,7 +2,8 @@
 // mode, and MISSION PASSED in the morning. The rules are in safehouse.js, the recording in night.js, and app.js
 // decides what the hours do in the game (`hooks`).
 import { SAFEHOUSE, SENSITIVITY, SLEEP_SOUNDS, STATS, WAKE_TONES } from './config.js';
-import { canPlay, playJingle, wakeSound } from './effects.js';
+import { canPlay, hush, playJingle, wakeSound } from './effects.js';
+import { every } from './every.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { allNights, deleteNight, persistOnce, saveNight } from './night-db.js';
@@ -26,7 +27,7 @@ export const playMark = (size) => raw(`<svg class="icon" width="${size}" height=
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const LAST_KEY = 'missions.lastNight.v1'; // { id, day, hours, sounds }: the last night that ended, for the Sleep row
 
-// From app.js: started(), ended(night) once a night is over, and closed() after the morning
+// From app.js: started(), and ended(night) once a night is over
 let hooks = {};
 export const useSafehouse = (given) => { hooks = given; };
 export const isSafehouseOpen = () => [saveBox, nightBox, morningBox].some((box) => !box.hidden) || isTapesOpen();
@@ -255,7 +256,7 @@ function openNightMode() {
   nightBox.focus({ preventScroll: true });
   nightBox.parentElement.scrollTop = 0; // #app never scrolls, but a tap on a button at the bottom can make it
   endArmed = 0;
-  paintClock();
+  startClock();
 }
 
 // The time, every second, and the screen moves a few pixels every minute so nothing burns in
@@ -270,7 +271,13 @@ function paintClock() {
   const minute = now.getHours() * 60 + now.getMinutes();
   nightBox.querySelector('[data-nm="in"]').style.translate = `${((minute * 7) % 9) - 4}px ${((minute * 5) % 11) - 5}px`;
 }
-setInterval(paintClock, 1000);
+
+let stopClock = () => {};
+function startClock() {
+  stopClock();
+  paintClock();
+  stopClock = every(1000, paintClock);
+}
 
 const STATES = { warm: 'Learning the room', idle: 'Listening', event: 'Catching a sound' };
 onNight((status) => {
@@ -302,6 +309,7 @@ async function finish() {
   if (night) ended(night);
 }
 function closeNight() {
+  stopClock();
   nightBox.hidden = true;
   nightBox.parentElement.scrollTop = 0;
   nightBox.classList.remove('ringing', 'paused');
@@ -366,7 +374,7 @@ function openPaused(night) {
     </div>`);
   nightBox.classList.add('paused');
   nightBox.hidden = false;
-  paintClock();
+  startClock();
 }
 
 async function resume(button) {
@@ -437,12 +445,12 @@ function openMorning(night) {
 export function closeMorning() {
   if (morningBox.hidden) return;
   closeTapes();
+  hush();
   morningBox.hidden = true;
   morningBox.parentElement.scrollTop = 0;
   morningBox.classList.remove('play');
   morningBox.replaceChildren();
   shownNight = null;
-  hooks.closed?.();
 }
 
 morningBox.addEventListener('click', ({ target }) => {

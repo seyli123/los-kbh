@@ -1,30 +1,32 @@
 import { changeSleep, getStats, myDays, quickAdded, quickMission, renderCharacter, resetPortrait, showSky, sleepOptions, stageLabel, today as characterDay } from './character-screen.js';
 import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
-import { bossCard, bossInTown, closeDefeated, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
+import { bossCard, bossInTown, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { askAmount, closeCash, closePrompt, isAsking, isCashOpen, openCash, refreshCash, resetCash } from './cash-screen.js';
+import { SKIPPED, askAmount, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
 import { transitText, travelText, watchPosition } from './geo.js';
-import { hidePayday } from './effects.js';
+import { hidePayday, isPaydayOpen } from './effects.js';
+import { every } from './every.js';
 import { heistBadge, closeBoard, closeMoment, isBoardOpen, isMomentOpen, nextMoment, openBoard, openMoment, refreshBoard } from './heist-screen.js';
 import { prepId } from './heist.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
-import { clashOf, decide, dueNow, loadInvites, skip, undecide } from './invites.js';
+import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
-import { onRadio, pauseRadio, startRadio } from './radio.js';
+import { createQueue } from './queue.js';
+import { onRadio, pauseRadio, startRadio, watchRadio } from './radio.js';
 import { isEvening } from './safehouse.js';
-import { closeMorning, isSafehouseOpen, openSaveGame, recoverNight, useSafehouse } from './safehouse-screen.js';
+import { isSafehouseOpen, openSaveGame, recoverNight, useSafehouse } from './safehouse-screen.js';
 import { isRecording } from './night.js';
 import { openTapes } from './tapes-screen.js';
-import { closeWheel, isWheelOpen, renderRadio } from './radio-screen.js';
+import { isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
   byChapter, canWait, countLeft, countdown, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse,
@@ -37,7 +39,7 @@ import { read, remove, write } from './storage.js';
 import { sampleMissions } from './sample-data.js';
 import { allDone, complete, drop, getLastPosition, isDone, isPayment, kindOf, openGame, saveLastPosition, undo } from './store.js';
 import { swipeDown } from './swipe.js';
-import { getCached, getSettings, getSlept, isLive, noteChange, setSlept, sync } from './sync.js';
+import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 import { heat, isBustedDue } from './wanted.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
@@ -64,6 +66,7 @@ const state = {
   offline: navigator.onLine === false,
   syncing: false,
   slow: false,       // syncing for more than a few seconds
+  ready: false,      // the first sync since I opened the app is over, so it's known what there is to show
   syncProblem: null, // a key of TROUBLE
   updateReady: false,
   day: new Date().toDateString(),
@@ -154,6 +157,7 @@ function setTab(tab) {
   }
   state.tab = tab;
   app.dataset.tab = tab;
+  watchRadio(tab === 'character');
   // Going to the map with a card open keeps it, so the route shows up.
   const selected = find(state.selectedId);
   if (tab !== 'map' || (selected && !blipOf(selected))) closeCard();
@@ -223,7 +227,8 @@ function act(action, { step } = {}) {
   else if (action === 'heist-fund') enterTake('cut');
   else if (action === 'heist-step') tickStep(step);
   else if (action === 'arrival-undo') undoArrival();
-  else if (action === 'cleared-nice') { closeCleared(); askBusted(); askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); }
+  else if (action === 'cleared-nice') closeCleared();
+  else if (action === 'skip-all') { queue.skipAll(); renderHud(); }
   else if (action === 'last-recap') showLastRecap();
 }
 
@@ -258,7 +263,6 @@ async function enterTake(kind) {
   else if (kind === 'take') correctTake(answer);
   else if (payday) fundHeist(payday, answer);
   afterCash();
-  if (!isLive()) askHeist(); // or after the sync
 }
 
 // A step on the board is a mission, also when it isn't on the list yet.
@@ -284,14 +288,6 @@ function unstep(id) {
   hideBanner();
   afterChange([id]);
   showMissions();
-}
-
-// TARGET HIT, HEIST COMPLETE or HEIST OVER, once. Also over the board, because that's where the take changes.
-function askHeist() {
-  const moment = nextMoment(isFree() && (!isCashOpen() || isBoardOpen()) && !state.syncing);
-  if (!moment) return;
-  closeCard();
-  openMoment(moment, { closed: () => { renderHud(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
 }
 
 // One that I pay myself is a mission too, also when it isn't on the list yet.
@@ -339,26 +335,13 @@ function unclear(id) {
 }
 const clearOf = (m) => getLog().find((e) => e.kind === 'clear' && !e.undone && m.ids.includes(e.mission));
 
-// What finished by itself while I was away, after a sync. Once, and before other questions.
-function askCleared() {
-  if (!isFree() || isScreenOpen() || state.syncing) return;
-  const clears = unseenClears();
-  if (clears.length) showCleared(clears);
-}
-
 /* ---------- The weekly recap, see recap.js and recap-screen.js ---------- */
 
-// The first time I open the app after Sunday at 20:00, or later: last week's recap. After "Payments cleared",
-// before the job offers. CONTINUE, and it never shows again.
-function askRecap() {
-  if (!isFree() || isScreenOpen() || state.syncing) return;
-  if (isLive() && !getCached()?.log) return; // nothing to tell yet
+function showRecap({ canSkip }) {
   const monday = dueWeek();
-  if (!monday) return;
   const recap = weekRecap(monday);
   keepRecap(recap);
-  closeCard();
-  openRecap(recap, { continued: () => { continueRecap(monday); renderHud(); askInvites(); askSalary(); askSleep(); } });
+  openRecap(recap, { continued: () => { continueRecap(monday); renderHud(); }, canSkip });
 }
 
 // Again, from the Character tab. The demo makes one of last week the first time.
@@ -417,16 +400,8 @@ function renderBossSheet(boss) {
     ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || whenWhere(m), travel: gettingThere(m) } })}`);
 }
 
-// Once a day, when it's beaten: right away when I beat it here, or after a sync when it was beaten by a payment,
-// in another browser, or while the app was closed. After "Payments cleared", before the recap.
-function askBoss() {
-  if (!isFree() || isScreenOpen() || state.syncing) return;
-  const boss = bossState();
-  if (boss.kind === 'beaten' && read(bossSeenKey()) !== boss.boss.date) showBossDefeated();
-}
 function showBossDefeated() {
   const boss = bossState();
-  if (boss.kind !== 'beaten') return;
   write(bossSeenKey(), boss.boss.date);
   hideBanner();
   hideArrival();
@@ -436,13 +411,12 @@ function showBossDefeated() {
   openDefeated({
     title: m?.title || 'Today’s boss', at: boss.at, record: recordText(record(myDays().days, characterDay())),
     star: wantedLevel(state.missions) > 0,
-  }, { closed: () => { renderHud(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
+  });
 }
 
 // At 22:00 it's over: the card, the skull and the line under the title go. The clock on the card goes on.
 let bossKind = null;
-setInterval(() => {
-  if (document.hidden) return;
+function refreshBoss() {
   const boss = bossState();
   if (boss.kind !== bossKind) {
     bossKind = boss.kind;
@@ -451,7 +425,7 @@ setInterval(() => {
     renderStory();
     syncBlips();
   } else if (boss.kind === 'active') tickBoss(document, boss.boss);
-}, 15000);
+}
 
 /* ---------- The heat, see wanted.js and wanted-screen.js ---------- */
 
@@ -461,28 +435,14 @@ function wantedPart(level) {
 }
 
 const BUSTED_SEEN_KEYS = { demo: 'missions.bustedSeen.demo.v1', live: 'missions.bustedSeen.v1' }; // the last day it showed
-// With five stars, once a day when I open the app. After "Payments cleared", because that can take stars off.
-function askBusted() {
-  if (!isFree() || isScreenOpen() || state.syncing) return;
-  const key = BUSTED_SEEN_KEYS[isLive() ? 'live' : 'demo'];
-  if (!isBustedDue(starLevel(), read(key), characterDay())) return;
-  write(key, characterDay());
-  openBusted(heat(state.missions), { closed: () => { askBoss(); askHeist(); askRecap(); askInvites(); askSalary(); askSleep(); } });
-}
+const bustedKey = () => BUSTED_SEEN_KEYS[isLive() ? 'live' : 'demo'];
 
 /* ---------- Invites, see invites.js and offers.js ---------- */
 
-// New invites, and a maybe whose time has come, when I open the app: after "Payments cleared", before
-// anything else.
-function askInvites() {
-  if (!isFree() || isScreenOpen() || state.syncing) return;
-  const due = dueNow();
-  if (due.length) openInvites(due);
-}
-
-const openInvites = (list) => {
+// With `comesBack`, skipping them is only until I open the app again.
+const openInvites = (list, { comesBack = false } = {}) => {
   closeCard();
-  openOffers(list, { decide: decideInvite, undo: undoInvite, details: offerDetails, skip, closed: () => { askSalary(); askSleep(); } });
+  openOffers(list, { decide: decideInvite, undo: undoInvite, details: offerDetails, skip: comesBack ? null : skip, comesBack });
 };
 
 function decideInvite(invite, status) {
@@ -517,11 +477,86 @@ function offerDetails(invite) {
 const offerSpot = (invite) => (hasLocation(invite) ? invite : invite.address ? findPlace(invite.address) : null);
 
 // On payday, or the first time I open the app after it. Once; after that, it's on the Cash screen.
-function askSalary() {
-  const { salaryDue, last } = getWallet();
-  if (!isLive() || !isFree() || state.syncing || !salaryDue || read(ASKED_SALARY_KEY) === last) return;
+async function askSalary({ canSkip }) {
+  const { last } = getWallet();
+  const amount = await askAmount('salary', { focus: false, canSkip });
+  if (amount === SKIPPED) return;
   write(ASKED_SALARY_KEY, last);
-  enterAmount('salary', { focus: false });
+  if (amount === null) return;
+  addSalary(amount);
+  afterCash();
+}
+
+/* ---------- What shows when I open the app, see queue.js ---------- */
+
+const canAsk = () => isFree() && !isScreenOpen();
+const queue = createQueue([
+  {
+    // The salary that I just entered, here or in another browser
+    id: 'payday', quiet: true, due: () => (landedSalary() ? [`payday-${landedSalary().id}`] : []), isOpen: isPaydayOpen, close: hidePayday,
+    canShow: () => !document.hidden && !isAsking() && !isOnTop() && !isToasting(), show: celebrate,
+  },
+  {
+    id: 'salary', isOpen: () => state.askingSalary, close: () => closePrompt(SKIPPED), canShow: canAsk,
+    due() {
+      const { salaryDue, last } = getWallet();
+      return isLive() && salaryDue && read(ASKED_SALARY_KEY) !== last ? [`salary-${last}`] : [];
+    },
+    show(_, options) { state.askingSalary = true; askSalary(options).finally(() => { state.askingSalary = false; }); },
+  },
+  {
+    // What finished by itself while I was away
+    id: 'cleared', due: () => unseenClears().map((entry) => entry.id), isOpen: isClearedOpen, close: () => closeCleared({ isSeen: false }), canShow: canAsk,
+    show: (keys, options) => showCleared(unseenClears().filter((entry) => keys.includes(entry.id)), options),
+  },
+  {
+    // With five stars, once a day, also when I skip it. After "Payments cleared", because that can take stars off
+    id: 'busted', due: () => (isBustedDue(starLevel(), read(bustedKey()), characterDay()) ? [`busted-${characterDay()}`] : []),
+    isOpen: isBustedOpen, close: closeBusted, skip: () => write(bustedKey(), characterDay()), canShow: canAsk,
+    show(_, options) { write(bustedKey(), characterDay()); openBusted(heat(state.missions), options); },
+  },
+  {
+    // The first time I open the app after Sunday at 20:00, or later: last week's. CONTINUE, and it never shows again
+    id: 'recap', isOpen: isRecapOpen, close: () => closeRecap({ isSeen: false }), canShow: canAsk, show: (_, options) => showRecap(options),
+    due() {
+      const monday = (!isLive() || getCached()?.log) && dueWeek(); // without a log there is nothing to tell yet
+      return monday ? [`recap-${monday}`] : [];
+    },
+  },
+  {
+    // TARGET HIT, HEIST COMPLETE or HEIST OVER. Also over the board, because that's where the take changes
+    id: 'heist', isOpen: isMomentOpen, close: () => closeMoment({ isSeen: false }), canShow: () => isFree() && (!isCashOpen() || isBoardOpen()),
+    due() { const moment = nextMoment(); return moment ? [`${moment.kind}-${moment.heist.id}`] : []; },
+    show: (_, options) => openMoment(nextMoment(), options),
+  },
+  {
+    // New invites, and a maybe whose time has come
+    id: 'offers', due: () => dueNow().map(seenKey), isOpen: isOffersOpen, close: closeOffers, canShow: canAsk,
+    show: (keys, { canSkip }) => openInvites(dueNow().filter((invite) => keys.includes(seenKey(invite))), { comesBack: canSkip }),
+  },
+  // Not from opening the app, so these wait until the others are done. The boss: once a day, when a payment, another
+  // browser or being there beat it
+  { id: 'boss', after: true, due: () => (isBossUnseen() ? [`boss-${bossState().boss.date}-${bossState().at}`] : []), isOpen: isDefeatedOpen, canShow: canAsk, show: showBossDefeated },
+  { id: 'sleep', after: true, due: () => (isSleepUnknown() ? [`sleep-${characterDay()}`] : []), isOpen: () => state.selectedId === SLEEP, canShow: canAsk, show: askSleep },
+]);
+const isOnTop = () => isClearedOpen() || isBustedOpen() || isRecapOpen() || isMomentOpen() || isOffersOpen() || isDefeatedOpen();
+const isToasting = () => [banner, arrival].some((element) => element.classList.contains('show'));
+const isBossUnseen = () => { const boss = bossState(); return boss.kind === 'beaten' && read(bossSeenKey()) !== boss.boss.date; };
+
+// Whenever something closes, or can be due. Not at once: the tap that closed it can be opening something else.
+let goOnTimer = 0;
+function goOn() {
+  if (goOnTimer) return;
+  goOnTimer = setTimeout(() => {
+    goOnTimer = 0;
+    if (!getSettings() || document.hidden) return;
+    if (state.ready) queue.next();
+    noticeArrival();
+  }, 0);
+}
+new MutationObserver(goOn).observe(app, { attributes: true, attributeFilter: ['class'] });
+for (const element of app.querySelectorAll(':scope > [role="dialog"], #banner, #arrival, #payday')) {
+  new MutationObserver(goOn).observe(element, { attributes: true, attributeFilter: ['hidden', 'class'] });
 }
 
 /* ---------- The safehouse, see safehouse-screen.js ---------- */
@@ -542,17 +577,6 @@ useSafehouse({
     pauseRadio(false);
     renderHud();
     syncNow();
-  },
-  closed() {
-    renderHud();
-    askCleared();
-    askBusted();
-    askBoss();
-    askHeist();
-    askRecap();
-    askInvites();
-    askSalary();
-    askSleep();
   },
 });
 
@@ -606,30 +630,34 @@ function syncStatus() {
 
 // "3 min ago" goes on counting
 function refreshSynced() {
-  if (document.hidden || !isLive()) return;
+  if (!isLive()) return;
   if (!state.syncing) renderStory();
   // At 17:00, "Clock in" can be finished.
   const locked = card.querySelector('.locked');
   if (locked && find(state.selectedId) && !isLocked(find(state.selectedId))) openCard(state.selectedId);
-  askSalary();
-  askSleep();
-  noticeArrival();
   const inSettings = settings.querySelector('[data-synced]');
   if (inSettings) inSettings.textContent = syncedText();
 }
-setInterval(refreshSynced, 15000);
-const refreshSky = () => { if (state.tab === 'character' && !document.hidden) showSky(); };
-setInterval(refreshSky, 15000);
-// A maybe comes back at 10:00, also while the app is open.
-// The weekly recap at 20:00 on Sunday, too.
-setInterval(() => { if (!document.hidden && getSettings()) { askRecap(); askInvites(); } }, 15000);
+const refreshSky = () => { if (state.tab === 'character') showSky(); };
 // At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
 // At 20:00 the safehouse's card comes, and at 04:00 it goes.
-let mealTime = `${characterDay()} ${mealSlot(new Date())} ${isEvening()}`;
-setInterval(() => {
-  const now = `${characterDay()} ${mealSlot(new Date())} ${isEvening()}`;
+const mealTimeNow = () => `${characterDay()} ${mealSlot(new Date())} ${isEvening()}`;
+let mealTime = mealTimeNow();
+function refreshMeal() {
+  const now = mealTimeNow();
   if (now !== mealTime) { mealTime = now; renderHud(); }
-}, 15000);
+}
+// Only while the app is in front. goOn: a maybe comes back at 10:00 and the weekly recap at 20:00 on Sunday, also
+// while the app is open.
+function refreshAll() {
+  if (!getSettings()) return;
+  refreshBoss();
+  refreshSynced();
+  refreshSky();
+  refreshMeal();
+  goOn();
+}
+every(15000, refreshAll);
 
 // "14:02" today, "Sun 14:02" before that
 function lastSync() {
@@ -842,16 +870,13 @@ function openLocationHelp() {
 }
 
 // Nothing is open or on its way over the screen, so something can be asked.
-const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isClearedOpen() && !isOffersOpen() && !isRecapOpen() && !isWheelOpen() && !isDefeatedOpen() && !isMomentOpen() && !isBustedOpen()
-  && !isSafehouseOpen() && !isRecording()
-  && ![banner, arrival].some((element) => element.classList.contains('show'));
+const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isOnTop() && !isWheelOpen()
+  && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
 const isFree = () => isClear() && !document.hidden;
 
 // When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
+const isSleepUnknown = () => isLive() && !state.syncing && new Date().getHours() >= ASK_SLEEP_FROM && read(ASKED_KEY) !== characterDay() && !getStats().hours;
 function askSleep() {
-  const now = new Date();
-  if (!isLive() || !isFree() || isScreenOpen() || state.syncing || now.getHours() < ASK_SLEEP_FROM) return;
-  if (read(ASKED_KEY) === characterDay() || getStats().hours) return;
   write(ASKED_KEY, characterDay());
   state.selectedId = SLEEP;
   state.from = null;
@@ -925,7 +950,8 @@ function toggle(id, { arrived = false } = {}) {
   }
   if (wasBeaten && !isBeaten(m)) remove(bossSeenKey()); // beaten again, it shows again
   if (wasDone) { hideBanner(); hideArrival(); }
-  else if (isBoss && isBeaten(m)) showBossDefeated(); // instead of MISSION PASSED, also when I arrived
+  // Instead of MISSION PASSED, also when I arrived. After what still has to show from opening the app
+  else if (isBoss && isBeaten(m)) { if (queue.isWaiting()) goOn(); else showBossDefeated(); }
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
   else showBanner('Mission passed', m.title, raisedStat(m, statsBefore));
 }
@@ -1036,7 +1062,7 @@ function showReach() {
 // After every position, and whenever the list changes or something can have closed.
 function noticeArrival() {
   const places = showReach();
-  if (!places || document.hidden) return;
+  if (!places || document.hidden || queue.isWaiting()) return;
   const there = arrivedAt(places, state.me);
   // With its own card open I'm on my way to it. Another card, or a question, can be finished first.
   const isOpen = there && state.selectedId === there.id && settings.hidden && !isAsking() && !arrival.classList.contains('show') && !banner.classList.contains('show');
@@ -1141,14 +1167,8 @@ async function syncNow() {
   state.syncing = false;
   state.slow = false;
   showMissions();
-  askCleared();
-  askBusted();
-  askBoss();
-  askHeist();
-  askRecap();
-  askInvites();
-  askSalary();
-  askSleep();
+  state.ready = true;
+  goOn();
 }
 
 async function changeSettings(options) {
@@ -1156,27 +1176,35 @@ async function changeSettings(options) {
   startRadio(); // Spotify, or its stations, may have changed
   if (!changed) return;
   closeCard();
-  closeOffers();
-  closeRecap();
-  closeWheel();
-  closeMorning();
-  closeMoment();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection
   resetPortrait();
   resetCash();
   state.syncProblem = null;
   openCurrentGame();
+  openedNow();
   showMissions();
   syncNow(); // sends a new home address
+}
+
+// I opened the app, or came back to it: what I skipped can show again. My own missions wait for the sync.
+function openedNow() {
+  queue.begin();
+  state.ready = !isLive();
+  goOn();
 }
 
 // The app can stay open for days on a phone. Sync every time I come back to it, because I
 // may have finished something in the other browser.
 document.addEventListener('visibilitychange', () => {
   state.meIsFresh = false; // I can be somewhere else by now
-  if (document.hidden || !getSettings()) return;
+  app.classList.toggle('behind', document.hidden); // every animation waits, see style.css
+  if (document.hidden) { if (!isRecording()) stopLocation(); return; }
+  if (!getSettings()) return;
+  openedNow();
   if (read(LOCATION_KEY) === 'yes' && !isRecording()) startLocation();
+  refreshBoss();
   refreshSky();
+  refreshMeal();
   if (state.day !== new Date().toDateString()) showMissions();
   syncNow();
   checkForUpdate();
@@ -1208,15 +1236,15 @@ function offerUpdate() {
   if (!isBusy()) { update(); return; }
   state.updateReady = true;
   renderPill();
-  const waiting = setInterval(() => {
+  const stop = every(500, () => {
     if (isBusy()) return;
-    clearInterval(waiting);
+    stop();
     update();
-  }, 500);
+  });
 }
 
 function update(options) {
-  switchVersion({ tab: state.tab, scroll: $(`#${state.tab}-view`).scrollTop }, options);
+  switchVersion({ tab: state.tab, scroll: $(`#${state.tab}-view`).scrollTop, skipped: queue.save() }, options);
 }
 
 /* ---------- Start ---------- */
@@ -1313,6 +1341,7 @@ async function start() {
     resetCash();
   }
   const place = takePlace(); // after switching to a new version
+  queue.restore(place?.skipped);
   if (['missions', 'character'].includes(place?.tab)) setTab(place.tab);
   showMissions();
   if (place) $(`#${state.tab}-view`).scrollTop = place.scroll;
@@ -1321,7 +1350,7 @@ async function start() {
   else explainLocation();
   recoverNight(); // a night that the app didn't see end
   if (!firstRun) syncNow(); // connecting has just done that
-  if (!isLive()) { askBusted(); askBoss(); askHeist(); askRecap(); askInvites(); } // the demo has no sync to wait for
+  if (!isLive() || firstRun) { state.ready = true; goOn(); } // the demo has no sync to wait for
   loadMap();
   const connected = await spotify;
   startRadio();

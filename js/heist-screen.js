@@ -1,10 +1,11 @@
 // Heists on the screen: the board, its card on the Cash screen, the strip on the Character tab, and the big moments
 // (TARGET HIT, HEIST COMPLETE, HEIST OVER). The sums are in heist.js; app.js does what the buttons say.
-import { canPlay, playJingle } from './effects.js';
+import { canPlay, hush, playJingle } from './effects.js';
 import { momentOf } from './heist.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { kr } from './money.js';
+import { skipButton } from './queue.js';
 import { read, write } from './storage.js';
 import { sunset } from './sunset.js';
 import { getCached, isLive } from './sync.js';
@@ -168,21 +169,20 @@ export function paydayText(salary) {
 
 const SEEN_KEYS = { demo: 'missions.heistSeen.demo.v1', live: 'missions.heistSeen.v1' }; // { hit: [ids], over: [ids] }
 const SHUT_AFTER = 500; // ms, so the tap that did it can't close it too
-let onClosed = null;
+const seenKey = () => SEEN_KEYS[isLive() ? 'live' : 'demo'];
+let seenAfter = null; // for SEEN_KEYS, once I closed it
 let openedAt = 0;
 
 export const isMomentOpen = () => !box.hidden;
 
-// The one to show now, or null. Asking counts as showing it, so with `canShow` false it only remembers what was there
-// the first time this browser saw my heists. Otherwise the first TARGET HIT would count as an old one.
-export function nextMoment(canShow = true) {
+// The one to show now: { kind, heist, seen }, or null. The first time, it only remembers what was there already, so ask
+// after every sync, or the first TARGET HIT would count as an old one.
+export function nextMoment() {
   if (isLive() && !Array.isArray(getCached()?.heists)) return null;
-  const key = SEEN_KEYS[isLive() ? 'live' : 'demo'];
-  const before = read(key);
-  if (before && !canShow) return null;
-  const { moment, seen } = momentOf({ heists: getHeists(), entries: getLog(), seen: before });
-  if (JSON.stringify(seen) !== JSON.stringify(before)) write(key, seen);
-  return moment;
+  const { moment, seen } = momentOf({ heists: getHeists(), entries: getLog(), seen: read(seenKey()) });
+  if (moment) return { ...moment, seen };
+  if (!read(seenKey())) write(seenKey(), seen);
+  return null;
 }
 
 const WORDS = {
@@ -190,8 +190,8 @@ const WORDS = {
   complete: { title: html`Heist<br>complete`, kicker: 'Everybody got out' },
   over: { title: html`Heist<br>over`, kicker: 'Time’s up. What you saved is yours' },
 };
-export function openMoment({ kind, heist }, { closed } = {}) {
-  onClosed = closed || null;
+export function openMoment({ kind, heist, seen }, { canSkip = false } = {}) {
+  seenAfter = seen;
   const { title, kicker } = WORDS[kind];
   const { over } = heist;
   const take = over ? over.take : getHeistNow()?.take ?? heist.target;
@@ -207,6 +207,7 @@ export function openMoment({ kind, heist }, { closed } = {}) {
         ${over && over.cuts > 0 && html`<div><span>Cuts on time</span><strong>${over.onTime} / ${over.cuts}</strong></div>`}
       </div>
       <p class="moment-hint">Tap to close</p>
+      ${canSkip && skipButton}
     </div>`);
   box.dataset.kind = kind;
   box.hidden = false;
@@ -214,15 +215,15 @@ export function openMoment({ kind, heist }, { closed } = {}) {
   box.focus({ preventScroll: true });
   if (kind !== 'over' && canPlay()) playJingle();
 }
-export function closeMoment() {
+// Without `isSeen` (SKIP ALL) it comes back.
+export function closeMoment({ isSeen = true } = {}) {
   if (box.hidden) return;
+  hush();
   box.hidden = true;
   render(box, '');
-  const closed = onClosed;
-  onClosed = null;
-  closed?.();
+  if (isSeen) write(seenKey(), seenAfter);
 }
-box.addEventListener('click', () => { if (performance.now() - openedAt > SHUT_AFTER) closeMoment(); });
+box.addEventListener('click', (event) => { if (!event.target.closest('[data-act]') && performance.now() - openedAt > SHUT_AFTER) closeMoment(); });
 box.addEventListener('keydown', (event) => {
   if (['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); closeMoment(); }
 });

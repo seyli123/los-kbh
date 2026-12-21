@@ -6,12 +6,12 @@ import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { appOf, chipsOf } from './invites.js';
 import { sunset } from './sunset.js';
+import { TITLES, title } from './titles.js';
 
 const box = document.querySelector('#offers');
 const toast = document.querySelector('#offer-undo');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const svg = (...args) => raw(icon(...args));
-const TITLE_IMAGE = 'images/titles/new-job-offer.png'; // the owner's lettering. Until it's there: the text
 const FAR_ENOUGH = 100; // px of a swipe
 const FAST_ENOUGH = 0.6; // px per ms
 const FLY_TIME = 320;
@@ -20,10 +20,8 @@ const MOST_DASHES = 8;
 
 let queue = [];
 let index = 0;
-let hooks = null; // { decide(invite, status) → undo token, undo(token), details(invite) → { when, where, travel, clash }, closed() }
+let hooks = null; // { decide(invite, status) → undo token, undo(token), details(invite) → { when, where, travel, clash }, skip(invites), comesBack }
 let isBusy = false; // while a card flies off
-let titleImage = null; // { width, height }, once the image has loaded
-let lookedForTitle = false;
 
 export const isOffersOpen = () => !box.hidden;
 
@@ -33,7 +31,6 @@ export function openOffers(list, options) {
   queue = [...list];
   index = 0;
   isBusy = false;
-  findTitleImage();
   draw();
   box.hidden = false;
   box.scrollTop = 0;
@@ -46,24 +43,12 @@ export function closeOffers() {
   box.replaceChildren();
   box.parentElement.scrollTop = 0; // #app never scrolls, but a focused button can make it
   queue = [];
-  hooks?.closed?.();
 }
 
-// "Skip all": they stay on the map
+// "Skip all": they stay on the map. With `comesBack`, they are asked again the next time I open the app.
 function skipAll() {
   hooks?.skip?.(queue.slice(index));
   closeOffers();
-}
-
-function findTitleImage() {
-  if (lookedForTitle) return;
-  lookedForTitle = true;
-  const probe = new Image();
-  probe.onload = () => {
-    titleImage = { width: probe.naturalWidth, height: probe.naturalHeight };
-    if (!box.hidden) draw();
-  };
-  probe.src = TITLE_IMAGE;
 }
 
 /* ---------- Drawing ---------- */
@@ -101,9 +86,8 @@ function draw() {
   const app = appOf(invite);
   const dashes = Math.min(queue.length, MOST_DASHES);
   const current = Math.min(index, dashes - 1);
-  const heading = titleImage
-    ? html`<img class="offers-title-image" src="${TITLE_IMAGE}" width="${titleImage.width}" height="${titleImage.height}" alt="New job offer">`
-    : html`<span class="offers-title-text">New job offer</span>`;
+  // The owner's lettering, once new-job-offer.png is there and in TITLES. Until then: the text.
+  const heading = TITLES['new-job-offer'] ? title('new-job-offer', 'New job offer', 'offers-title-image') : html`<span class="offers-title-text">New job offer</span>`;
   render(box, html`
     <div class="offers-in">
       <div class="offers-top">
@@ -122,7 +106,7 @@ function draw() {
       </div>
       <p class="offers-hint" aria-hidden="true">← swipe to pass · swipe to join →</p>
       ${app.link && html`<a class="offers-reply" href="${app.link}" style="--app:${app.color}">Reply in ${app.label} ↗</a>`}
-      <p class="offers-foot">Maybe asks again tomorrow at 10:00. Skip all to decide later on the map.</p>
+      <p class="offers-foot">Maybe asks again tomorrow at 10:00. ${hooks.comesBack ? 'Skip all asks again next time you open the app.' : 'Skip all to decide later on the map.'}</p>
       <button type="button" class="offers-skip" data-offer="skip">Skip all</button>
       <div class="offers-flash" aria-hidden="true"></div>
       <div class="offers-accepted" aria-hidden="true"><strong>Job accepted</strong></div>

@@ -1,9 +1,10 @@
 // The weekly recap screen, "Mission passed": the week's six objectives, the medal, Respect and what I spent.
 // The rules are in recap.js; app.js decides when it shows. Tapping a row shows what's behind it.
 import { RECAP, STATS } from './config.js';
-import { counter, canPlay, playJingle, wakeSound } from './effects.js';
+import { counter, canPlay, hush, playJingle, wakeSound } from './effects.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
+import { skipButton } from './queue.js';
 import { title } from './titles.js';
 import { skull } from './boss-screen.js';
 import { sunset } from './sunset.js';
@@ -18,6 +19,7 @@ const LATE_TAP = 4000; // a tap this soon after it opened still plays the jingle
 let shown = null; // the recap on the screen
 let hooks = null; // { continued() }
 let timers = [];
+let counters = [];
 let openedAt = 0;
 
 export const isRecapOpen = () => !box.hidden;
@@ -39,7 +41,7 @@ const row = (objective, i) => html`
     <span class="recap-value">${objective.value}</span>
   </button></li>`;
 
-function content(recap) {
+function content(recap, canSkip) {
   const medal = medalOf(recap);
   const after = ROWS_FROM + recap.objectives.length * ROW_GAP;
   return html`
@@ -73,6 +75,7 @@ function content(recap) {
       </section>
       <button type="button" class="recap-continue" data-recap="continue">Continue</button>
       <p class="recap-hint">Tap a row to see the missions behind it</p>
+      ${canSkip && skipButton}
     </div>
     <div class="recap-sheet" hidden></div>`;
 }
@@ -83,7 +86,7 @@ export function openRecap(recap, options = {}) {
   shown = recap;
   timers.forEach(clearTimeout);
   timers = [];
-  render(box, content(recap));
+  render(box, content(recap, options.canSkip));
   box.hidden = false;
   box.scrollTop = 0;
   box.focus({ preventScroll: true });
@@ -105,13 +108,18 @@ function countUp(recap) {
   const out = counter((n) => { spent.textContent = minus(n); });
   plus.to(0, { jump: true });
   out.to(0, { jump: true });
+  counters = [plus, out];
   timers.push(setTimeout(() => { plus.to(recap.respect); out.to(recap.spent); }, after));
 }
 
-export function closeRecap() {
+// Without `isSeen` (SKIP ALL) it comes back.
+export function closeRecap({ isSeen = true } = {}) {
   if (box.hidden) return;
   timers.forEach(clearTimeout);
   timers = [];
+  counters.forEach((count) => count.stop());
+  counters = [];
+  hush();
   box.hidden = true;
   box.classList.remove('play');
   box.replaceChildren();
@@ -119,7 +127,7 @@ export function closeRecap() {
   const done = hooks?.continued;
   hooks = null;
   shown = null;
-  done?.();
+  if (isSeen) done?.();
 }
 
 /* ---------- What's behind a row ---------- */
@@ -170,5 +178,5 @@ box.addEventListener('keydown', (event) => {
 // still plays it.
 box.addEventListener('pointerdown', () => {
   if (canPlay() || reducedMotion.matches || performance.now() - openedAt > LATE_TAP) return;
-  wakeSound()?.then(playJingle);
+  wakeSound()?.then(() => { if (isRecapOpen()) playJingle(); });
 });

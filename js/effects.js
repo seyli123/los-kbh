@@ -34,6 +34,7 @@ export function counter(draw) {
       };
       frame = requestAnimationFrame(step);
     },
+    stop() { cancelAnimationFrame(frame); },
   };
 }
 
@@ -91,21 +92,41 @@ export function wakeSound() {
     return waking;
   } catch (error) { console.warn('No sound here', error); return null; }
 }
+// Only the screen on top makes a sound: a new one stops the one before, and so does closing its screen.
+let output = null;
+function stage() {
+  hush();
+  output = audio.createGain();
+  output.connect(audio.destination);
+  return output;
+}
+export function hush() {
+  if (!output) return;
+  output.gain.setTargetAtTime(0, audio.currentTime, 0.02); // a sudden stop would click
+  output = null;
+}
+// Behind another app there's nothing to hear, and a running AudioContext keeps the phone's sound on.
+globalThis.document?.addEventListener('visibilitychange', () => {
+  if (!audio) return;
+  if (document.hidden) { hush(); audio.suspend().catch(() => {}); } else waking = audio.resume().catch(() => {});
+});
+
 async function playSound() {
   if (!audio || !sound) return; // nothing was tapped yet
   try {
     const buffer = await sound;
     // Safari can be slower to wake than to read the file.
     await Promise.race([waking, new Promise((done) => setTimeout(done, WAKE_TIME))]);
-    if (audio.state !== 'running') return;
+    if (audio.state !== 'running' || !isPaydayOpen()) return;
     const source = audio.createBufferSource();
     source.buffer = buffer;
-    source.connect(audio.destination);
+    source.connect(stage());
     source.start();
   } catch { /* then without */ }
 }
 
 let paydayTimer = 0;
+export const isPaydayOpen = () => document.querySelector('#payday').classList.contains('show');
 const CUT_TIME = 5000;   // there's more to read with a heist's cut
 const FUND_TIME = 10000; // and with a button
 // `cut` has the texts of a heist's part: { line, after, canFund }. That also shows with Reduce Motion, because it says
@@ -143,7 +164,7 @@ export function playJingle() {
   const soft = audio.createBiquadFilter();
   soft.type = 'lowpass';
   soft.frequency.value = 2800;
-  soft.connect(out).connect(audio.destination);
+  soft.connect(out).connect(stage());
   const note = (frequency, at, length, type = 'square', level = 0.5) => {
     const tone = audio.createOscillator();
     const gain = audio.createGain();
@@ -170,6 +191,7 @@ export function playJingle() {
 export function playStatic() {
   if (!canPlay()) return;
   const start = audio.currentTime + 0.02;
+  const speaker = stage();
   const length = 0.42;
   const noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
   const samples = noise.getChannelData(0);
@@ -186,7 +208,7 @@ export function playStatic() {
   gain.gain.exponentialRampToValueAtTime(0.22, start + 0.04);
   gain.gain.setValueAtTime(0.22, start + length * 0.6);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  hiss.connect(band).connect(gain).connect(audio.destination);
+  hiss.connect(band).connect(gain).connect(speaker);
   hiss.start(start);
   hiss.stop(start + length);
   // The click as it finds the station, with a short whistle before it
@@ -198,7 +220,7 @@ export function playStatic() {
   level.gain.setValueAtTime(0.0001, start + 0.1);
   level.gain.exponentialRampToValueAtTime(0.05, start + 0.2);
   level.gain.exponentialRampToValueAtTime(0.0001, start + length + 0.05);
-  whistle.connect(level).connect(audio.destination);
+  whistle.connect(level).connect(speaker);
   whistle.start(start + 0.1);
   whistle.stop(start + length + 0.1);
 }
@@ -208,6 +230,7 @@ export function playStatic() {
 export function playHit() {
   if (!canPlay()) return;
   const start = audio.currentTime + 0.02;
+  const speaker = stage();
   // The thump
   const thump = audio.createOscillator();
   const body = audio.createGain();
@@ -217,7 +240,7 @@ export function playHit() {
   body.gain.setValueAtTime(0.0001, start);
   body.gain.exponentialRampToValueAtTime(0.55, start + 0.012);
   body.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
-  thump.connect(body).connect(audio.destination);
+  thump.connect(body).connect(speaker);
   thump.start(start);
   thump.stop(start + 0.5);
   // The crack: a short burst of noise, high and bright
@@ -232,7 +255,7 @@ export function playHit() {
   high.frequency.value = 1800;
   const snap = audio.createGain();
   snap.gain.value = 0.35;
-  crack.connect(high).connect(snap).connect(audio.destination);
+  crack.connect(high).connect(snap).connect(speaker);
   crack.start(start);
   // The ring, a fifth apart, as the title lands
   [[440, 0.07], [660, 0.045]].forEach(([frequency, loud]) => {
@@ -243,7 +266,7 @@ export function playHit() {
     level.gain.setValueAtTime(0.0001, start + 0.18);
     level.gain.exponentialRampToValueAtTime(loud, start + 0.2);
     level.gain.exponentialRampToValueAtTime(0.0001, start + 0.9);
-    tone.connect(level).connect(audio.destination);
+    tone.connect(level).connect(speaker);
     tone.start(start + 0.18);
     tone.stop(start + 0.95);
   });
@@ -264,7 +287,7 @@ export function playSiren() {
   const soft = audio.createBiquadFilter();
   soft.type = 'lowpass';
   soft.frequency.value = 1700;
-  soft.connect(out).connect(audio.destination);
+  soft.connect(out).connect(stage());
   [['sawtooth', 1, 0.5], ['triangle', 1.012, 0.7]].forEach(([type, tune, loud]) => {
     const tone = audio.createOscillator();
     const level = audio.createGain();
