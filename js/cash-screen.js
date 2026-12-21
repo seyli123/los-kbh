@@ -189,8 +189,8 @@ function renderScreen(w, synced) {
         ${w.coming.length > 0 && html`
           <button type="button" class="free" data-act="cash-free" aria-expanded="${showsComing}" aria-controls="coming"><span>Free after bills: <strong class="${w.short > 0 && 'minus'}">${kr(w.free, { exact: true })}</strong></span>${svg('back', 16, 2.6)}</button>
           <ul id="coming" class="coming" ${!showsComing && raw('hidden')}>${w.coming.map((p) => html`<li><span>${p.name} <small>${date(p.due)}</small></span>${minus(p.amount)}</li>`)}</ul>`}
-        <div class="payday-bar" role="img" aria-label="${days(w.daysLeft)} until payday"><span style="width:${Math.round(w.part * 100)}%"></span></div>
         <p class="payday-line">${w.isPayday ? 'Payday today' : html`Payday ${date(w.next)} · ${days(w.daysLeft)}`}</p>
+        <div class="payday-bar" aria-hidden="true"><span style="width:${Math.round(w.part * 100)}%"></span></div>
         <p class="cash-line">${!isKnown ? 'Set what is on Revolut and Danske together now. Everything you spend comes off it.'
           : w.salaryDue ? 'Enter your salary to start the new month.' : w.short > 0 ? html`<strong class="minus">${kr(w.short, { exact: true })} short before payday</strong>` : `About ${kr(w.perDay)} a day left`}</p>
         <div class="cash-buttons">
