@@ -105,7 +105,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `chapter` | string | `morning` `afternoon` `evening` `anytime`. Overdue missions always go in `heat`, or in `cold` if they are cold cases |
 | `time` | string or null | `"HH:MM"`, 24-hour, Copenhagen time |
 | `area` | string or null | Optional. District, e.g. `Nørrebro`. If missing, the app takes it from the address |
-| `place` | string or null | Name and/or address. Without one, and without `address`, the app puts the mission in the safehouse |
+| `place` | string or null | Name and/or address. Without one, and without `address`, the app puts the mission in the safehouse. Only what is really done at home or on the phone (`DONE_AT_HOME`, payments and replies) then says "At home" |
 | `address` | string or null | Optional. What the app looks up for the map, e.g. `Jægersborggade 20, 2200 København N` |
 | `lat`, `lng` | number or null | Optional. The Apps Script only fills them in for a known place, such as the airport. The app finds the others from `address`. Without either, the mission has no blip |
 | `travel` | object or null | Only for a flight, train or bus, see below |
@@ -228,7 +228,8 @@ open.
 The alarm rings at the first sound once the wake window has opened, or at its end, until I'M AWAKE. The time from SAVE &
 SLEEP to I'M AWAKE (or End night) is the time asleep, and from an hour it is the Sleep stat of the day it ended. The
 morning shows three objectives: 7 hours, awake inside the window, and a quiet night (5 sounds or fewer). 3 is gold, 2
-silver, 1 bronze.
+silver, 1 bronze. Under an hour it's NIGHT CANCELLED: no medal, no points, and the sleep of that day stays as it was. Its
+tapes stay too.
 
 ## Cash
 

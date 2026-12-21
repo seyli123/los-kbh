@@ -40,6 +40,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
@@ -533,6 +534,22 @@ Nothing new to do, only how it looks.
   a made-up character, Spotify faked as playing, paused, paused for 25 minutes and with nothing on. Not in WebKit.
 
 
+## Five fixes from a screen recording (21 December 2026)
+
+- **Settings were wider than the screen,** for two reasons. A grid without a column size grows with a long playlist name on
+  one line: `.settings-costs` and `.settings-in` have `minmax(0, 1fr)` now, and a new grid in there needs it too. And WebKit
+  counts the button and the text inside an invisible file input (the image tiles), so those are gone.
+- **The safehouse menu is a column:** the title, the part that scrolls (`.sh-in`), the button with its notes, and the black
+  bars as padding. Nothing is `position: fixed` over a row any more, so it doesn't matter how high the notes are. All five rows
+  fit from 812 px high; the dial takes what is left (150 to 220 px). Below that it scrolls, with a fade of 22 px.
+- **NIGHT CANCELLED** under `minHours`: `morningOf` has no medal, objectives or score then, and `sleepOf` is null, so nothing
+  is saved. When the app was closed, its line also says at what time.
+- **"At home"** only for `DONE_AT_HOME` in `js/config.js`, payments (not a heist's step), and titles that begin with "Reply"
+  or "Svar". `atHome` still means "in the safehouse on the map". The safehouse's list says "N missions at the safehouse", and
+  the boss's sheet has no Where box without a place.
+- **The map's title** (`mapTitle` in `js/missions.js`) follows `state.mapAt`: my last position when the map starts, then
+  `onOpen` from `js/map.js`, at the first fix or a tap on MAP. `fitCity` makes a long name smaller.
+
 Where these differ from the original brief, these win.
 
 ### The daily boss
@@ -899,8 +916,8 @@ The owner asked for it on 21 December 2026, for purchases abroad. The tests use 
 - **The floor and door are removed** before an address is looked up (`tidyAddress`).
 - **In the safehouse** (`atHome`): no address and no coordinates. A mission with an address that
   nobody can find isn't at home, so it only shows in the list, as before.
-- **"At home" is the place** when there is none. Plans say "No place yet" instead, because
-  "Dinner with Robin, at home" sounds like the owner is cooking.
+- **"At home" is only for what is really done there** or on the phone (owner, 21 December 2026). Plans and appointments say
+  "No place yet", and everything else without an address has no place at all.
 - **Without a home address** there is no safehouse blip, and the list works the same.
 - **`upcoming` is its own list** in the answer, so it can't be counted by accident. The app
   decides by the date when one becomes a normal mission, so that also works offline.
@@ -1048,6 +1065,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**The five fixes:** the owner tests them: Settings with their real playlists, the safehouse menu, ending a night after a few
+seconds, a match or a holiday in the list, and the map's title abroad. Checked in WebKit and Chromium at 390×844, 375×667 and
+320×568 with 100 made-up playlists; the map jumping to another city only in Chromium. Not on a real iPhone.
 
 **Other currencies:** the owner pastes `Code.gs`, runs `checkSetup` (Google asks for "Connect to an external service"),
 and deploys a new version. Not tried for real: frankfurter.app from Apps Script, a real Revolut notification in euros
