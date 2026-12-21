@@ -30,7 +30,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: missions from WhatsApp | Built (15 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions WhatsApp`** |
 | Extra: Revolut notifications, one purchase from Wallet and Revolut, the Revolut balance, messages from any app | Built (16 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions Revolut` and the `Missions Messages` automations** |
 | Extra: Energy as a daily stat, from breakfast, lunch and dinner | Built (19 December 2026), the owner has to test it. `Code.gs` didn't change |
-| Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add `images/titles/new-job-offer.png`** |
+| Extra: invites, plans from messages as job offers | Built (19 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `images/titles/new-job-offer.png`** |
 | Extra: the weekly recap, "Mission passed" | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: the radio, my Spotify on the Character tab | Built (19 December 2026). `Code.gs` didn't change. **The owner has to make a Spotify app and connect it (`SETUP.md`, section 4)** |
 | Extra: the daily boss | Built (19 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
@@ -38,6 +38,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the alarm on silent | Built (20 December 2026), the owner has to test it with the silent switch on. `Code.gs` didn't change |
 | Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -190,7 +191,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The key is never logged,** also not by `setup`.
 - **Limits** on requests, POST bodies and emails, see "Security" below.
 - **A Content-Security-Policy** in `index.html`, and no JSONP any more.
-- **`tests/security.test.mjs`** for the app and the repo. The script's tests are in `tests/code.test.mjs`.
+- **`tests/security.test.mjs`** for the app and the repo. The script's tests are in `tests/code.test.mjs`, with the stand-ins
+  for Google in `tests/server.mjs`.
 
 ## What came after the rings: cash
 
@@ -265,23 +267,23 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   makes the item a `plan` with the same id (`chatItems_`), `maybe` comes back the next day at 10:00 (`askAt`), `pass` is
   gone. `&invite=` sets them, `new` takes one back. Over after its day, or 7 days after it came (`isExpired_`).
 - **One invite per plan** (`isSimilarPlan_`): the same sender and day, and at least half of the shorter title's words.
-- **The job offer screen** (`js/offers.js`, `#offers`): after "Payments cleared", before the other questions. One card
+- **The job offer screen** (`js/offers.js`, `#offers`): the last of the queue (see "The clean-up"). One card
   at a time with two behind it, PASS, MAYBE, I'M IN, swiping, "JOB ACCEPTED", Undo for 5 seconds (`#offer-undo`), and
   "Reply in <App>" with the app's link (`MESSAGE_APPS` in `js/config.js`). "Skip all" doesn't ask again until a maybe
-  comes back (`missions.offers.seen.v1`).
+  comes back (`missions.offers.seen.v1`), unless 3 or more screens were due: then it's SKIP ALL, and they come back the next time.
 - **Decisions wait in `missions.invites.v1`** until an answer has `invites`, and one I'm in on is a mission at once
   (`acceptedHere`), also offline. Each keeps a copy of its invite, so Undo works after the script has forgotten it.
 - **Clashes** (`clashOf`): a trip that day, a working day's hours (`shifts.to`, new in the answer), or anything with a
   time within 2 hours. The chips are the clash, "+6 Respect", and "~ −250 kr" only when the line has an amount.
 - **On the map:** a grey "?" at its place, or on the safehouse's corner without one. Tapping opens those job offers.
-- **The title image** `images/titles/new-job-offer.png` is the owner's. Until it's there the text stands in, and the
-  app asks for the file each time it opens the screen (a 404 in the console). Run `node tools/stamp.mjs` after adding it.
+- **The title image** `images/titles/new-job-offer.png` is the owner's. Until it's there the text stands in.
+  To add it: the file, a line with its width in `TITLES` (`js/titles.js`; a test compares them), and `node tools/stamp.mjs`.
 
 ## What came after that: the weekly recap (19 December 2026)
 
 - **"Mission passed"** (`js/recap.js`, `js/recap-screen.js`, `#recap`): the first time the app opens after Sunday 20:00
   (`RECAP.endsAt`), or later, the recap of that week, Monday to Sunday. Once: CONTINUE marks it, and closing it any other
-  way shows it again. Order: Payments cleared, Mission passed, job offers, then the other questions.
+  way shows it again the next time.
 - **Six objectives** with their targets in `RECAP` (`js/config.js`): missions, the gym (`gymGoal`, "Trip" when a trip
   paused the week, like `stats`), days with all three meals, plans (an invite I was in on is a plan), payments on time,
   and no stars on Sunday at 20:00. 5–6 is gold, 4 silver, 3 bronze, less "Tough week".
@@ -341,7 +343,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   place. "BOSS IN TOWN" is under the date, and the trip and the pill move down for it (`has-boss`). Every blip has a
   black outline now.
 - **BOSS DEFEATED** (N3, `#boss-defeated`) instead of MISSION PASSED or the arrival card. After a sync, once a day per
-  browser (`missions.bossSeen.v1`): after "Payments cleared", before the recap. Undoing the boss shows it again next
+  browser (`missions.bossSeen.v1`), and only when the queue is empty. Undoing the boss shows it again next
   time. `playHit` in `js/effects.js` is made with Web Audio, like the jingle.
 - **The demo** has a boss from 07:00 (the internet bill, since 21 December 2026), and beaten, missed and quiet days in its log.
 - **Also fixed:** the app didn't keep `weeks` from the answer, so the recap used the stars this browser saw.
@@ -427,8 +429,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   under the radio and the big moments (`#heist-moment`), `js/wallet.js` the changes. Settings → Heists saves one heist at a time
   (`missions.heists.v1` until the script has it).
 - **The mask** (`icon('mask')`, `.heist-badge`) is on the corner of a step's own category icon, on the map and in the list.
-- **The order after a sync:** Payments cleared, BUSTED, the boss, a heist's moment, the recap, job offers, then the other questions.
-  Each moment once per browser (`missions.heistSeen.v1`); what was there the first time counts as seen.
+- **A heist's moment** comes after the recap and before the job offers. Each moment once per browser (`missions.heistSeen.v1`); what was there the first time counts as seen.
 - **The recap** has a line under the bosses, not an objective (`weekHeist`). Putting money in a heist isn't "Spent".
 - **The demo** has "The Lisbon Job", with a new id each day, and one queued.
 
@@ -460,7 +461,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   and `pointer-events: none`. With Reduce Motion only a steady glow at the edges. `--power` is 1.5 on BUSTED.
 - **The WANTED card** (P1) from 3 stars, between the name and the cash. Also at 5, so what causes them is still there after
   BUSTED (owner, 21 December 2026); then without "Next star", because there is no room for one. **BUSTED** (P2, `#busted`) at 5, once a day per
-  browser (`missions.bustedSeen.v1`): after "Payments cleared", before the boss.
+  browser (`missions.bustedSeen.v1`): after "Payments cleared", before the recap.
 - **The siren** (`playSiren` in `js/effects.js`) is made with Web Audio, like the jingle. BUSTED mostly opens before any
   tap, so a tap in the first 4 seconds plays it.
 - **The demo** has 3 stars now: an internet bill that is 8 days late (also its boss) and the laundry. The kitchen gets
@@ -479,6 +480,35 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **More than 5 stars' worth:** WANTED and BUSTED say how much, because clearing one then may not show.
 - **No lights during a night in the safehouse.** They would flash next to the bed.
 - **There is no sound setting in the app.** The siren follows the silent switch, like the other effects.
+
+## The clean-up (21 December 2026)
+
+Nothing new to see. It made what came before work together.
+
+- **One queue for the screens on opening** (`js/queue.js`, the steps in `js/app.js`): PAYDAY (the salary question, then its
+  banner) → Payments cleared → BUSTED → Mission passed → a heist's TARGET HIT, COMPLETE or OVER → job offers. One at a
+  time, each after the one before is closed, and never the same one twice until the app is opened again. A new screen
+  goes in that list, never in a chain of its own.
+- **"Opened"** is a cold start, and also every time the app comes back to the front (`openedNow`). A reload into a new
+  version isn't: it keeps what was skipped.
+- **SKIP ALL** is on each when 3 or more are due, counting the ones already shown this time. What's skipped comes back the
+  next time the app opens, BUSTED the next day.
+- **BOSS DEFEATED, MISSION COMPLETE and "How'd you sleep?"** wait until the queue is empty. A boss I take down myself shows at once.
+- **It waits for the first answer** after opening (`state.ready`), so the order is right. The demo doesn't wait.
+- **One sound at a time** (`stage` in `js/effects.js`): a new one stops the one before, and closing a screen stops its sound.
+- **Nothing runs unseen.** What repeats goes through `every()` (`js/every.js`), which stops while the app is hidden. The
+  radio is only asked on the Character tab (`watchRadio`), the location is off in the background, and the AudioContext rests.
+  Endless animations are in one list at the end of `css/style.css` ("Battery"): a new one has to go in it, or a test fails.
+- **The exception is a night in the safehouse,** which has to go on. iOS stops the microphone itself then, and that is a gap.
+- **Speed** (the demo with 3 times the missions, Chromium on a Codespace, 40 ms latency, median of 5): the first open to blips
+  that can be tapped 876 → 818 ms, a later one from the phone's own files 369 → 304 ms, the browser too busy to react 170 → 70 ms
+  and 107 → 55 ms. The gain is from dates (`dayOf` made a new formatter on every call) and from preloading the map library.
+  The streets take about 4 seconds there, because that computer draws them without a graphics card. Not measured on an iPhone.
+- **Fixed on the way:** the boss card was taller than a 320 px phone, with its close button out of reach. It scrolls now.
+- **`tests/together.test.mjs`** runs the app's own modules against the real `Code.gs`: the boss's pardon, a heist's step
+  that is also the boss, payday, meals around midnight, invites, offline, and 30 days on which both have to say the same.
+- **A hand tap on a prep step takes nothing off my cash,** as before: only a purchase or a receipt does.
+- **`INVITE_STATUSES` in `Code.gs` isn't used.** Take it out with the next real change, it isn't worth a new version.
 
 ## Decisions
 
@@ -619,7 +649,7 @@ Where these differ from the original brief, these win.
   Script Properties has `image:fit` with "hash file-id". Old ones in User Properties move by themselves
   (`moveImages_`).
 - **DriveApp only has a permission for all of Drive.** The script must never use anything but its own folder
-  and the files whose ids it saved. The stand-in in `tests/code.test.mjs` fails on any other id.
+  and the files whose ids it saved. The stand-in in `tests/server.mjs` fails on any other id.
 - **Without the permission, everything else keeps working.** It has to be approved by running `checkSetup`
   in the editor, before deploying: a web app and a trigger can't ask for it.
 - **The app only sends images when the answer has `drive: true`.** An older script can't take them.
@@ -963,6 +993,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The clean-up:** the owner opens the app a few times: on a day with more than one screen due, after a purchase, and on
+payday (23 December 2026). Not tried for real: the battery, and the speed on the iPhone.
+
 **The wanted level:** the owner pastes `Code.gs` and deploys a new version. Not tried for real: the lights on the iPhone (the
 battery, and how smooth the map stays under them) and the siren there. To see BUSTED, make two reminders with
 "rykker" in the title, due 8 days ago: that's 6 stars.
@@ -1081,7 +1114,7 @@ cache: the flight card, the icons, the strip and the notes. Not with a real cale
 The character was checked in WebKit and Chromium at 393×852 and 375×667, with the real `Code.gs`
 behind a faked script.google.com: the sleep card, settings, images in two browsers, the quick buttons,
 the office, 17:00 with the card open, the crossfade, Reduce Motion, offline, forgetting the connection,
-and going from the older script to the new one. `server()` in `tests/code.test.mjs` leaves "Clock in"
+and going from the older script to the new one. `server()` in `tests/server.mjs` leaves "Clock in"
 out, unless it gets `job: true`.
 
 The rings and today's moves were checked in WebKit and Chromium at 390×844 and 320×568: the demo, no data, a day
@@ -1135,6 +1168,12 @@ TARGET HIT, another browser, and HEIST COMPLETE. The mask on a blip with the rea
 The wanted level was checked in Chromium at 390×844 and 320×568 and in WebKit at 390×844, with made-up missions behind a faked
 script.google.com: 2, 3 and 5 stars, the lights on every tab, taps through them, the contrast of the text under them (at least 4:1),
 the WANTED card, clearing a mission, BUSTED once a day and again the next, the siren after a tap, Reduce Motion, the night screen, and the demo.
+
+The clean-up was checked in Chromium at 390×844 and 320×568: all 64 combinations of the six screens with BOSS DEFEATED behind them (16
+of them also in WebKit), SKIP ALL and coming back, an arrival and a boss that wait, the sounds, what still runs in the background and per
+tab, every tab and screen of the demo, seven states of Spotify, and offline with the real `Code.gs`: opening, deciding on an invite,
+finishing, undoing, a balance, a restart and reconnecting. Run `node tools/stamp.mjs` before trying `?sw`, or it won't install.
+Playwright's fake clock doesn't move CSS animations, so wait for those too.
 
 The safehouse was checked in Chromium at 393×852 and 320×568 with `--use-file-for-fake-audio-capture` and a made-up
 WAV (room at −62 dBFS, a 4 s snore at −24 dBFS): one tape of about 10 s with 3 s of quiet before it, the alarm with a

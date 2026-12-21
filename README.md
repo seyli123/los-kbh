@@ -42,7 +42,9 @@ node tools/stamp.mjs
 | `js/money.js` | My real cash: what is left until payday, the savings, the monthly payments. Only sums |
 | `js/wallet.js` | That cash in this browser: the script's log, with my own changes on top |
 | `js/cash-screen.js` | The cash under my name, the Cash screen, and the prompt for an amount |
-| `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY with its sound, the dial of the safe |
+| `js/queue.js` | What shows when I open the app: one screen at a time, in one order, and SKIP ALL |
+| `js/every.js` | A timer that only runs while the app is in front |
+| `js/effects.js` | The counting number, "−86 kr" that rises from it, PAYDAY, the dial of the safe, and every sound effect, one at a time |
 | `js/cleared.js` | The "Payments cleared" card, once, for the payments that cleared while I was away |
 | `js/invites.js` | Invites: plans from messages, as job offers. What I decided, when one is due, clashes and chips |
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
@@ -87,7 +89,7 @@ node tools/stamp.mjs
 | `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner |
 | `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages, the safehouse and its noise gate, and `sw.js` |
+| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages, the safehouse and its noise gate, the screens on opening, and `sw.js`. `together.test.mjs` runs the app and the script together, `server.mjs` is the stand-in for Google |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -165,6 +167,20 @@ from an hour before to an hour after, day in between, and night.
 
 Fitness decides the body: skinny, lean from 20, normal from 40, fit from 60, buff from 80. Perfect
 weeks in a row give a badge and a glow at 2, 4 and 8.
+
+## What shows when I open the app
+
+One screen at a time, each after the one before is closed, and only what is due:
+
+1. **PAYDAY:** the question for my salary, then the banner
+2. **Payments cleared**
+3. **BUSTED,** once a day at 5 stars
+4. **Mission passed,** the weekly recap, once a week
+5. **TARGET HIT, HEIST COMPLETE** or **HEIST OVER**
+6. **Job offers**
+
+With 3 or more there is a **SKIP ALL**. What I skip comes back the next time I open the app, and BUSTED the next day.
+BOSS DEFEATED and MISSION COMPLETE wait until these are gone. The code is in `js/queue.js`.
 
 ## The wanted level
 

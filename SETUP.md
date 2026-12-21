@@ -108,6 +108,9 @@ Use the app from your home screen, where it opens full screen: open its address 
 Safari and the home screen app each need to be connected once. After that they show the same
 game, because your cash and finished missions are saved in the script.
 
+When there is news, it shows one screen at a time as you open the app: your payday, payments that cleared, BUSTED, the
+weekly recap, a heist, and job offers. With three or more you can tap **Skip all**; they come back the next time you open it.
+
 ### See some missions right away
 
 Your calendar and reminders come with the iOS Shortcut in section 3. Before you make it, run
