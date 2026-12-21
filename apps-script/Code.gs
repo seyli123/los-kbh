@@ -242,7 +242,7 @@ function doGet(e) {
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank) }, heists: data.heists,
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank), movesCash: true }, heists: data.heists,
     }, data.mine, count_(data, missions, today));
   });
 }
@@ -1287,7 +1287,8 @@ function moveImages_() {
 // And four about a heist, with its id as `heist`. Together they are its take, see "Heists":
 //   cut     a payday's part, "cut-<heist>-<payday>". It comes off what I can spend
 //   extra   something I added myself, with my note as the name. That comes off too
-//   correction  I set the take to an exact amount: the difference, also below 0. Only the take changes
+//   correction  I set the take to an exact amount: the difference, also below 0. Only the take changes,
+//           unless it has `cash`: then the difference comes off what I can spend, or goes back to it
 //   prep    what a prep step cost, "prep-<mission id>". The purchase took it off already, so this takes nothing
 //           off. With `pocket` I paid it from the savings, so it doesn't add to the take either; `back` then gives
 //           back what the purchase took, because the cut had taken that money before
@@ -1301,11 +1302,11 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, original, currency, rate, needsRate } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, cash, original, currency, rate, needsRate } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
     mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
-    heist: heist || undefined, pocket: pocket || undefined, back: back || undefined,
+    heist: heist || undefined, pocket: pocket || undefined, back: back || undefined, cash: cash || undefined,
     original: currency ? original : undefined, currency: currency || undefined, rate: currency ? rate || undefined : undefined, needsRate: needsRate || undefined,
   }));
 }
@@ -1320,7 +1321,7 @@ function saveMoney_(text) {
   if (!Array.isArray(changes)) return;
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
-    const { id, at, kind, amount, name, from, undone, heist, mission, pocket } = change || {};
+    const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash } = change || {};
     const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep)-[\w-]{1,70}$/) || [];
     if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
@@ -1335,7 +1336,7 @@ function saveMoney_(text) {
       // What the script counted itself, from a purchase or on payday, is more exact than the app's guess
       const saved = readMoney_(id, props.getProperty(MONEY + id));
       if (saved && !saved.undone && ['cut', 'prep'].includes(kind)) return;
-      putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 70), heist, mission: kind === 'prep' ? mission : null, pocket: kind === 'prep' && Boolean(pocket) });
+      putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 70), heist, mission: kind === 'prep' ? mission : null, pocket: kind === 'prep' && Boolean(pocket), cash: kind === 'correction' && Boolean(cash) });
       return;
     }
     const isDay = /^\d{4}-\d\d-\d\d$/.test(from) && !isNaN(Date.parse(from));

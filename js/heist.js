@@ -18,6 +18,9 @@ export const activeOf = (heists) => heists.find((h) => !h.over) || null;
 export const takeWorth = (e) => (e.undone || !PARTS.includes(e.kind) || e.pocket ? 0 : e.amount);
 export const takeOf = (entries, id) => ore(entries.filter((e) => e.heist === id).reduce((sum, e) => sum + takeWorth(e), 0));
 
+// The last thing that changed the take, for "Last change" on the board. The entries are in order.
+export const lastChange = (entries, id) => entries.findLast((e) => e.heist === id && !e.undone && PARTS.includes(e.kind)) || null;
+
 // The paydays after `after` and before `before`
 export function paydaysBetween(after, before) {
   const [year, month] = after.split('-').map(Number);
@@ -49,6 +52,7 @@ export function heistNow({ heist, entries, today, isDone = () => false }) {
   const steps = heist.steps.map((step) => ({ ...step, mission: stepMission(heist, step), isDone: Boolean(step.done) || isDone(stepMission(heist, step)) }));
   return {
     take, isHit, passed, next, steps, started,
+    latest: lastChange(entries, heist.id),
     part: Math.min(1, Math.max(0, take / heist.target)),
     percent: Math.max(0, Math.floor((take / heist.target) * 100)),
     daysLeft: Math.max(0, daysBetween(today, heist.deadline)),

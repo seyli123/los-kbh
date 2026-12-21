@@ -86,11 +86,13 @@ export const needsHeistScript = () => isLive() && Boolean(getCached()) && !Array
 export const cutOnPayday = (salary) => paydayCut({ heist: getHeist(), entries: getLog(), salary, spendable: getWallet().spendable, today: today() });
 export function fundHeist(payday, amount) { const { id } = getHeist(); note(`cut-${id}-${payday}`, { at: now(), kind: 'cut', amount, heist: id }); }
 export function addToTake(amount, name) { note(newId(), { at: now(), kind: 'extra', amount, name, heist: getHeist().id }); }
-export function correctTake(amount) {
-  const { id } = getHeist();
-  const difference = Math.round((amount - getTake(id)) * 100) / 100;
-  if (difference) note(newId(), { at: now(), kind: 'correction', amount: difference, heist: id });
+// "Correct it": how much more or less the take becomes. With `cash` that comes off what I can spend, or goes back to it.
+export const takeDifference = (amount) => Math.round((amount - getTake(getHeist().id)) * 100) / 100;
+export function correctTake(difference, { cash = false } = {}) {
+  if (difference) note(newId(), { at: now(), kind: 'correction', amount: difference, heist: getHeist().id, ...(cash && { cash: true }) });
 }
+// A correction that moved cash waits here, because the script is from before those. See sync.js.
+export const needsCorrectionScript = () => isLive() && !getCached()?.money?.movesCash && Object.values(getMoneyChanges()).some((e) => e.cash && !e.undone);
 
 // The step that a mission is, of the active heist, or null
 export const stepOf = (missionId) => getHeistNow()?.steps.find((step) => step.mission === missionId) || null;

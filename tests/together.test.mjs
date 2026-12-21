@@ -17,7 +17,7 @@ const { bossDay, bossNow, pardonOf } = await import('../js/boss.js');
 const { loadBoss, loadLog, loadMissions, wantedLevel } = await import('../js/missions.js');
 const { heat } = await import('../js/wanted.js');
 const { lastWeek, mondayOf, recapOf, starsOf } = await import('../js/recap.js');
-const { addSalary, cutOnPayday, getHeistNow, getHeists, getLog, getWallet, notePrep, setBalance, stepOf, undoEntry } = await import('../js/wallet.js');
+const { addSalary, addToTake, correctTake, cutOnPayday, getHeistNow, getHeists, getLog, getWallet, notePrep, needsCorrectionScript, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
 const { prepId } = await import('../js/heist.js');
 const { allDone, complete, openGame, undo } = await import('../js/store.js');
 const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, getDecisions, sync } = await import('../js/sync.js');
@@ -179,6 +179,32 @@ test('payday: the cut in the banner, in the take and off what I can spend', asyn
     assert.equal(getWallet().spendable, 17500, day);
     assert.equal(getHeistNow().take, 2500, day);
     assert.equal(getLog().filter((e) => e.kind === 'cut' && !e.undone).length, 1, day);
+  }
+});
+
+test('correcting the take moves the cash in every browser, and waits for a script that knows it', async () => {
+  for (const isOlder of [false, true]) {
+    const w = await planned();
+    const { get } = w.s;
+    // What Code.gs did before: no `movesCash`, and it didn't keep `cash`
+    if (isOlder) w.s.get = (p) => { const answer = get(p); if (answer.money) delete answer.money.movesCash; return answer; };
+    await w.sync();
+    w.at(MONDAY, '09:00'); addToTake(500, 'A lamp'); await w.sync();
+    w.at(MONDAY, '09:05'); correctTake(takeDifference(0), { cash: true }); await w.sync();
+    assert.deepEqual([getHeistNow().take, getWallet().spendable], [0, 9000], 'here at once');
+    assert.equal(needsCorrectionScript(), isOlder);
+    if (isOlder) {
+      assert.deepEqual(get().money.entries.filter((e) => e.kind === 'correction'), [], 'not sent, or the cash would be lost');
+      w.s.get = get; // the new version is there
+      await w.sync();
+    }
+    const { entries } = get().money;
+    assert.deepEqual(entries.filter((e) => e.kind === 'correction').map((e) => [e.amount, e.cash]), [[-500, true]]);
+    assert.equal(scriptTake(w.s, entries, HEIST.id), 0);
+    saved.delete('missions.money.v1'); // another browser only has the script's log
+    assert.deepEqual([getHeistNow().take, getWallet().spendable, needsCorrectionScript()], [0, 9000, false]);
+    undoEntry(getHeistNow().latest.id); await w.sync();
+    assert.deepEqual([getHeistNow().take, getWallet().spendable], [500, 8500], 'and Undo takes both back');
   }
 });
 

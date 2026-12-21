@@ -3,7 +3,7 @@ import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
 import { bossCard, bossInTown, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { SKIPPED, askAmount, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash } from './cash-screen.js';
+import { SKIPPED, askAmount, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, MAX_STARS, STATS, STAT_OF } from './config.js';
@@ -43,7 +43,8 @@ import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sy
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 import { heat, isBustedDue } from './wanted.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
-import { addSalary, addToTake, correctTake, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, undoEntry } from './wallet.js';
+import { addSalary, addToTake, correctTake, fundHeist, getHeistNow, getHeists, getLog, getWallet, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
+import { kr } from './money.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -239,7 +240,7 @@ function act(action, { step } = {}) {
   else if (action === 'cash-salary') enterAmount('salary');
   else if (action === 'cash-balance') enterAmount('balance');
   else if (action === 'cash-vault') enterAmount('vault');
-  else if (action === 'cash-undo') undoCash();
+  else if (action === 'cash-undo') undoLast(getWallet().latest);
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'heist') openBoard();
   else if (action === 'heist-close') closeBoard();
@@ -247,6 +248,7 @@ function act(action, { step } = {}) {
   else if (action === 'heist-add') enterTake('extra');
   else if (action === 'heist-correct') enterTake('take');
   else if (action === 'heist-fund') enterTake('cut');
+  else if (action === 'heist-undo') undoLast(getHeistNow()?.latest);
   else if (action === 'heist-step') tickStep(step);
   else if (action === 'arrival-undo') undoArrival();
   else if (action === 'cleared-nice') closeCleared();
@@ -282,9 +284,27 @@ async function enterTake(kind) {
   const answer = await askAmount(kind, { value: { take: now.take, cut: now.heist.cut || null }[kind] ?? null });
   if (answer === null) return;
   if (kind === 'extra') addToTake(answer.amount, answer.note);
-  else if (kind === 'take') correctTake(answer);
+  else if (kind === 'take') { if (!await correct(answer)) return; }
   else if (payday) fundHeist(payday, answer);
   afterCash();
+}
+
+// Whether the difference also goes back to what I can spend, or comes off it. Without a balance there is nothing to move.
+async function correct(amount) {
+  const difference = takeDifference(amount);
+  if (!difference) return false;
+  let cash = false;
+  if (getWallet().spendable !== null) {
+    const sum = kr(Math.abs(difference), { exact: true });
+    const fix = { label: 'No, just fix the number', value: 'fix' };
+    const choice = await askChoice(difference < 0
+      ? { title: `Put ${sum} back in spendable?`, text: `The take becomes ${kr(amount, { exact: true })}.`, buttons: [{ label: 'Yes, put it back', value: 'cash' }, fix] }
+      : { title: `Take ${sum} from spendable?`, text: `The take becomes ${kr(amount, { exact: true })}.`, buttons: [fix, { label: 'Yes', value: 'cash' }] });
+    if (choice === null) return false;
+    cash = choice === 'cash';
+  }
+  correctTake(difference, { cash });
+  return true;
 }
 
 // A step on the board is a mission, also when it isn't on the list yet.
@@ -334,8 +354,8 @@ function unpay(id) {
   showMissions();
 }
 
-function undoCash() {
-  const { latest } = getWallet();
+// "Last change … · Undo", on the Cash screen and on the heist board
+function undoLast(latest) {
   if (!latest) return;
   if (latest.kind === 'paid') { unpay(latest.id); return; }
   if (latest.kind === 'clear') { unclear(latest.id); return; }

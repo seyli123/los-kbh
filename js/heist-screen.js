@@ -1,15 +1,15 @@
 // Heists on the screen: the board, its card on the Cash screen, the strip on the Character tab, and the big moments
 // (TARGET HIT, HEIST COMPLETE, HEIST OVER). The sums are in heist.js; app.js does what the buttons say.
 import { canPlay, hush, playJingle } from './effects.js';
-import { momentOf } from './heist.js';
+import { momentOf, takeWorth } from './heist.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { kr } from './money.js';
+import { amountOf, kr, nameOf } from './money.js';
 import { skipButton } from './queue.js';
 import { read, write } from './storage.js';
 import { sunset } from './sunset.js';
 import { getCached, isLive } from './sync.js';
-import { cutOnPayday, getHeistNow, getHeists, getLog, needsHeistScript } from './wallet.js';
+import { cutOnPayday, getHeistNow, getHeists, getLog, needsCorrectionScript, needsHeistScript } from './wallet.js';
 
 const board = document.querySelector('#heist');
 const box = document.querySelector('#heist-moment');
@@ -98,6 +98,14 @@ const stepRow = (step) => html`<li><button type="button" class="heist-step ${ste
     ${step.estimate && html`<span class="heist-cost">≈ ${kr(step.estimate)}</span>`}
   </button></li>`;
 
+// What the last change did to the take, and to my cash when a correction moved some
+function lastLine(entry) {
+  const worth = takeWorth(entry);
+  const moved = entry.cash && ` · ${kr(Math.abs(worth), { exact: true })} ${worth < 0 ? 'back in' : 'from'} spendable`;
+  return html`<div class="cash-last heist-last"><p>Last change: ${nameOf(entry)} · ${worth ? `${worth > 0 ? '+' : ''}${kr(worth, { exact: true })}` : amountOf(entry)}${moved}</p>
+    <button type="button" class="move-quiet" data-act="heist-undo" aria-label="Undo: ${nameOf(entry)}">Undo</button></div>`;
+}
+
 function archive(heists) {
   const over = heists.filter((h) => h.over).reverse();
   return over.length > 0 && html`<h2 class="heist-more">Archive</h2>
@@ -118,10 +126,12 @@ export function refreshBoard() {
     </div>
     <div class="heist-in">
       ${needsHeistScript() && html`<p class="cash-note">Your script doesn’t know about heists yet, so this is only on this phone. Paste the newest Code.gs and deploy it as a new version.</p>`}
+      ${needsCorrectionScript() && html`<p class="cash-note">The cash of your correction is only on this phone until you paste the newest Code.gs and deploy it as a new version.</p>`}
       <section class="heist-panel">${now ? panel(now) : html`
         <p class="heist-empty">Pick something big, a target and a deadline. Every payday puts a cut in the take, and the prep steps become missions.</p>
         ${isLive() ? html`<button type="button" class="heist-go" data-act="heist-plan">Plan a heist</button>` : html`<p class="heist-empty">Connect your script to plan one.</p>`}`}
       </section>
+      ${now?.latest && lastLine(now.latest)}
       ${queue.length > 0 && html`<h2 class="heist-more">Next up</h2><ul class="heist-list">${queue.map((h) => html`<li><span>${h.name}</span><strong>${kr(h.target)}</strong><small>Before ${dayText(h.deadline)}</small></li>`)}</ul>`}
       ${archive(heists)}
     </div>

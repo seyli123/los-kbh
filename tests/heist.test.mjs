@@ -8,8 +8,8 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
-const { heistNow, momentOf, paydayCut, paydaysBetween, suggestCut, takeOf, weekHeist } = await import('../js/heist.js');
-const { changesBetween, isMinus, outgoing, overview } = await import('../js/money.js');
+const { heistNow, lastChange, momentOf, paydayCut, paydaysBetween, suggestCut, takeOf, weekHeist } = await import('../js/heist.js');
+const { amountOf, changesBetween, isMinus, outgoing, overview } = await import('../js/money.js');
 const { recapOf } = await import('../js/recap.js');
 const { getHeistChanges, noteHeist } = await import('../js/sync.js');
 const { openGame } = await import('../js/store.js');
@@ -166,14 +166,47 @@ test('the first salary ever, on payday, has the cut of that morning taken off', 
 test('add, correct and fund', () => {
   wallet.addToTake(500, 'Sold a lamp');
   assert.equal(wallet.getTake(HEIST.id), 500);
-  wallet.correctTake(420.5);
+  wallet.correctTake(wallet.takeDifference(420.5));
   assert.equal(wallet.getTake(HEIST.id), 420.5);
   assert.equal(wallet.getLog().find((e) => e.kind === 'correction').amount, -79.5);
-  wallet.correctTake(420.5);
+  wallet.correctTake(wallet.takeDifference(420.5));
   assert.equal(wallet.getLog().length, 2, 'nothing to correct');
   wallet.fundHeist('2026-12-23', 1000);
   wallet.fundHeist('2026-12-23', 1000);
   assert.equal(wallet.getTake(HEIST.id), 1420.5, 'one cut per payday');
+});
+
+test('correcting the take puts the money back in spendable, or takes it off, when I say so', () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T10:00:00Z') });
+  try {
+    const now = () => [wallet.getTake(HEIST.id), wallet.getWallet().spendable];
+    const step = (what) => { mock.timers.tick(1000); what(); return now(); };
+    const correct = (amount, options) => step(() => wallet.correctTake(wallet.takeDifference(amount), options));
+    assert.deepEqual(step(() => wallet.setBalance(5000)), [0, 5000]);
+    assert.deepEqual(step(() => wallet.addToTake(500, 'A lamp')), [500, 4500]);
+    assert.deepEqual(correct(0, { cash: true }), [0, 5000], 'the 500 is back');
+    const down = wallet.getHeistNow().latest;
+    assert.deepEqual([down.kind, down.amount, amountOf(down), isMinus(down), outgoing(down)], ['correction', -500, '500 kr', false, 0]);
+    assert.deepEqual(correct(800.5, { cash: true }), [800.5, 4199.5], 'up, from spendable');
+    const up = wallet.getHeistNow().latest;
+    assert.deepEqual([amountOf(up), isMinus(up), outgoing(up)], ['−800.50 kr', true, 0]);
+    assert.deepEqual(correct(300), [300, 4199.5], 'only the number');
+    assert.deepEqual(correct(1000), [1000, 4199.5]);
+    assert.equal(wallet.getWallet().latest.id, wallet.getHeistNow().latest.id, 'the same last change on both screens');
+    // One by one back, the take and spendable together. My balance isn't the heist's, so it stays
+    for (const back of [[300, 4199.5], [800.5, 4199.5], [0, 5000], [500, 4500], [0, 5000]]) assert.deepEqual(step(() => wallet.undoEntry(wallet.getHeistNow().latest.id)), back);
+    assert.equal(wallet.getHeistNow().latest, null);
+  } finally { mock.timers.reset(); }
+});
+
+test('the corrections that are in my log already only change the take, as before', () => {
+  const old = entry('correction', -500, '2026-12-14T09:00');
+  assert.equal(spendable(entry('extra', 500, '2026-12-14T08:00'), old), 4500);
+  assert.deepEqual([amountOf(old), isMinus(old)], ['−500 kr', false]);
+  assert.deepEqual(changesBetween([], [old]).deltas, []);
+  assert.deepEqual(changesBetween([], [{ ...old, cash: true }]).deltas, [500]);
+  const other = entry('extra', 5, '2026-12-14T10:00', { heist: 'other' });
+  assert.equal(lastChange([old, other, entry('buy', 9, '2026-12-14T11:00', { heist: undefined })], HEIST.id), old, 'only what is about this heist');
 });
 
 test('a step finished by hand counts what I guessed, and undoing takes it out', () => {

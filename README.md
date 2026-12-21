@@ -262,7 +262,7 @@ others are queued in the order I made them, and one that is over stays in the ar
   | --- | --- | --- |
   | `cut`, once per payday (`cut-<heist>-<payday>`) | yes | yes |
   | `extra`, from "+ Add to the take" | yes | yes |
-  | `correction`, from "Correct it": the difference | yes, also below 0 | no |
+  | `correction`, from "Correct it": the difference | yes, also below 0 | only with `cash`: the app asks "Put X kr back in spendable?" or "Take X kr from spendable?" |
   | `prep`, what a prep step cost (`prep-<mission id>`) | yes | no, its purchase did that |
   | `prep` with `pocket`: paid from the savings | no, it was in it | no. When a purchase took it off, it comes back (`back`) |
 
@@ -360,7 +360,7 @@ last day.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
     `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
-    `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`.
+    `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`. A `correction` with `cash` also moved spendable; `movesCash` in `money` says that this script keeps that.
   - `&heist={...}` saves one heist, and `{ id, gone: true }` removes it. `started`, `autoSince` and `over` are the script's.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.

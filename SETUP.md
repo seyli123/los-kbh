@@ -299,7 +299,7 @@ A heist is something big you save for. Update the script first, then go to **Mis
    **Paid from the savings pocket** is for what you pay with money that is already in the take.
 
 The heist is on the Character tab under the radio, and on the Cash screen under the vault. Tap it for the board, where you
-can add to the take or correct it. A second heist waits until the first is over. To stop one, remove it in the settings;
+can add to the take or correct it (it then asks if the difference goes back in your spendable cash). A second heist waits until the first is over. To stop one, remove it in the settings;
 what you put in stays off your spendable cash, so press **Correct it** on the Cash screen if you move it back.
 
 ## 3. Reminders, calendar, sleep, purchases, Revolut, messages and the 7:00 notification

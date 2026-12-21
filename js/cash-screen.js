@@ -214,10 +214,27 @@ const QUESTIONS = {
   salary: { title: 'Did your salary land?', text: 'Enter it, and your spendable cash starts again from there.', button: 'It’s payday' },
   balance: { title: 'What’s on Revolut and Danske?', text: 'Both balances together. Your spendable cash becomes this number.', button: 'Save' },
   extra: { title: 'Add to the take', text: 'It goes from your spendable cash to the heist.', button: 'Add it', note: 'What is it from? (optional)' },
-  take: { title: 'What’s the take now?', text: 'The take becomes exactly this. Your spendable cash stays the same.', button: 'Save' },
+  take: { title: 'What’s the take now?', text: 'The take becomes exactly this. Next, you choose what happens to your spendable cash.', button: 'Save' },
   cut: { title: 'Fund the heist', text: 'This payday’s cut. It goes from your spendable cash to the heist.', button: 'Fund it' },
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
+
+// Two buttons, the first one is the main one: { title, text, buttons: [{ label, value }] }. Resolves to the value, or null
+// when I close it.
+export function askChoice({ title: question, text, buttons }) {
+  closePrompt();
+  render(prompt, html`
+    <div class="prompt-in">
+      <h2 id="prompt-title">${question}</h2>
+      <p>${text}</p>
+      ${buttons.map(({ label }, i) => html`<button type="button" class="button ${i === 0 && 'primary'}" data-choice="${i}">${label}</button>`)}
+    </div>`);
+  prompt.hidden = false;
+  const all = [...prompt.querySelectorAll('[data-choice]')];
+  for (const button of all) button.addEventListener('click', () => closePrompt(buttons[Number(button.dataset.choice)].value));
+  all[0].focus({ preventScroll: true });
+  return new Promise((resolve) => { answer = resolve; });
+}
 
 // Resolves to the number, null when I close it, or SKIPPED. `value` is there to begin with. One with a note resolves to { amount, note }.
 const MORE_THAN_0 = ['salary', 'extra', 'cut'];

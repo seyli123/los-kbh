@@ -1657,6 +1657,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .heist-go:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
 .heist-correct { border: 2px solid #5a3a6b; background: #170d22; color: var(--text); }
 .heist-correct:active { opacity: .7; }
+.heist-last { margin: 10px 4px 0; }
 /* The second field of a question has normal letters */
 .prompt-in .prompt-note input { min-height: 48px; color: var(--text); font: 500 16px/1.4 Inter, sans-serif; letter-spacing: 0; }
 

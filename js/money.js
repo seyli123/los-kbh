@@ -66,9 +66,11 @@ function easterIn(year) {
 
 // A payment that cleared by itself only takes something off when a receipt did it (`charge`), see Code.gs.
 // What a heist's step cost was taken off by its purchase. Only `back` gives that back: I paid it from the savings, and
-// a cut had taken that money off before.
+// a cut had taken that money off before. "Correct it" on a heist moves the difference only with `cash`: what goes out of
+// the take comes back here, and the other way around.
 const isSpent = (entry) => SPENT.includes(entry.kind) || (entry.kind === 'clear' && Boolean(entry.charge));
-const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount : 0);
+const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount
+  : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
 // What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
 export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
@@ -148,7 +150,9 @@ export function nameOf(entry) {
   return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected' }[entry.kind]
     || entry.name || (entry.kind === 'extra' ? 'Heist' : 'Payment');
 }
-export const amountOf = (entry) => (entry.needsRate ? '−? kr' : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+// For a correction, what it did to my cash when it moved some, and else what it did to the take
+export const amountOf = (entry) => (entry.needsRate ? '−? kr' : entry.kind === 'correction' && entry.cash ? kr(-entry.amount, { exact: true })
+  : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
 // What a purchase abroad cost there: "€12.50", "$8.40", "£3" or "500 THB". Empty in kroner. The amount is in kroner
 // already, converted by the script (priced_ in Code.gs); `needsRate` is one that is still waiting for a rate.
 const SIGNS = { EUR: '€', USD: '$', GBP: '£' };
