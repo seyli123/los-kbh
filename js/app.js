@@ -733,11 +733,12 @@ function row(m) {
 
 /* ---------- Detail card ---------- */
 
+// Null when there is nothing to say: no address, and not something from home, the phone or online
 function gettingThere(m) {
   if (!hasLocation(m) && !m.atOffice) {
     if (m.travel?.departs && !m.address) return m.place ? 'Not on the map' : 'Not known yet';
     if (m.shift) return 'You’re home';
-    if (!m.address) return ['plans', 'appointment'].includes(m.category) && m.place !== 'Online' ? 'Not known yet' : 'From anywhere';
+    if (!m.address) return m.anywhere ? 'From anywhere' : null;
     return isLooking(m.address) ? 'Finding the place…' : 'Not on the map';
   }
   const spot = m.atOffice ? officeSpot() : m;
@@ -757,8 +758,11 @@ function facts(m) {
 
 function refreshTravel() {
   const selected = find(state.selectedId);
-  if (selected) $('#travel').textContent = gettingThere(selected);
+  const box = $('#travel');
+  if (selected && box) box.textContent = gettingThere(selected);
 }
+
+const travelBox = (text) => text && html`<div><span>Getting there</span><strong id="travel">${text}</strong></div>`;
 
 function openCard(id) {
   if (isPlace(id)) { openPlace(id); return; }
@@ -791,7 +795,7 @@ function openCard(id) {
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
     <div class="card-facts">
       ${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}
-      <div><span>Getting there</span><strong id="travel">${gettingThere(m)}</strong></div>
+      ${travelBox(gettingThere(m))}
     </div>
     ${(m.place || m.tip) && html`<div class="card-info">
       ${m.place && m.place !== whereIs(m) && html`<p class="card-place">${m.place}</p>`}

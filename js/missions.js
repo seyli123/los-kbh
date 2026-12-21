@@ -153,9 +153,10 @@ function normalise(original) {
   const atOffice = category === 'work' && !m.shift && isAtOffice(m, spot);
   const atHome = !atOffice && !m.address && !hasLocation(m) && !m.travel?.departs;
   // That doesn't say where it happens: only some of it is really at home, and a match or a holiday has no place at all.
+  const anywhere = atHome && (m.place === 'Online' || isDoneAtHome(m, category)); // at home, on the phone or online
   const noPlace = atOffice ? 'At the office' : !atHome ? null : ['plans', 'appointment'].includes(category) ? 'No place yet'
-    : isDoneAtHome(m, category) ? 'At home' : null;
-  const mission = { ...m, ...spot, ...(atOffice && { lat: null, lng: null }), atHome, atOffice, place: m.place || noPlace, id, ids, category, chapter, cold, reward };
+    : anywhere ? 'At home' : null;
+  const mission = { ...m, ...spot, ...(atOffice && { lat: null, lng: null }), atHome, anywhere, atOffice, place: m.place || noPlace, id, ids, category, chapter, cold, reward };
   return { ...mission, ...leaveBy(mission) };
 }
 

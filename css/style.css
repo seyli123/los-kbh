@@ -1397,15 +1397,16 @@ p.settings-hint { font-size: 13px; }
 .sh-top { position: relative; flex: none; display: flex; align-items: center; gap: 4px; padding: 6px var(--gutter) 0; margin-left: -8px; }
 /* What doesn't fit fades out at the edge. The padding is as high as the fade, so the last row gets clear of it. */
 .sh-in {
-  --fade: 22px;
+  --fade: 22px; container-type: size;
   position: relative; flex: 1; min-height: 0; padding: 4px var(--gutter) var(--fade); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
   -webkit-mask-image: linear-gradient(transparent, #000 4px calc(100% - var(--fade)), transparent); mask-image: linear-gradient(transparent, #000 4px calc(100% - var(--fade)), transparent);
 }
 .sh-back { flex: none; width: 44px; height: 44px; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 3px rgb(0 0 0 / .6)); }
 .sh-title { font: italic 400 40px/1 var(--display); letter-spacing: .01em; text-transform: uppercase; color: #fff; text-shadow: 0 2px 0 #000, 0 0 16px rgb(255 92 157 / .5); }
 .sh-dial {
-  /* As big as leaves room for the five rows, from 812 px high. Below that, the menu scrolls. */
-  container-type: inline-size; position: relative; width: clamp(150px, 100dvh - 583px - env(safe-area-inset-top) - env(safe-area-inset-bottom), 220px); margin: 0 auto; filter: drop-shadow(0 0 16px color-mix(in srgb, var(--pink) 55%, transparent));
+  /* As big as leaves room for the five rows (322px) in the part that scrolls, whatever is above and below it. In the home
+     screen app the page begins under the status bar, so the insets and 100dvh don't tell. Too low for them, it scrolls. */
+  container-type: inline-size; position: relative; width: clamp(130px, 100cqh - 322px, 220px); margin: 0 auto; filter: drop-shadow(0 0 16px color-mix(in srgb, var(--pink) 55%, transparent));
 }
 .sh-dial-svg { display: block; width: 100%; height: auto; }
 .sh-dial-hours { font: 400 15px/1 var(--display); text-anchor: middle; dominant-baseline: central; }

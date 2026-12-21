@@ -90,6 +90,9 @@ test('only what is really done at home or on the phone says "At home"', () => {
     for (const title of Object.keys(atHome)) assert.deepEqual([find(title).place, whenWhere(find(title))], ['At home', 'Any time today · At home'], title);
     for (const title of Object.keys(nowhere)) assert.deepEqual([find(title).place, whenWhere(find(title))], [null, find(title).time || 'Any time today'], title);
     for (const title of Object.keys(unknown)) assert.equal(whenWhere(find(title)), 'Any time today · No place yet', title);
+    // "From anywhere" on the card is only for those too
+    for (const title of Object.keys(atHome)) assert.equal(find(title).anywhere, true, title);
+    for (const m of loadMissions().filter((x) => !(x.title in atHome))) assert.equal(m.anywhere, false, m.title);
     // Only the label: on the map they are all still in the safehouse
     assert.equal(inSafehouse(missions).length, missions.length);
   });
