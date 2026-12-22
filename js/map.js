@@ -47,7 +47,8 @@ async function loadLibrary() {
 }
 
 // `onOpen(spot)`: it now opens there instead of on `start`, with null for Copenhagen. Not when I pan it.
-export async function createMap(container, { start, onBlip, onBackground, onOpen }) {
+// `onPan()`: I moved the map myself.
+export async function createMap(container, { start, onBlip, onBackground, onOpen, onPan = () => {} }) {
   const maplibregl = await loadLibrary();
   const map = new maplibregl.Map({
     container,
@@ -81,9 +82,11 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let top = HEADER_HEIGHT; // the header, with the search under it
   let goal = null;         // where the route on the map goes: { line, to, covered, from }
   let pin = null;          // its marker, when it's a place without a blip
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
   let hasMoved = false;    // once I pan the map, stop recentring it for me
 
-  map.on('dragstart', () => { hasMoved = true; });
+  map.on('dragstart', () => { hasMoved = true; onPan(); });
+  map.on('zoomstart', ({ originalEvent }) => { if (originalEvent) onPan(); });
   map.on('click', onBackground);
 
   const lngLat = (p) => [p.lng, p.lat];
@@ -112,6 +115,15 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     element.innerHTML = '<svg width="38" height="46" viewBox="0 0 38 46" aria-hidden="true"><path d="M19 44C13 35 4 28 4 18a15 15 0 0 1 30 0c0 10-9 17-15 26z" fill="#ff2e88" stroke="#000" stroke-width="2.5"/><circle cx="19" cy="18" r="6" fill="#fff" stroke="#000" stroke-width="2"/></svg>';
     pin = new maplibregl.Marker({ element, anchor: 'bottom' }).setLngLat(lngLat(goal.to)).addTo(map);
   }
+  function show(next) {
+    const isPinned = goal && next && goal.to === next.to;
+    goal = next;
+    if (!isPinned) drawPin();
+    for (const [id, { element }] of blips) element.classList.toggle('selected', id === (goal ? goal.to.missionId : selected?.id));
+    drawRoute();
+    drawWaypoint();
+  }
+
   // All of the route, or me and the place, above the sheet
   function frameRoute() {
     const points = goal.line || [goal.from && lngLat(goal.from), lngLat(goal.to)].filter(Boolean);
@@ -238,13 +250,21 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     showRoute(next) {
       const isSame = goal && next && goal.to === next.to && goal.line === next.line && goal.covered === next.covered;
       if (isSame || (!goal && !next)) return;
-      const isPinned = goal && next && goal.to === next.to;
-      goal = next;
-      if (!isPinned) drawPin();
-      for (const [id, { element }] of blips) element.classList.toggle('selected', id === (goal ? goal.to.missionId : selected?.id));
-      drawRoute();
-      drawWaypoint();
+      show(next);
       if (goal) { hasMoved = true; frameRoute(); }
+    },
+
+    // The GPS: its line, without moving the map
+    ride({ line, to }) { hasMoved = true; show({ line, to, covered: 0 }); },
+    // Me at `y` pixels from the top, with my direction up. The next position comes in about a second, so until then it glides there.
+    follow({ lat, lng, bearing, zoom, y }) {
+      const offset = [0, y - container.clientHeight / 2];
+      map.easeTo({ center: [lng, lat], bearing, zoom, offset, duration: still.matches ? 0 : 1000, easing: (t) => t });
+    },
+    endRide() {
+      show(null);
+      map.stop();
+      map.jumpTo({ bearing: 0 });
     },
 
     setReach(spot) {
@@ -266,6 +286,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       meMarker.setLngLat(lngLat(me));
       if (me.heading !== null) meMarker.setRotation(me.heading);
       drawWaypoint();
+      if (goal) return;
       if (firstFix && selected) frameSelected();
       else if (firstFix && !hasMoved) { map.easeTo({ center: lngLat(me), offset: middle(covered), duration: 0 }); onOpen(me); }
     },

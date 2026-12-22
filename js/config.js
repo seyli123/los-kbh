@@ -292,6 +292,20 @@ export const ROUTES = {
   timeoutMs: 15000,
 };
 
+// The GPS (gps.js)
+export const GPS = {
+  accuracyM: 35,       // a position that is less exact doesn't count
+  offRouteM: 40,       // further from the line than this...
+  offRouteFixes: 3,    // ...so many times in a row: a new route
+  newRouteMs: 15000,   // at most once in this time
+  thereM: 40,          // "You're there", for a place that isn't a mission. Missions have ARRIVAL.nearM
+  stopM: 400,          // a mission this close to the rest of the route can be a stop
+  mostStops: 3,        // to offer on one trip, because each costs a request
+  zoom: { bike: 17, walk: 17.4, car: 16.2 },
+  keepMinutes: 60,     // after iOS closed the app, I can go on within this time
+  demoSpeed: 3,        // the demo rides by itself, this much faster than I would
+};
+
 // The daily boss (boss.js): Code.gs picks it at `from` (BOSS_FROM), and it can be beaten until `until` (BOSS_UNTIL).
 // A test compares them. Beating it gives CHARACTER.perBoss Respect and takes `pardon` wanted stars off for that day.
 export const BOSS = { from: '07:00', until: '22:00', pardon: 1 };

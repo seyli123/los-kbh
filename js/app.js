@@ -17,6 +17,8 @@ import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
 import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from './invites.js';
 import { createMap } from './map.js';
+import { unfinishedTrip, forgetTrip } from './gps.js';
+import { endGps, isRiding, redrawRide, rideFix, rideWasPanned, startGps, useGps } from './gps-screen.js';
 import { firstUpcoming, leaveInText, minutesToLeave, nextMissions } from './next.js';
 import { hideUndo, offerUndo, renderNext, useNextCard } from './next-card.js';
 import { isMakeOpen, askMission, closeMake } from './made-screen.js';
@@ -182,6 +184,7 @@ function showStars(level) {
 
 function setTab(tab) {
   closeRoute();
+  if (isRiding()) return;
   if (tab === state.tab) {
     if (tab === 'map') { closeCard(); leaveNext(); map?.recenter(); }
     else $(`#${tab}-view`).scrollTo({ top: 0, behavior: 'smooth' });
@@ -551,7 +554,7 @@ const queue = createQueue([
   {
     // The salary that I just entered, here or in another browser
     id: 'payday', quiet: true, due: () => (landedSalary() ? [`payday-${landedSalary().id}`] : []), isOpen: isPaydayOpen, close: hidePayday,
-    canShow: () => !document.hidden && !isAsking() && !isOnTop() && !isToasting(), show: celebrate,
+    canShow: () => !document.hidden && !isAsking() && !isOnTop() && !isToasting() && !isRiding(), show: celebrate,
   },
   {
     id: 'salary', isOpen: () => state.askingSalary, close: () => closePrompt(SKIPPED), canShow: canAsk,
@@ -787,6 +790,7 @@ function refreshTravel() {
 const travelBox = (text) => text && html`<div><span>Getting there</span><strong id="travel">${text}</strong></div>`;
 
 function openCard(id) {
+  if (isRiding()) return;
   closeRoute(); // never two at once
   if (isPlace(id)) { openPlace(id); return; }
   if (id.startsWith(OFFERS)) { openInvites(loadInvites().filter((invite) => offerBlipId(invite) === id)); return; }
@@ -943,7 +947,7 @@ function openLocationHelp() {
 
 // Nothing is open or on its way over the screen, so something can be asked.
 const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isOnTop() && !isWheelOpen() && !isSearchOpen()
-  && !isRouteOpen() && !isMakeOpen()   && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
+  && !isRouteOpen() && !isMakeOpen() && !isRiding()   && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
 const isFree = () => isClear() && !document.hidden;
 
 // When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
@@ -1024,7 +1028,7 @@ function toggle(id, { arrived = false } = {}) {
   if (wasBeaten && !isBeaten(m)) remove(bossSeenKey()); // beaten again, it shows again
   if (wasDone) { hideBanner(); hideArrival(); hideUndo(); }
   // Instead of MISSION PASSED, also when I arrived. After what still has to show from opening the app
-  else if (isBoss && isBeaten(m)) { if (queue.isWaiting()) goOn(); else showBossDefeated(); }
+  else if (isBoss && isBeaten(m) && !isRiding()) { if (queue.isWaiting()) goOn(); else showBossDefeated(); }
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
   else showBanner('Mission passed', m.title, raisedStat(m, statsBefore));
 }
@@ -1174,7 +1178,51 @@ useRoutes({
   from: () => state.me, map: () => map, make: makeMission,
   locate: () => { closeRoute(); openLocationCard(); },
   settings: () => changeSettings({ at: 'map-settings' }),
-  closed: () => { hideBanner(); map?.recenter(); goOn(); },
+  start: startTrip,
+  closed: () => { map?.recenter(); goOn(); },
+});
+
+/* ---------- The GPS, see gps.js and gps-screen.js ---------- */
+
+const RIDE_INFO_KEY = 'missions.rideInfo.v1'; // I've read what it can't do
+
+async function startTrip(options) {
+  if (!read(RIDE_INFO_KEY)) {
+    const answer = await askChoice({
+      title: 'Before you ride', text: 'Set it before you go, and don’t tap while you’re moving. Keep the app open and the screen on: an iPhone web app can’t navigate with the screen locked.',
+      buttons: [{ label: 'Got it, start', value: 'start' }, { label: 'Not now', value: null }],
+    });
+    if (answer !== 'start') return;
+    write(RIDE_INFO_KEY, true);
+  }
+  closeRoute({ isStarting: true });
+  hideUndo();
+  startGps(options);
+  if (state.me && state.meIsFresh) rideFix(state.me);
+  if (read(LOCATION_KEY) === 'yes') startLocation(); // now with only new positions
+}
+// After iOS closed the app on the way
+async function offerTrip() {
+  const kept = unfinishedTrip();
+  if (!kept) return;
+  if (kept.route.isDemo && isLive()) { forgetTrip(); return; } // I connected my own missions since
+  const answer = await askChoice({ title: 'Go on with your trip?', text: `You were on your way to ${kept.to.name}.`, buttons: [{ label: 'Continue', value: 'go' }, { label: 'End it', value: 'end' }] });
+  if (answer !== 'go') { forgetTrip(); goOn(); return; }
+  if (state.tab !== 'map') setTab('map');
+  closeCard();
+  startTrip(kept);
+}
+useGps({
+  map: () => map,
+  // Riding past a mission doesn't finish it: only where I'm going, and a stop I added.
+  places: (me) => { const all = placesToGo(state.missions, me).filter(({ mission }) => !mission.shift); return all.map((place) => ({ ...place, isThere: arrivedAt([place], me) === place.mission })); },
+  arrived: (id, place) => { if (id) toggle(id, { arrived: true }); else showBanner('You’re there', place.name); },
+  ended: () => {
+    if (read(LOCATION_KEY) === 'yes' && !document.hidden) startLocation(); // as before
+    map?.recenter();
+    showMissions();
+    goOn();
+  },
 });
 
 let shownBlips = [];
@@ -1232,7 +1280,7 @@ function showReach() {
 // After every position, and whenever the list changes or something can have closed.
 function noticeArrival() {
   const places = showReach();
-  if (!places || document.hidden || queue.isWaiting()) return;
+  if (!places || document.hidden || queue.isWaiting() || isRiding()) return;
   const there = arrivedAt(places, state.me);
   // With its own card open I'm on my way to it. Another card, or a question, can be finished first.
   const isOpen = there && state.selectedId === there.id && settings.hidden && !isAsking() && !arrival.classList.contains('show') && !banner.classList.contains('show');
@@ -1440,7 +1488,7 @@ app.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
   if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSearchOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
-  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMakeOpen()) closeMake(); else if (isRouteOpen()) closeRoute(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMakeOpen()) closeMake(); else if (isRiding()) endGps(); else if (isRouteOpen()) closeRoute(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Scrolled, the header folds into the slim bar with the stats (character-screen.js, style.css).
@@ -1455,13 +1503,14 @@ function startLocation() {
     if (state.locationOff) { state.locationOff = false; renderPill(); }
     saveLastPosition(position);
     map?.setMe(position);
+    rideFix(position);
     if (noticeOffice(position)) showMissions(); else noticeArrival();
     refreshTravel();
   }, (error) => {
     // A timeout just means the fix is slow; only a refusal (or no GPS) is "off".
     if (!error || error.code === error.PERMISSION_DENIED) { state.locationOff = true; renderPill(); noticeArrival(); }
     refreshTravel();
-  });
+  }, { isRiding: isRiding() });
 }
 
 // The map is the heavy part; the rest of the app works without it.
@@ -1477,6 +1526,7 @@ async function loadMap() {
       start: getLastPosition(),
       onBlip: openCard,
       onBackground: closeCard,
+      onPan: rideWasPanned,
       onOpen: (spot) => { state.mapAt = spot; renderMapTitle(); },
     });
   } catch (error) {
@@ -1491,6 +1541,7 @@ async function loadMap() {
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();
   redrawRoute();
+  redrawRide();
   noticeArrival();
 }
 
@@ -1524,6 +1575,7 @@ async function start() {
   if (read(LOCATION_KEY) === 'yes') startLocation();
   else if (read(LOCATION_KEY) === 'no') { state.locationOff = true; renderPill(); }
   else explainLocation();
+  if (!firstRun) offerTrip();
   recoverNight(); // a night that the app didn't see end
   if (!firstRun) syncNow(); // connecting has just done that
   if (!isLive() || firstRun) { state.ready = true; goOn(); } // the demo has no sync to wait for

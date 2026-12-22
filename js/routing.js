@@ -31,7 +31,7 @@ export function routeFrom(answer, mode) {
     .filter((step) => i === 0 || step.type !== DEPART) // leaving a stop isn't a turn
     .map((step) => ({
       type: step.type, at: Math.min(line.length - 1, Math.max(0, Number(step.way_points?.[0]) || 0)), name: !step.name || step.name === '-' ? '' : String(step.name),
-      ...(step.type === GOAL && i < segments.length - 1 && { isStop: true }),
+      ...(Number(step.exit_number) > 0 && { exit: Number(step.exit_number) }), ...(step.type === GOAL && i < segments.length - 1 && { isStop: true }),
     })));
   // Without a distance, they are the same place: there is nothing to do.
   return { mode, meters: Number(summary.distance) || 0, seconds: Number(summary.duration) || 0, line, steps };

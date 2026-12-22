@@ -3,7 +3,7 @@
 import { ROUTES } from './config.js';
 import { DEMO_ROUTES } from './demo-route.js';
 import { distanceKm } from './geo.js';
-import { askRoute } from './routing.js';
+import { askRoute, RouteError } from './routing.js';
 import { read, write } from './storage.js';
 import { isLive } from './sync.js';
 
@@ -22,10 +22,16 @@ export const DEMO_START = { lng: DEMO_ROUTES.bike.line[0][0], lat: DEMO_ROUTES.b
 // Its haircut has a ready-made route, from its safehouse
 export const isDemoRoute = (to) => !isLive() && distanceKm(to, { lat: endLat, lng: endLng }) < 0.03;
 function demoRoute(mode, via) {
+  if (via && mode === 'car') throw new RouteError('none'); // the ready-made detour is for a bike and on foot
   const { meters, seconds, line, steps } = mode === 'car' ? DEMO_ROUTES.car : via ? DEMO_ROUTES.stop : DEMO_ROUTES.bike;
+  const turns = steps.map(([type, at, name]) => ({ type, at, name }));
+  if (via && mode !== 'car') { // a mission of the demo next to that line
+    const far = ([x, y]) => distanceKm({ lat: y, lng: x }, via);
+    const at = line.reduce((best, point, i) => (far(point) < far(line[best]) ? i : best), 0);
+    turns.splice(turns.findIndex((step) => step.at >= at), 0, { type: 10, at, name: '', isStop: true });
+  }
   return {
-    mode, meters, line, isDemo: true, seconds: mode === 'walk' ? Math.round(meters / (WALK_KMH / 3.6)) : seconds,
-    steps: steps.map(([type, at, name]) => ({ type, at, name })),
+    mode, meters, line, isDemo: true, steps: turns, seconds: mode === 'walk' ? Math.round(meters / (WALK_KMH / 3.6)) : seconds,
   };
 }
 

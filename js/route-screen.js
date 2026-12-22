@@ -25,7 +25,7 @@ const PROBLEMS = {
   far: { title: 'Too far for one route', text: 'Try another way to go, or open it in Maps.', isOnlyThis: true },
 };
 
-let hooks = {};   // { from(), map(), make(place), locate(), settings(), closed() }
+let hooks = {};   // { from(), map(), make(place), locate(), settings(), start({ to, mode, route }), closed() }
 let place = null; // where it goes: { name, area, lat, lng, missionId, isMine, icon, color }
 let mode = 'bike';
 let found = {};   // mode -> { route } or { problem }
@@ -46,12 +46,13 @@ export function openRoute(to) {
   sheet.focus({ preventScroll: true });
   load();
 }
-export function closeRoute() {
+export function closeRoute({ isStarting = false } = {}) {
   if (!isRouteOpen()) return;
   stop();
   place = null;
   sheet.inert = true;
   app.classList.remove('route-open');
+  if (isStarting) return; // the GPS keeps the line
   hooks.map()?.showRoute(null);
   hooks.closed();
 }
@@ -115,6 +116,7 @@ function draw() {
           ${trouble.link && html`<a href="${trouble.link[0]}" target="_blank" rel="noreferrer">${trouble.link[1]}</a>`}
           ${trouble.action && html`<button type="button" data-route="${trouble.action}">${trouble.label}</button>`}</p>`}</div>`
       : html`<p class="route-line">${route ? html`<b>${distanceText(route.meters)}</b> · arrive <b>${arrivalTime(route.seconds)}</b>${note && ` · ${note}`}` : 'Finding a route…'}</p>`}
+    ${!trouble && html`<button type="button" class="next-go route-go" data-route="start" ${raw(route ? '' : 'disabled')}>${svg('navigate', 19, 2.4)}Start GPS</button>`}
     <div class="route-more">
       <a href="${mapsLink(place)}" target="_blank" rel="noreferrer">Open in Maps</a>
       ${!place.missionId && !place.isMine && html`<button type="button" data-route="make">${svg('plus', 16, 2.8)}Make it a mission</button>`}
@@ -142,6 +144,7 @@ sheet.addEventListener('click', (event) => {
   if (name) choose(name);
   else if (action === 'close') closeRoute();
   else if (action === 'make') hooks.make(place);
+  else if (action === 'start') { const { route } = found[mode] || {}; if (route) hooks.start({ to: place, mode, route }); }
   else if (action === 'locate') hooks.locate();
   else if (action === 'settings') hooks.settings();
   else if (action === 'retry') retryRoute();

@@ -4,17 +4,18 @@ import { TRAVEL } from './config.js';
 // Calls onPosition({lat, lng, heading, accuracy}) on every fix; heading is null when standing still,
 // and accuracy is in metres.
 // Returns a function that stops it.
-export function watchPosition(onPosition, onError) {
+// `isRiding`: with the GPS on, never one from before.
+export function watchPosition(onPosition, onError, { isRiding = false } = {}) {
   if (!navigator.geolocation) { onError(); return () => {}; }
   const id = navigator.geolocation.watchPosition(
     ({ coords }) => onPosition({
       lat: coords.latitude,
       lng: coords.longitude,
-      heading: Number.isFinite(coords.heading) ? coords.heading : null,
+      heading: Number.isFinite(coords.heading) && coords.heading >= 0 ? coords.heading : null,
       accuracy: Number.isFinite(coords.accuracy) ? coords.accuracy : null,
     }),
     (error) => onError(error),
-    { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+    { enableHighAccuracy: true, maximumAge: isRiding ? 0 : 10000, timeout: 20000 },
   );
   return () => navigator.geolocation.clearWatch(id);
 }

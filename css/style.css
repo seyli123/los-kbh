@@ -1988,6 +1988,63 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
   #make input { padding: 0 10px; font-size: 16px; }
 }
 
+/* ---------- The GPS (gps-screen.js) ---------- */
+
+.route-go { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; border-radius: 14px; font: 400 21px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.route-go:disabled { opacity: .45; cursor: default; }
+#ride { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+#ride[hidden] { display: none; }
+/* Full screen: only the map and the trip. What wants to open waits (isClear in app.js). */
+.gps-on :is(.hud, .tabs, #trip, #pill, #gps, #next, #next-undo, #search-pill, #police), .gps-on .map-shade { display: none; }
+.gps-on .blip:not(.selected) { opacity: .55; pointer-events: none; }
+.gps-on .blip.selected { pointer-events: none; }
+.gps-on .blip:is(.faded, .invite, .landmark) { visibility: hidden; }
+/* A stop that completes: under the turn, and small enough to stay above my arrow */
+.gps-on #arrival { place-items: start center; padding: calc(env(safe-area-inset-top) + 142px) 10px 0; }
+.gps-on .arrival-in { gap: 0; max-width: none; padding: 9px 14px 6px; border: 1.5px solid #000; border-radius: 16px; background: #170d22; box-shadow: 0 0 0 1.5px #6dff9a; }
+.gps-on .arrival-in :is(.arrival-head, .arrival-reward) { display: none; }
+.gps-on:has(#arrival.show) :is(.ride-says, .ride-stop) { visibility: hidden; }
+.gps-on .arrival-in strong { font-size: 21px; }
+
+.gps-on:not(.gps-panned) .me { visibility: hidden; } /* .ride-me is me, so the arrow stands still and the map moves */
+.gps-on .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 172px); }
+.ride-top { position: absolute; inset: calc(env(safe-area-inset-top) + 8px) 10px auto; display: grid; gap: 8px; justify-items: center; }
+.ride-turn { width: 100%; min-height: 104px; display: flex; align-items: center; gap: 14px; padding: 12px; border: 1.5px solid #000; border-radius: 20px; background: #0b0612; box-shadow: 0 0 0 1.5px #ff2e88, 0 6px 22px rgb(0 0 0 / .6); pointer-events: auto; }
+.ride-arrow { flex: none; width: 78px; height: 78px; display: grid; place-items: center; border-radius: 15px; background: #ff2e88; color: #fff; }
+.ride-arrow.mirror .icon { scale: -1 1; }
+.ride-turn p { flex: 1; min-width: 0; }
+.ride-turn b { display: block; color: #fff; font: 400 50px/1.02 var(--display); letter-spacing: .01em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.ride-turn p span { display: -webkit-box; overflow: hidden; color: #fff; font: 400 23px/1.16 var(--display); letter-spacing: .02em; text-transform: uppercase; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ride-says span { display: block; padding: 0 15px; border: 1.5px solid #000; border-radius: 17px; background: #ffd23d; color: #1a0610; font-size: 14px; font-weight: 700; line-height: 31px; }
+.ride-stop:empty, .ride-says:empty { display: none; }
+.ride-stop { width: 100%; display: flex; align-items: center; gap: 4px; padding: 4px 2px 4px 14px; border: 1.5px solid #000; border-radius: 16px; background: #170d22; box-shadow: 0 0 0 1.5px #ffd23d, 0 6px 18px rgb(0 0 0 / .5); pointer-events: auto; }
+.ride-stop p { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ride-stop p span { white-space: nowrap; }
+.ride-add { min-height: 48px; padding: 0 12px; color: #ffd23d; font: 400 19px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.ride-skip { width: 44px; height: 48px; display: grid; place-items: center; color: var(--muted); }
+.ride-me { position: absolute; top: var(--me, 60%); left: 50%; width: 62px; height: 62px; translate: -50% -50%; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .7)); }
+.ride-me[hidden] { display: none; }
+.ride-center { position: absolute; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 196px); min-height: 48px; display: none; align-items: center; gap: 8px; padding: 0 17px; border: 1.5px solid #000; border-radius: 24px; background: #fff; color: #14091f; font-size: 15px; font-weight: 700; box-shadow: 0 5px 16px rgb(0 0 0 / .5); pointer-events: auto; }
+.gps-panned .ride-center { display: flex; }
+.ride-bottom { position: absolute; inset: auto 10px calc(env(safe-area-inset-bottom) * .6 + 10px); padding: 11px 15px 12px; border: 1.5px solid #000; border-radius: 20px; background: #0b0612; box-shadow: 0 0 0 1.5px #ff2e88, 0 -4px 22px rgb(0 0 0 / .5); outline: 0; pointer-events: auto; }
+.ride-left { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ride-left b { color: var(--money); font: 400 38px/1.1 var(--display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ride-left span { color: #fff; font-size: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ride-to { display: flex; align-items: center; gap: 8px; color: #d9cfe8; font-size: 15px; font-weight: 600; }
+.ride-to .icon { flex: none; color: #ff5c9d; }
+.ride-to span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ride-buttons { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 7px; }
+.ride-buttons a { min-height: 50px; display: flex; align-items: center; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ride-end { min-width: 132px; min-height: 52px; border: 2px solid #000; border-radius: 14px; background: #e0202f; color: #fff; font: 400 23px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; box-shadow: 2px 2px 0 #000; }
+.ride-end:active { translate: 2px 2px; box-shadow: none; }
+@media (max-height: 600px) {
+  .ride-turn, .gps-on .ride-turn { min-height: 88px; padding: 9px; }
+  .gps-on #arrival { padding-top: calc(env(safe-area-inset-top) + 126px); }
+  .ride-arrow { width: 68px; height: 68px; }
+  .ride-turn b { font-size: 42px; }
+  .ride-turn p span { font-size: 20px; }
+}
+
 /* Make it a mission: near the top, above the keyboard */
 #make { position: absolute; inset: 0; z-index: 8; display: grid; align-items: start; padding: calc(env(safe-area-inset-top) + 40px) 14px 0; background: rgb(8 5 14 / .78); }
 #make[hidden] { display: none; }
