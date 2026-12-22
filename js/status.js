@@ -10,7 +10,7 @@ export const TROUBLE = {
 };
 const LABELS = { retry: 'Retry', settings: 'Settings', map: 'Retry', location: 'Turn on' };
 // `day` is the last one that my old key works, see newKey in Code.gs.
-const oldKeyEnds = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+export const oldKeyEnds = (day) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 const withLabel = (text, action) => ({ text, action, label: LABELS[action] });
 
 // The most important thing to say, or null: { text, action, label }. `now` has:

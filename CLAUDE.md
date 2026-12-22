@@ -52,6 +52,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: more of Revolut's notifications ("You spent", "Payment updated"), a balance per currency, "Fix your … payment" that clears in more cases | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: a failed payment under more than one name | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | The radio when Spotify is asleep on the iPhone | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
+| The settings as a pause menu with a page per subject | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -526,6 +527,27 @@ Real purchases were missing from the owner's cash, because only "Paid X at Y" co
   of new emails, or an old purchase could clear the wrong one), a receipt from another address (`isFrom_`), and a monthly payment that was
   declined and paid 6 to 14 days later, which came off twice (`REPAID_DAYS`).
 - **The owner's own notifications don't belong in this repo,** also not their amounts.
+
+## The settings as a pause menu (22 December 2026)
+
+`js/settings-screen.js` is the menu and what all pages share, and each page has its own file (`js/settings-<page>.js`). How a page
+looks to it is at the top of `js/settings-parts.js`. The owner approved mockups, but they weren't in the Codespace, only the description.
+
+- **Two kinds of pages.** ME, CASH, HEISTS and CONNECTION have `state` and `save`: Save shows when `state` differs from when the
+  form was drawn. The others save at once and call `says('Saved')`. A page never touches what another one saves; a test checks the files.
+- **After Save the page stays open** (my call): the address is then looked up, and the page shows whether it was found. `onSaved` syncs at once.
+- **What is compared is what the page was drawn with,** not what is there by now, so a sync in the meantime isn't undone. A payment
+  or a heist that another browser added while the page was open stays.
+- **Errors:** throw a `FieldError(field, text)` and it shows under that field. One about no field stands above Save.
+- **`changeSettings({ at })`** opens a page: `me`, `cash`, `heists`, `map`, `radio`, `safehouse`, `looks` or `connection`. Back then closes the
+  settings, and what I came from is still behind the page (`.direct`). In HTML it's `data-settings="cash"`. The pill and the notice about the key
+  open CONNECTION. Don't use app.js's own names in here (`data-act`, `data-open`, `data-go`, `data-close`): it hears those taps too.
+- **The keyboard:** `fit` makes `#settings` end above it with `visualViewport`, and `reveal` scrolls the field in sight. Not `scrollIntoView`,
+  because that can move `#app`.
+- **In the demo** CASH and HEISTS show the demo's, without fields, and CONNECTION always has Connect. What I save on ME waits until I connect.
+- **"Forget this connection" asks once more.** Images still go to Drive when the settings close.
+- **RADIO:** the handle uses pointer events, swiping away touch events. The up and down buttons are only for VoiceOver and a keyboard (`.hear-only`).
+- **"Trip"** was in the owner's list of links into the settings, but nothing about a trip ever linked there.
 
 ## The clean-up (21 December 2026)
 
@@ -1261,6 +1283,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**The settings as a pause menu:** the owner tests it. Not tried on an iPhone: the real keyboard with Save on top of it, dragging and swiping stations,
+swiping back from the edge (iOS has its own gesture there after a visit to Spotify's login), and VoiceOver.
+
 **Spotify asleep:** the owner tests it. Not tried for real: what Spotify answers for a sleeping iPhone, whether it's in the devices list
 within 10 seconds of coming back, the `spotify:playlist:` link from the home screen app, and Play there on a freshly opened Spotify.
 
@@ -1511,6 +1536,10 @@ same one can give an old frame as its screenshot.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.
+
+The settings were checked in WebKit at 390×797 and 320×568 with the real `Code.gs`, `xvfb-run` and a stand-in for `visualViewport`: every page (change, save,
+discard, keep editing, an error, and what changed in `localStorage` and in the script), the keyboard on CASH and HEISTS, stations, the key,
+every link into them, first run and the demo. Playwright's WebKit crashes there without `headless: false`.
 
 ## Original brief
 

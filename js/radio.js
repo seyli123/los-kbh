@@ -37,6 +37,21 @@ export function moveUp(stations, id) {
   [list[i - 1], list[i]] = [list[i], list[i - 1]];
   return list;
 }
+export const moveDown = (stations, id) => { const next = stations[stations.findIndex((s) => s.id === id) + 1]; return next && stations.some((s) => s.id === id) ? moveUp(stations, next.id) : stations; };
+// Dragged to place `to`, counted from 0
+export function moveTo(stations, id, to) {
+  const station = stations.find((s) => s.id === id);
+  if (!station) return stations;
+  const list = removeStation(stations, id);
+  list.splice(Math.max(0, Math.min(list.length, to)), 0, station);
+  return list;
+}
+// A playlist in the place of a station, named after it
+export function swapStation(stations, id, playlist) {
+  if (stations.some((s) => s.id === playlist.id)) return stations;
+  const [added] = addStation([], playlist);
+  return stations.map((s) => (s.id === id ? added : s));
+}
 // A name I typed, or the playlist's in capitals when I empty it
 export const renameStation = (stations, id, name) => stations.map((s) => (s.id === id ? { ...s, name: name.trim().slice(0, 30) || defaultName(s.playlist) } : s));
 

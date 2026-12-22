@@ -41,7 +41,7 @@ import {
   byChapter, canWait, countdown, countLeft, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadBoss, loadMissions, lookupOf, mapLine, mapTitle, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, opensAt, tripCities, tripAt, tripOn, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { choosePlace, findPlace, isLooking, lookUpMissing } from './places.js';
-import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
+import { openSettings, refreshSettings, syncedText } from './settings-screen.js';
 import { TROUBLE, notice, pill } from './status.js';
 import { read, remove, write } from './storage.js';
 import { sampleMissions } from './sample-data.js';
@@ -226,8 +226,8 @@ function renderPill() {
 
 function act(action, { step } = {}) {
   if (action === 'retry') syncNow();
-  else if (action === 'settings') changeSettings();
-  else if (action === 'radio-settings') changeSettings({ at: 'radio-settings' });
+  else if (action === 'settings') changeSettings({ at: 'connection' }); // the key
+  else if (action === 'radio-settings') changeSettings({ at: 'radio' });
   else if (action === 'map') loadMap();
   else if (action === 'location') openLocationCard();
   else if (action === 'locate') {
@@ -255,7 +255,7 @@ function act(action, { step } = {}) {
   else if (action === 'prompt-close') closePrompt();
   else if (action === 'heist') openBoard();
   else if (action === 'heist-close') closeBoard();
-  else if (action === 'heist-plan') changeSettings({ at: 'heist-settings' });
+  else if (action === 'heist-plan') changeSettings({ at: 'heists' });
   else if (action === 'heist-add') enterTake('extra');
   else if (action === 'heist-correct') enterTake('take');
   else if (action === 'heist-fund') enterTake('cut');
@@ -702,8 +702,7 @@ function refreshSynced() {
   // At 17:00, "Clock in" can be finished.
   const locked = card.querySelector('.locked');
   if (locked && find(state.selectedId) && !isLocked(find(state.selectedId))) openCard(state.selectedId);
-  const inSettings = settings.querySelector('[data-synced]');
-  if (inSettings) inSettings.textContent = syncedText();
+  refreshSettings();
 }
 const refreshSky = () => { if (state.tab === 'character') showSky(); };
 // At 11:00, 15:00, 22:00 and midnight the meal changes, and Energy with it.
@@ -1331,7 +1330,7 @@ useRoutes({
   from: () => state.me, map: () => map, make: makeMission,
   way: (place, mode) => { const m = place.missionId && find(place.missionId); return m ? wayToMission(m, { mode, from: state.me }) : wayTo({ from: state.me, spot: place, mode, trip: tripAt(place) }); },
   locate: () => { closeRoute(); openLocationCard(); },
-  settings: () => changeSettings({ at: 'map-settings' }),
+  settings: () => changeSettings({ at: 'map' }),
   start: startTrip,
   closed: () => { map?.recenter(); refreshNext(); goOn(); }, // with the times of the routes
 });
@@ -1512,13 +1511,13 @@ function findPlaces() {
   const addresses = () => [...tripCities(), homeLookup(), officeLookup(), ...state.missions.filter((m) => !isDone(m.id)).map((m) => (hasLocation(m) ? null : m.lookup)),
     ...loadInvites().map((invite) => lookupOf(invite, invite.date))].filter(Boolean);
   lookUpMissing(addresses, (address) => {
-    refreshPlaces();
+    refreshSettings();
     showMissions();
     const selected = find(state.selectedId);
     // The open card gets its area and route as soon as its place is found, or "Find the place" when it isn't.
     if (selected && selected.lookup === address) openCard(selected.id);
     else refreshTravel();
-  }).then(() => { refreshTravel(); refreshPlaces(); });
+  }).then(() => { refreshTravel(); refreshSettings(); });
 }
 
 async function syncNow() {
@@ -1526,6 +1525,7 @@ async function syncNow() {
   state.syncing = true;
   renderStory();
   renderPill();
+  refreshSettings();
   const slowTimer = setTimeout(() => { state.slow = true; renderStory(); renderPill(); }, SLOW_AFTER);
   try {
     const result = await sync();
@@ -1540,12 +1540,20 @@ async function syncNow() {
   state.syncing = false;
   state.slow = false;
   showMissions();
+  refreshSettings();
   state.ready = true;
   goOn();
 }
 
+// What only this file knows, for the menu
+const settingsNow = () => ({ problem: state.offline ? 'offline' : state.syncProblem, syncing: state.syncing });
+// Saved on a page, and the settings stay open: the new address is looked up, and everything is sent.
+function settingsSaved() {
+  showMissions();
+  syncNow();
+}
 async function changeSettings(options) {
-  const changed = await openSettings(options);
+  const changed = await openSettings({ ...options, now: settingsNow, onSaved: settingsSaved });
   startRadio(); // Spotify, or its stations, may have changed
   retryRoute(); // with the key for the routes
   if (!changed) return;
@@ -1642,7 +1650,7 @@ app.addEventListener('click', (event) => {
   else if (clearId) unclear(clearId);
   else if (target.dataset.unbill) answerBill(target.dataset.unbill, 'no');
   else if (action) act(action, target.dataset);
-  else if ('settings' in target.dataset) changeSettings();
+  else if ('settings' in target.dataset) changeSettings({ at: target.dataset.settings || null }); // a page, or the menu
   else closeCard();
 });
 document.addEventListener('keydown', (event) => {
@@ -1764,7 +1772,7 @@ async function start() {
   comeBack(); // iOS can restart the app while I'm in Spotify
   if (connected !== null && !firstRun) {
     setTab('character');
-    changeSettings({ at: 'radio-settings', says: connected ? '' : 'Spotify didn’t connect. Check the Client ID and the Redirect URI, and try again.' });
+    changeSettings({ at: 'radio', says: connected ? '' : 'Spotify didn’t connect. Check the Client ID and the Redirect URI, and try again.' });
   }
 }
 

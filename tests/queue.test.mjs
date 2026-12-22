@@ -113,7 +113,7 @@ test('every endless animation waits while nobody can see it', () => {
 
 test('timers that repeat go through every.js, except the ones that end by themselves or work at night', () => {
   const allowed = { 'every.js': 1, 'radio.js': 1, 'night.js': 2, 'tones.js': 1 };
-  for (const file of ['app', 'safehouse-screen', 'settings-screen', 'recap-screen', 'effects', 'boss-screen', 'heist-screen', 'offers', 'cleared', 'wanted-screen', 'radio-screen', 'tapes-screen', 'update', 'map', 'images']) {
+  for (const file of ['app', 'safehouse-screen', ...['screen', 'menu', 'me', 'cash', 'heists', 'map', 'radio', 'safehouse', 'looks', 'connection', 'first', 'parts'].map((name) => `settings-${name}`), 'recap-screen', 'effects', 'boss-screen', 'heist-screen', 'offers', 'cleared', 'wanted-screen', 'radio-screen', 'tapes-screen', 'update', 'map', 'images']) {
     assert.ok(!read(`js/${file}.js`).includes('setInterval('), `${file}.js`);
   }
   for (const [file, most] of Object.entries(allowed)) assert.ok(read(`js/${file}`).split('setInterval(').length - 1 <= most, file);

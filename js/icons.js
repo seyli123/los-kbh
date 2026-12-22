@@ -51,6 +51,10 @@ const PATHS = {
   flag: '<path d="M5 21V4"/><path d="M5 4h14l-3.5 4.5L19 13H5"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   question: '<path d="M8.6 8.4a3.5 3.5 0 0 1 6.8 1.1c0 2.4-3.4 3.1-3.4 5.3"/><path d="M12 19h.01"/>',
+  // The settings: Lucide's link and grip lines, and `back` the other way
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  grip: '<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>',
+  forward: '<path d="m9 18 6-6-6-6"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   dash: '<path d="M5 12h14"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',

@@ -85,11 +85,13 @@ node tools/stamp.mjs
 | `js/geo.js` | My position and travel time estimates |
 | `js/ways.js` | How I get around: at home, on a trip and for one mission, and when to leave with it |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
-| `js/settings-screen.js` | The screen for that connection, or the demo |
+| `js/settings-screen.js`, `js/settings-menu.js` | The settings: the pause menu, sliding pages, Save and "Save changes?"; and the words of the menu's rows |
+| `js/settings-me.js`, `-cash`, `-heists`, `-map`, `-radio`, `-safehouse`, `-looks`, `-connection` | One page each. `js/settings-parts.js` says how a page looks |
+| `js/settings-first.js` | "Get connected", the first time the app opens |
 | `js/store.js` | Finished missions in this browser, separate for the demo and real life, and what each counts for |
 | `js/status.js` | What the pill under the header and the notice above the list say |
 | `js/update.js`, `sw.js` | Opening without internet, and switching to a new version |
-| `js/swipe.js` | Pulling the card down to close it |
+| `js/swipe.js` | Pulling the card down to close it, and swiping a page away from the left edge |
 | `js/storage.js` | `localStorage` as JSON |
 | `js/html.js` | Templates that escape every value (mission text will come from emails) |
 | `js/icons.js` | Icons |

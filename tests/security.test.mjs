@@ -68,9 +68,11 @@ test('escapes every value, also in lists and attributes', () => {
 });
 
 test('the key is not in the HTML of the settings', () => {
-  const code = read('js/settings-screen.js');
-  assert.doesNotMatch(code, /value="\$\{[^}]*key/);
-  assert.match(code, /form\.key\.value = /);
+  const pages = scripts.filter((file) => file.startsWith('js/settings-'));
+  assert.ok(pages.length > 10);
+  for (const file of pages) assert.doesNotMatch(read(file), /value="\$\{[^}]*key/i, file);
+  assert.match(read('js/settings-connection.js'), /form\.elements\.key\.value = /);
+  assert.match(read('js/settings-map.js'), /form\.elements\.routeKey\.value = /);
 });
 
 test('nothing private in this repo', () => {

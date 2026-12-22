@@ -88,16 +88,21 @@ never put it in this repo.
 
 1. Get the second address onto your phone, for example with a note to yourself.
 2. Open the app. The first time, it asks for the address. After that, it's under
-   **Missions → Settings**, at the bottom of the list.
+   **Missions → Settings** (at the bottom of the list) **→ Connection**.
 3. Paste the whole address in the first field and leave the key empty. The app takes the
    key out of it. Press **Connect**.
 4. Delete the note, also from **Recently Deleted**.
 
 Fill in your **Home address** too, with the postcode. It puts your safehouse on the map, where
 bills and everything else without a place wait for you. You can do this later under
-**Settings**, which also tells you if the address was found.
+**Settings → Me**, which also tells you if the address was found.
 
-The settings also have your **Office address**, **My job**, your **Character name** and the images, see
+The settings are a pause menu with a page per subject: Me, Cash, Heists, Map, Radio, Safehouse, Looks and Connection. An orange
+dot means that a page needs attention. A page with a **Save** button shows it as soon as you change something; the others save at
+once. Go back with the round button, or swipe from the left edge. **Switch to the demo** is at the bottom of the menu; **Connect my
+own game** is there in the demo.
+
+**Settings → Me** also has your **Office address**, **My job** and your **Character name**, and **Settings → Looks** the images, see
 "Your character" below.
 
 Your real game starts fresh. The demo keeps its own.
@@ -140,7 +145,7 @@ Do this once in a while, or when somebody may have seen the key.
    keeps working for **7 days**, so nothing stops.
 2. Copy the new one from **Project Settings → Script Properties → KEY**, and get it onto your phone.
 3. Put it in all of these:
-   - **The app**, in each browser you use: **Missions → Settings → Secret key**, then **Save**. You can
+   - **The app**, in each browser you use: **Missions → Settings → Connection → Secret key**, then **Save**. You can
      also paste the whole address with `?key=` in the first field.
    - **Missions Sync**, **Missions Sleep**, **Missions Purchase**, **Missions Revolut** and **Missions Messages** (each
      app's automation): tap the URL and replace what comes after `?key=`. Do this
@@ -177,7 +182,7 @@ old version of the script at its own address.
 - Your emails stay in Google. The script keeps only the errands it found, in its own
   Script Properties. A friend's first name can be part of one, as in "Dinner with Alex".
 - Your home address is in your phone's browser and in the script (Script Properties →
-  `HOME`), never in this repo. To delete it, empty the field in the settings and save.
+  `HOME`), never in this repo. To delete it, empty the field in **Settings → Me** and save.
 - To find a place on the map, also your home, your phone sends its address to
   [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
@@ -195,7 +200,7 @@ old version of the script at its own address.
   `money:` entry for each purchase, salary and change of your savings. They are forgotten after about 70
   days, when they no longer count. Your heists are there as `heist:`, and what you put in one is kept until it's over. `checkSetup` never shows an amount.
 - Your phone's browser keeps the script's address, the key, your addresses, your cash, your character's name
-  and images, the last list and the places it found. **Forget this connection** in the settings removes them.
+  and images, the last list and the places it found. **Settings → Connection → Forget this connection** (tap it twice) removes them.
 
 ### Flights, trips and places
 
@@ -207,10 +212,10 @@ old version of the script at its own address.
 
 ### Your character
 
-Everything here is optional, under **Missions → Settings**.
+Everything here is optional, under **Missions → Settings**: the first three on the page **Me**, the images on **Looks**.
 
 - **Office address**, with the postcode. It puts your office on the map, in a muted colour. Tap it to see
-  when your next shift is. If the address can't be found, the settings say so in red. Every working day has a "Clock in" mission that pays after
+  when your next shift is. If the address can't be found, the menu says so in orange, and the page in red. Every working day has a "Clock in" mission that pays after
   17:00. It's at home, until you open the app near the office between 7:00 and 18:00. Then it's at the
   office for the rest of the day. The app can't see where you are while it's closed.
 - **Character name**, shown under the portrait.
@@ -308,7 +313,7 @@ A heist is something big you save for. Update the script first, then go to **Mis
    **Paid from the savings pocket** is for what you pay with money that is already in the take.
 
 The heist is on the Character tab under the radio, and on the Cash screen under the vault. Tap it for the board, where you
-can add to the take or correct it (it then asks if the difference goes back in your spendable cash). A second heist waits until the first is over. To stop one, remove it in the settings;
+can add to the take or correct it (it then asks if the difference goes back in your spendable cash). A second heist waits until the first is over. To stop one, remove it in **Settings → Heists** (tap twice, then **Save**);
 what you put in stays off your spendable cash, so press **Correct it** on the Cash screen if you move it back.
 
 ## 3. Reminders, calendar, sleep, purchases, Revolut, messages and the 7:00 notification
@@ -847,12 +852,13 @@ iPhone: no server, no secret, and nothing goes through the Apps Script.
 
 ### Connect it
 
-1. In the app, open **Settings** (at the end of the Missions list) and scroll to **Radio**.
+1. In the app, open **Settings** (at the end of the Missions list) **→ Radio**.
 2. Paste the Client ID, and tap **Connect Spotify**.
 3. Spotify asks you to log in and to allow the app to see and control what you play, and to see your
-   playlists. Tap **Agree**. You come back to the app, in the settings.
-4. Under **Radio**, tap **Add** next to up to 7 playlists. They're the stations of the wheel, in that order;
-   ↑ moves one up. Tap a station's name to change it, like `NØRREBRO NIGHTS`. RADIO OFF is always the last.
+   playlists. Tap **Agree**. You come back to the app, on that page.
+4. Under **Swap one in**, search your playlists and tap up to 7. They're the stations of the wheel, in that order. With 7, the
+   next one you tap asks which station it replaces. Drag a station by its **≡** to move it, tap its name to change it, like
+   `NØRREBRO NIGHTS`, and swipe it to the left or tap **✕** to remove it. RADIO OFF is always the last.
 
 The Client ID and Spotify's tokens are saved on this iPhone only, like the script's key. **Disconnect Spotify**
 removes the tokens. To take the app's access away completely, go to your Spotify account's
@@ -878,7 +884,7 @@ removes the tokens. To take the app's access away completely, go to your Spotify
   **Connect Spotify** again.
 - **"INVALID_CLIENT: Invalid redirect URI"** on Spotify's page: the same, the Redirect URI.
 - **Reconnect** on the radio row: Spotify stopped taking the app's tokens, for instance after you removed it
-  under Manage apps. Open the settings and connect again.
+  under Manage apps. Tap it, or open **Settings → Radio**, and connect again.
 - **Spotify's login opens outside the app** (in Safari, or in the Spotify app) and doesn't come back: finish the
   login there, then open the app from the home screen and tap **Connect Spotify** again. The home screen app and
   Safari don't share what they saved, so the login has to start and end in the home screen app.

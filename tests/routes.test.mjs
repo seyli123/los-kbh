@@ -146,7 +146,7 @@ test('the key stays on the phone', () => {
   const root = new URL('../js/', import.meta.url);
   for (const file of readdirSync(root)) {
     const code = readFileSync(new URL(file, root), 'utf8');
-    if (!['routing.js', 'settings-screen.js'].includes(file)) assert.doesNotMatch(code, /routeKey|missions\.routes\.v1/, file);
+    if (!['routing.js', 'settings-map.js', 'settings-menu.js'].includes(file)) assert.doesNotMatch(code, /routeKey|missions\.routes\.v1/, file);
   }
   assert.doesNotMatch(readFileSync(new URL('routing.js', root), 'utf8'), /console\./);
   setRouteKey(' ');

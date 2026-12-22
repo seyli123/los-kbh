@@ -206,7 +206,7 @@ function renderScreen(w, synced) {
       ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span>${original(w.latest)}</p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
       <h2 class="cash-head">${title('this-months-missions', 'This month’s missions', 'title-s')}</h2>
       ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
-        : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings>Add your monthly payments</button>`}</p>`}
+        : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings="cash">Add your monthly payments</button>`}</p>`}
       <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
       ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
         <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}${entry.pays && ` · ${entry.pays} payment`}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`)}</ul>`

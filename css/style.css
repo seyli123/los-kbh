@@ -828,10 +828,80 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
   position: absolute;
   inset: 0;
   z-index: 7;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--bg);
+  overflow: hidden;
+  overflow: clip; /* a page that slides in can't make it scroll */
+  background: linear-gradient(#3a1260, #8c2070 150px, #55154f 260px, #1b0a24 470px, #0d0a14 640px);
 }
+#settings.direct { background: none; } /* a page over where I came from */
+.set-menu, .set-first { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+.set-menu::-webkit-scrollbar { display: none; }
+.set-menu[hidden] { display: none; }
+.set-menu { padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 12px); }
+.set-first { background: var(--bg); }
+.set-sky { position: absolute; top: env(safe-area-inset-top); left: 0; width: 213px; height: 146px; filter: drop-shadow(0 0 26px rgb(255 92 157 / .6)); }
+.set-sun { display: block; width: 100%; height: 100%; }
+.set-head { position: relative; display: grid; align-content: end; height: 146px; padding: 0 var(--gutter) 12px; }
+.set-head .title { filter: drop-shadow(0 2px 6px rgb(0 0 0 / .5)); }
+.set-round { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgb(0 0 0 / .5); color: #fff; }
+.set-head .set-round { position: absolute; top: 14px; right: var(--gutter); }
+.set-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 var(--gutter); background: var(--pink); color: #1a0610; }
+.set-bar h2 { font: 400 20px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; }
+.set-bar span { font-size: 13px; font-weight: 700; }
+.set-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; margin-top: 3px; padding: 0 var(--gutter);
+  background: rgb(10 5 18 / .8); color: #fff; text-align: left;
+}
+.set-row > .icon { color: var(--pink); }
+.set-row > .icon:last-child { color: var(--muted); }
+.set-row-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.set-row b { font: 400 21px/1.05 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.set-row small { overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.set-row.wrong small { color: var(--orange); }
+.set-row.wrong small::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #ff8a3c; }
+.set-row:is(.last, :active) { background: #fff; color: #0a0514; }
+.set-row:is(.last, :active) > .icon { color: #d11a63; }
+.set-row:is(.last, :active) > .icon:last-child { color: #0a0514; }
+.set-row:is(.last, :active) small { color: #55495f; }
+.set-row:is(.last, :active).wrong small { color: #a84300; }
+.set-row:focus-visible { outline-offset: -4px; }
+.set-row:is(.last, :active):focus-visible { outline-color: #d11a63; }
+.set-link { display: block; width: 100%; min-height: 48px; margin-top: 4px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* A page: the top, the part that scrolls, and Save. So Save always stands on the bottom, or on the keyboard (settings-screen.js). */
+.set-page { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: linear-gradient(#3a1048, #1b0a24 130px, #0d0a14 320px); }
+.set-top { flex: none; display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 10px) var(--gutter) 8px; margin-left: -6px; }
+.keyboard .set-top { padding-top: 6px; }
+.set-top h1 { flex: none; font: 400 36px/1.1 var(--display); letter-spacing: .02em; text-transform: uppercase; outline: none; text-shadow: 0 2px 0 #000; }
+.set-status { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1.25; text-align: right; overflow-wrap: anywhere; }
+.set-status.wrong { color: var(--orange); }
+.set-status.saved { color: var(--cash); }
+.set-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.set-scroll .settings-in { padding: 10px var(--gutter) calc(env(safe-area-inset-bottom) + 24px); }
+.set-save { flex: none; display: grid; gap: 8px; padding: 10px var(--gutter) calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--border); background: #160c1f; }
+.set-save:not(:has(.button:not([hidden]), .settings-problem:not(:empty))) { display: none; }
+.set-page:has(.set-save .button:not([hidden])) .settings-in { padding-bottom: 24px; }
+.set-save .button[hidden] { display: none; }
+.keyboard .set-save { padding: 6px var(--gutter); }
+.keyboard .set-save .button { min-height: 46px; }
+.set-sub { margin-top: 6px; font: 400 20px/1.1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+.set-sub:first-child { margin-top: 0; }
+.set-list li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.set-list b { min-width: 0; overflow-wrap: anywhere; }
+.set-list span { flex: none; color: var(--muted); font-size: 13px; }
+.settings-in [aria-invalid="true"] { border-color: var(--red); }
+.settings-hint a { color: var(--text); }
+.settings-hint .icon { display: inline; vertical-align: -2px; }
+/* "Save changes?", and which station goes */
+.set-ask { position: absolute; inset: 0; z-index: 2; display: grid; align-items: end; padding: 12px 12px calc(env(safe-area-inset-bottom) + 12px); background: rgb(5 2 10 / .72); }
+.set-ask > div { display: flex; flex-direction: column; gap: 10px; min-height: 0; max-height: 100%; padding: 18px 16px 14px; border: 2px solid #000; border-radius: 18px; background: #241030; box-shadow: 0 0 0 1px #ff2e88; }
+.set-ask h2 { font: 400 26px/1.1 var(--display); letter-spacing: .02em; text-transform: uppercase; }
+.set-ask p { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.set-ask-buttons { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; }
+.set-pick { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 10px; text-align: left; }
+.set-pick b { width: 18px; font: 400 18px/1 var(--display); color: var(--pink); text-align: center; }
+.set-pick span:not(.cover-none) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-pick img { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+
 .settings-in {
   display: grid;
   grid-template-columns: minmax(0, 1fr); /* never wider than the screen, also with a long name on one line */
@@ -840,8 +910,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 }
 .settings-top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
 .settings-top h1 { font: 400 32px/1.1 var(--display); text-transform: uppercase; }
-.settings-intro, .settings-synced { color: var(--muted); }
-.settings-synced { font-size: 13px; }
+.settings-intro { color: var(--muted); }
 .settings-in label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
 .settings-in input {
   width: 100%;
@@ -854,14 +923,17 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
   font: 500 16px/1.4 Inter, sans-serif; /* below 16px, iOS zooms in on the field */
 }
 .settings-in input::placeholder { color: var(--muted); opacity: .7; }
-.settings-costs { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0; border: 0; }
-.settings-costs legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
-.settings-costs .button { width: 100%; }
 [data-costs] { display: grid; gap: 8px; }
 [data-costs]:empty { display: none; }
 .cost-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 112px 32px; align-items: center; gap: 6px; }
 .settings-in .cost-row :is(input, select) { padding: 0 10px; }
 .settings-in select { width: 100%; min-height: 48px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); font: 500 16px/1.4 Inter, sans-serif; }
+@media (max-width: 350px) { /* the name on a line of its own */
+  .cost-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; }
+  .cost-row > [data-cost-name] { grid-column: 1 / 3; }
+  .cost-row > button { grid-column: 3; grid-row: 1; }
+  .settings-in .heist-step-row input[type="date"]:not([type="checkbox"]) { padding: 0 4px; }
+}
 .cost-row button { min-height: 44px; display: grid; place-items: center; color: var(--muted); }
 .settings-images { min-width: 0; padding: 0; border: 0; }
 .settings-images legend { padding: 0; font-size: 13px; font-weight: 600; }
@@ -1266,17 +1338,28 @@ p.settings-hint { font-size: 13px; }
 @keyframes record-spin { to { transform: rotate(360deg); } }
 @keyframes eq { from { height: 3px; } to { height: 11px; } }
 
-/* The Radio section in the settings */
-.radio-settings .settings-hint a { color: var(--text); }
-.station-list, .playlist-list { margin: 8px 0 0; padding: 0; list-style: none; }
-.station-row, .playlist-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.station-row img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #24152f; }
-.station-row input { flex: 1; min-width: 0; font: 400 16px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
-.station-row button, .playlist-row button { flex: none; min-width: 44px; height: 44px; color: var(--muted); }
+/* Settings → RADIO */
+.station-list, .playlist-list { margin: 0; padding: 0; list-style: none; }
+.station-row { position: relative; border-bottom: 1px solid var(--border); overflow: hidden; }
+.dragging .station-row { overflow: visible; transition: transform .16s; }
+.station-row.dragged { z-index: 1; transition: none !important; }
+.station-row.dragged .station-in { background: #3a1a4a; box-shadow: 0 6px 20px rgb(0 0 0 / .6); }
+.station-row:has(> .station-in[style*="translateX(-"]) { background: linear-gradient(90deg, transparent 40%, #5a1a2c); }
+.station-row.going { background: #b3203a !important; }
+.station-in { display: flex; align-items: center; gap: 9px; height: 58px; }
+.station-in[style*="translateX(-"] { background: #1b0a24; }
+.station-number { flex: none; width: 16px; color: var(--pink); font: 400 20px/1 var(--display); text-align: center; }
+.station-in img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #24152f; }
+.settings-in .station-in input { flex: 1; min-width: 0; min-height: 44px; padding: 0 4px; border-color: transparent; background: none; font: 400 17px/1.2 var(--display); letter-spacing: .04em; text-overflow: ellipsis; text-transform: uppercase; }
+.settings-in .station-in input:focus { padding: 0 10px; border-color: var(--border); background: var(--card); }
+.station-in button { flex: none; display: grid; place-items: center; width: 40px; height: 44px; color: var(--muted); }
+.station-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; margin-right: -8px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* Not on the screen, but VoiceOver has them. A keyboard shows them. */
+.hear-only:not(:focus-visible) { position: absolute; width: 1px !important; height: 1px !important; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.playlist-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; border-bottom: 1px solid var(--border); text-align: left; }
 .playlist-row span:not(.cover-none) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.playlist-row button { color: var(--pink); font-weight: 700; }
-.playlist-row button:disabled { color: var(--star-off); }
-.station-gap { flex: none; width: 44px; }
+.playlist-row b { flex: none; color: var(--pink); font-size: 14px; }
+.settings-in input[type="search"] { -webkit-appearance: none; appearance: none; }
 
 /* ---------- The daily boss (boss-screen.js) ---------- */
 
