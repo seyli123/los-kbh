@@ -1,5 +1,6 @@
 // The next mission, for the card at the bottom of the map: the order, when to leave, and what comes after today.
 // Only rules, so it's easy to test. next-card.js draws it.
+import { fold } from './abroad.js';
 import { NEXT } from './config.js';
 import { transitMinutes, travelMinutes } from './geo.js';
 import { byChapter, countdown, hasLocation, isDueToday, whenWhere } from './missions.js';
@@ -48,6 +49,12 @@ export function isEarly(m, now = new Date()) {
 export function leavingFirst(list, minutesOf) {
   const leaving = list.find((m) => { const minutes = minutesOf(m); return minutes !== null && minutes <= NEXT.leaveMinutes; }) || null;
   return { list: leaving ? [leaving, ...list.filter((m) => m !== leaving)] : list, leaving };
+}
+
+// The title on the small card. On a trip "Concert in Lisbon" is "Concert", because the map says where I am.
+export function shortTitle(title, trip) {
+  const [, start, end] = (trip?.isNow && title.match(/^(.*\S)\s+in\s+(\S.*?)[\s.!]*$/iu)) || [];
+  return start && fold(end) === fold(trip.place) ? start : title;
 }
 
 // The small line on the card: "18:00 · Next", "Anytime", "3 days overdue", "Today's boss"

@@ -6,7 +6,7 @@ import { distanceKm } from './geo.js';
 /* ---------- Comparing words ---------- */
 
 const LETTERS = { œ: 'oe', æ: 'ae', ø: 'o', ß: 'ss', ł: 'l', đ: 'd', ı: 'i' };
-// "Hôtel De ville" is "hotel de ville"
+// "Café Du théâtre" is "cafe du theatre"
 export const fold = (text) => String(text ?? '').toLowerCase().replace(/[œæøßłđı]/g, (c) => LETTERS[c])
   .normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\d]+/gu, ' ').trim();
 
@@ -80,7 +80,7 @@ const countryNames = (code) => {
 // Whether the text is the trip's city: "Lyon", "Aarhus C", "Paris 8e"
 const isCityName = (text, { names, isArea }) => !isArea && names.some((name) => fold(text) === name || (fold(text).startsWith(`${name} `) && /^(\p{L}{1,2}|\d{1,2}(e|er|eme)?)$/u.test(fold(text).slice(name.length + 1))));
 
-// "Hôtel de Ville de Lyon" and "Lyon Hôtel de Ville" to "hotel de ville"
+// "Mairie de Lyon" and "Lyon Mairie" to "mairie"
 function bare(name, { names, isArea }) {
   let text = fold(name);
   if (!isArea) {

@@ -39,6 +39,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Three fixes for trips: another postcode, the map opening at home, "Find the place" | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Small fixes for the Map tab: no recentre button, a dark header, titles on two lines, the Done outline | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
@@ -71,6 +72,9 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 
 ## Rules
 
+- **Never use names from the owner's real events** (places, streets, cities, titles) in code, comments, tests, docs or commit messages. The owner
+  asked for this on 22 December 2026, after a street name got into a comment. Make up one of the same shape, and before each commit search the
+  whole repo for every name in the owner's message.
 - **This repo is public.** Never commit secrets, the Apps Script URL, the key, real
   missions, or personal data (email addresses, home or office address, the owner's employer, names from
   emails, the character and skyline images, amounts of real money, who or what the owner pays every month). Also not what the owner's appointments, trips or days are like.
@@ -633,13 +637,13 @@ A payment with a day came off as `fix` and again as the purchase. `README.md` ha
 `README.md` ("The map" and "Trips") has the rules and the numbers. The owner approved mockups, but they weren't in the Codespace, only the
 description in the request.
 
-- **The small card** (`js/next-card.js`): `--next` is the height of the card in front with its space, and the round buttons, the chip, Undo and the (i)
+- **The small card** (`js/next-card.js`): `--next` is the height of the card in front with its space, and the search button, the chip, Undo and the (i)
   all stand on it. With a card open that is `--card-height` (`measureCard` in `js/app.js`).
 - **Time to leave** (`leavingFirst` in `js/next.js`, `NEXT` in `js/config.js`): checked every 15 seconds. Only the text of the minutes changes then, so the
   focus and a swipe stay. `keptRoute` in `js/routes.js` only gives a route from memory, and `setTrail` in `js/map.js` draws it.
 - **One card for a mission:** `openCard`, from the small card, a blip, the list and WANTED. `wayPart` is its new top part, also in the boss's sheet.
-- **The camera** (`frameHome` in `js/map.js`): the first view, Recentre and MAP on the map. It follows a new next mission until I move the map myself.
-- **The (i) is at the bottom left now,** because the round buttons are at the right. The chip waits until it has folded.
+- **The camera** (`frameHome` in `js/map.js`): the first view and MAP on the map. It follows a new next mission until I move the map myself.
+- **The (i) is at the bottom left now,** because the search button is at the right. The chip waits until it has folded.
 - **Street names** are in `js/map-style.js` (`names`): big streets from zoom 12.8, small ones from 14.4.
 - **My arrow stands beside the home blip** (`standBesideHome`) when it would be under it. Not during a ride.
 
@@ -650,7 +654,7 @@ description in the request.
 - **The city comes from Nominatim,** because Photon's order is wrong for it: its first Florence is in Alabama. Photon is the fallback.
 - **On the day one trip ends and another begins,** the later one counts (`tripOn`).
 - **Two hits far apart are no hit,** like a chain with a shop in every quarter. A street in the address says which one.
-- **A stop or a car park only counts when its name is exactly the one I wrote,** and after everything else: "Hôtel de Ville" is also a metro station.
+- **A stop or a car park only counts when its name is exactly the one I wrote,** and after everything else: a town hall often has a metro station with its name.
 - **Times of events are still Copenhagen's,** because the script writes them so. In another time zone "Leave at" can be off.
 
 ### Three fixes for trips (22 December 2026)
@@ -666,10 +670,18 @@ description in the request.
   under it, for a wrong choice (my call).
 - **"Cost: Unknown" is gone.** The box is only there with a cost.
 
+### Small fixes for the Map tab (22 December 2026)
+
+- **The header is on solid dark now** (`.map-shade`), until just under the date and the stars, and fades out in 28 px. Street names ran through it. The
+  camera keeps blips below the fade.
+- **START GPS is the only filled button on the small card.** Done is a green outline.
+- **A title on two lines** (`fitTitles`) never changes the height of the card, also not of the big one.
+- **"in <city>" goes** only on the small card (`shortTitle`), and only for the trip I'm on. VoiceOver's labels keep the whole title.
+
 ### The map's buttons and small phones
 
 - **"Done" on the map gives Undo** for a moment, also from the opened card. On the Missions tab it's in the list.
-- **When there is no room** (320×568, or a very long card) the round buttons hide while a card is open (`cramped`), and the blips too when they would be
+- **When there is no room** (320×568, or a very long card) the search button hides while a card is open (`cramped`), and the blips too when they would be
   behind the title (`no-map`). The card stays under the header there and scrolls.
 - **There was no "call" on a mission's card,** so there is none now.
 
@@ -726,8 +738,8 @@ Where these differ from the original brief, these win.
 - **Three overdue samples** (internet bill, laundry, kitchen), so the demo starts at 3 stars.
 - **Completed missions** leave the map but stay in the list, crossed out, with undo.
   Undo takes the cash back.
-- **Tapping MAP while on the map** shows the owner and the next mission, like the Recentre button that the owner asked
-  for on 22 December 2026.
+- **Tapping MAP while on the map** shows the owner and the next mission, a second tap zooms in on the owner, and a third goes back
+  (`centre`, `recenter`). The round Recentre button did the same and is gone since 22 December 2026. The one during the GPS stays.
 - **Tapping a row** opens the card over the list. Switching to MAP then keeps the card
   open and shows the route.
 - **Other blips dim** while one is selected, because they bunch up on long routes.
@@ -852,7 +864,7 @@ Where these differ from the original brief, these win.
 - **The text instead of the name image is as wide as the stars too:** CSS guesses the size from `--letters`, and
   `fitName` in `js/character-screen.js` measures it, also once Anton has loaded. Chromium on Linux draws text only at
   whole sizes, so a small `scale` makes up the last pixels.
-- **The map's shade is softer** (.85 to 0 instead of .95), so blips under the header still show. It lets taps through.
+- **The map's shade** lets taps through. It's solid behind the header since 22 December 2026, see "Small fixes for the Map tab".
 
 ### The character
 

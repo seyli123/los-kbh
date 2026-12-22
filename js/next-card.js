@@ -10,7 +10,8 @@ const toast = document.querySelector('#next-undo');
 const svg = (...args) => raw(icon(...args));
 const SETTLED = 140;     // ms without scrolling: the swipe is over
 const UNDO_TIME = 5000;
-const SMALLEST = 17;     // px of a long title; longer than that, it's cut off
+const SMALLEST = 18;     // px of a long title on one line. Longer than that, it gets two lines
+const ON_TWO = [17, 15]; // px then, and what still doesn't fit is cut off
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 let hooks = {};          // { select(id), open(id), done(id), undo(id), gps(id), covers() }
@@ -25,7 +26,7 @@ export function useNextCard(options) { hooks = options; }
 // What the card in front covers above the tab bar, in px
 export const nextHeight = () => height;
 
-// `cards` are { id, icon, color, kicker, isBoss, isLate, title, where, travel, leave, canGo, isLocked }. With `leave` ("Leave in 12 min") it's a
+// `cards` are { id, icon, color, kicker, isBoss, isLate, title, short, where, travel, leave, canGo, isLocked }. With `leave` ("Leave in 12 min") it's a
 // bigger card. Without any: `low`, what LAY LOW says ({ title, day } of the first upcoming one, or null). `isKnown`: false before the
 // first list, then there is no card. `toFirst`: back to the first one, also when another was in front.
 export function renderNext(options) {
@@ -64,7 +65,7 @@ const card = (c) => html`
       <span class="next-text">
         ${c.leave && html`<b class="next-leave" data-next-leave="${c.id}"></b>`}
         <span class="next-top">${c.kicker}</span>
-        <span class="next-title"><span>${c.title}</span></span>
+        <span class="next-title"><span>${c.short}</span></span>
         <span class="next-line"><span>${c.where}</span>${c.travel && html`<b>${c.where && ' · '}${c.travel}</b>`}</span>
       </span>
     </button>
@@ -91,16 +92,20 @@ function grow(old) {
   if (more > 8 && !still.matches) element.animate({ translate: [`0 ${more}px`, '0 0'] }, { duration: 380, easing: 'cubic-bezier(.2, .9, .25, 1)' });
 }
 
-// A long title gets smaller, down to SMALLEST, and what still doesn't fit is cut off.
+// A long title gets smaller, then two lines, and what still doesn't fit is cut off. The card keeps its height.
 function fitTitles() {
   for (const title of box.querySelectorAll('.next-title')) {
     const text = title.firstElementChild;
     text.style.fontSize = '';
+    title.classList.remove('two', 'cut');
     const room = title.clientWidth - 5; // the outline and the shadow
     const width = text.scrollWidth;
     if (room <= 0 || width <= room) continue;
     const size = Math.floor(parseFloat(getComputedStyle(text).fontSize) * (room / width) * 2) / 2;
-    text.style.fontSize = `${Math.max(SMALLEST, size)}px`;
+    if (size >= SMALLEST) { text.style.fontSize = `${size}px`; continue; }
+    title.classList.add('two');
+    const fits = ON_TWO.some((px) => { text.style.fontSize = `${px}px`; return text.scrollHeight <= title.clientHeight + 1; });
+    title.classList.toggle('cut', !fits);
   }
 }
 document.fonts?.load('23px Anton').then(fitTitles, () => {});

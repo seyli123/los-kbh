@@ -62,9 +62,9 @@ test('France: a name without its accents and capitals, in the city of the trip',
   assert.equal(await find('Theatre De l’etoile', 'Lyon', [lyon({ name: 'Théâtre de l’Étoile' })]), '45.761 Lyon');
   const [asked] = requests.filter((r) => r.service === 'photon');
   assert.equal(asked.params.bbox, '4.76,45.69,4.91,45.82', 'around Lyon, and not around Copenhagen');
-  assert.equal(await find('Hôtel De ville', 'Lyon', [lyon({ name: 'Hôtel de Ville de Lyon', osm_value: 'townhall' })]), '45.761 Lyon');
-  assert.equal(await find('Hôtel de ville', 'Lyon', [lyon({ name: 'Mairie de Lyon', osm_value: 'townhall' })]), '45.761 Lyon', 'the same thing');
-  assert.equal(await find('Hôtel de ville', 'Lyon', [lyon({ name: 'Hôtel de Ville et des Voyageurs', osm_key: 'highway', osm_value: 'bus_stop' })]), 'missed', 'only a bus stop with a name like it');
+  assert.equal(await find('Mairie', 'Lyon', [lyon({ name: 'Mairie de Lyon', osm_value: 'townhall' })]), '45.761 Lyon');
+  assert.equal(await find('City Hall', 'Lyon', [lyon({ name: 'Mairie de Lyon', osm_value: 'townhall' })]), '45.761 Lyon', 'the same thing');
+  assert.equal(await find('Mairie', 'Lyon', [lyon({ name: 'Mairie des Voyageurs', osm_key: 'highway', osm_value: 'bus_stop' })]), 'missed', 'only a bus stop with a name like it');
 });
 
 test('France: a street, however it is written', async () => {
@@ -88,15 +88,15 @@ test('France: the parts of an address', () => {
 
 // The map has 69001 for all of it, and a business can have a postcode of its own without the word cedex
 test('France: another postcode than the map has', async () => {
-  const hall = lyon({ name: 'Hôtel de Ville de Lyon', osm_value: 'townhall', street: 'Place Exemple', housenumber: '1' });
-  const full = 'Hôtel De ville, 1 Place Camille Exemple, 69214 Lyon, France';
+  const hall = lyon({ name: 'Mairie de Lyon', osm_value: 'townhall', street: 'Place Exemple', housenumber: '1' });
+  const full = 'Mairie, 1 Place Camille Exemple, 69214 Lyon, France';
   assert.equal(await find(full, 'Lyon', [hall]), '45.761 Lyon', 'the exact name, and the city');
   assert.ok(requests.some((r) => !r.isCity && r.params.q === '1 Place Camille Exemple, lyon'), 'also asked without the postcode');
   assert.equal(await find('Chez Kim, 1 place Exemple, 69214 Lyon', 'Lyon', [hall]), '45.761 Lyon', 'the same house, and the city');
   assert.equal(await find('Chez Kim, 1 Place Camille Exemple, 69214 Lyon', 'Lyon', [hall]), 'missed', 'the street is only almost the same');
   assert.equal(await find('Chez Kim, 3 place Exemple, 69214 Lyon', 'Lyon', [hall]), 'missed', 'another house');
-  assert.equal(await find('Hôtel De ville, 1 Place Camille Exemple, 69214 Lyon', 'Lyon', [{ ...hall, properties: { ...hall.properties, city: 'Villeurbanne' } }]), 'missed', 'another city');
-  assert.equal(await find('Hôtel De ville, 69214 Lyon', 'Lyon', [lyon({ name: 'Hôtel de Ville', osm_key: 'railway', osm_value: 'station' })]), 'missed', 'a stop with its name');
+  assert.equal(await find('Mairie, 1 Place Camille Exemple, 69214 Lyon', 'Lyon', [{ ...hall, properties: { ...hall.properties, city: 'Villeurbanne' } }]), 'missed', 'another city');
+  assert.equal(await find('Mairie, 69214 Lyon', 'Lyon', [lyon({ name: 'Mairie', osm_key: 'railway', osm_value: 'station' })]), 'missed', 'a stop with its name');
 });
 
 test('the postcode still chooses between two, and without a city it has to be right', async () => {
@@ -173,10 +173,10 @@ test('home in Denmark: as before, also for a whole Danish address on a trip', as
 });
 
 test('an old “not found” from Denmark is asked again on a trip, and each city has its own answer', async () => {
-  const [home, away, other] = [placeKey('Hôtel De ville'), placeKey('Hôtel De ville', 'Lyon'), placeKey('Hôtel De ville', 'New York')];
-  saved.set('missions.places.v1', JSON.stringify({ 'hôtel de ville': { retryAt: Date.now() + 10 * 86400000 } }));
+  const [home, away, other] = [placeKey('Mairie'), placeKey('Mairie', 'Lyon'), placeKey('Mairie', 'New York')];
+  saved.set('missions.places.v1', JSON.stringify({ 'mairie': { retryAt: Date.now() + 10 * 86400000 } }));
   assert.ok(isMissing(home) && !isMissing(away));
-  photon = [lyon({ name: 'Hôtel de Ville', osm_value: 'townhall' })];
+  photon = [lyon({ name: 'Mairie', osm_value: 'townhall' })];
   const found = [];
   await lookUpMissing(() => [home, away, other], (key) => found.push(key));
   assert.deepEqual(found, [away, other], 'not the one at home');
@@ -212,7 +212,7 @@ const now = new Date();
 const day = (n) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12).toLocaleDateString('sv-SE');
 
 test('only a mission on a day of the trip, and not a flight, a train or a hotel', () => {
-  const mission = (id, more) => ({ id, title: id, category: 'plans', chapter: 'evening', time: '18:00', address: 'Hôtel De ville', place: 'Hôtel De ville', dueDate: day(0), source: 'calendar', ...more });
+  const mission = (id, more) => ({ id, title: id, category: 'plans', chapter: 'evening', time: '18:00', address: 'Mairie', place: 'Mairie', dueDate: day(0), source: 'calendar', ...more });
   saved.set('missions.settings.v1', JSON.stringify({ mode: 'live', url: 'https://script.google.com/macros/s/made-up/exec', key: 'made-up' }));
   saved.set('missions.cache.v1', JSON.stringify({
     trips: [{ place: 'Lyon', from: day(-1), to: day(2) }, { place: 'New York', from: day(2), to: day(4) }],
@@ -220,7 +220,7 @@ test('only a mission on a day of the trip, and not a flight, a train or a hotel'
     upcoming: [mission('change', { dueDate: day(2) }), mission('later', { dueDate: day(5) })],
   }));
   const lookups = Object.fromEntries(loadMissions().map((m) => [m.id, m.lookup]));
-  assert.deepEqual(lookups, { today: 'Hôtel De ville\nLyon', hotel: 'Hôtel De ville', train: 'Hôtel De ville', undated: 'Hôtel De ville', change: 'Hôtel De ville\nNew York', later: 'Hôtel De ville' });
+  assert.deepEqual(lookups, { today: 'Mairie\nLyon', hotel: 'Mairie', train: 'Mairie', undated: 'Mairie', change: 'Mairie\nNew York', later: 'Mairie' });
   assert.equal(tripOn(day(5)), null);
 });
 

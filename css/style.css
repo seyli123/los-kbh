@@ -190,8 +190,9 @@ ul { list-style: none; padding: 0; }
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
-  height: calc(env(safe-area-inset-top) + 118px);
-  background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / .6) 50%, rgb(13 10 20 / 0));
+  height: calc(env(safe-area-inset-top) + 116px);
+  /* Dark until under the date and the stars, so no street name runs through them */
+  background: linear-gradient(rgb(13 10 20) calc(env(safe-area-inset-top) + 88px), rgb(13 10 20 / 0));
   pointer-events: none;
 }
 
@@ -1883,7 +1884,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 }
 /* Out of the way of an open card: never two at once. Swiping sideways scrolls the list, one card at a time. */
 #next { position: absolute; inset: auto 0 var(--tabs); z-index: 4; transition: opacity .2s, visibility 0s; }
-#app:not([data-tab="map"]) :is(#next, #next-undo, #map-buttons) { visibility: hidden; transition: none; }
+#app:not([data-tab="map"]) :is(#next, #next-undo, #search-button) { visibility: hidden; transition: none; }
 .card-open #next { opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s .15s; }
 .next-list { display: flex; align-items: flex-end; gap: 11px; overflow: auto hidden; overscroll-behavior: contain; padding: 4px 34px 12px 12px; scroll-padding-left: 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .next-list::-webkit-scrollbar { display: none; }
@@ -1902,14 +1903,19 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .next-card.boss .next-top { color: #ff5a66; }
 .next-title { display: block; overflow: hidden; margin-left: -2px; height: 32px; color: #fff; font: 400 23px/32px var(--display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap; }
 .next-title > span { display: block; overflow: hidden; padding: 0 4px 0 2px; text-overflow: ellipsis; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000; }
+/* The small card has room for two lines. The big one doesn't, so there they take the space around them, and it stays as high. */
+.next-title.two { height: 38px; margin-block: 1px 2px; white-space: normal; }
+.next-card.soon .next-title.two { margin-block: -3px; }
+.next-title.two > span { line-height: 19px; overflow-wrap: anywhere; }
+.next-title.cut > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .next-line { display: flex; color: var(--muted); font-size: 13.5px; line-height: 18px; white-space: pre; }
 .next-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .next-line b { flex: none; font-weight: 500; }
 .next-go { border: 2px solid #000; background: var(--sunset-button); color: #1a0610; box-shadow: 2px 2px 0 #000; }
 .next-go:active { translate: 2px 2px; box-shadow: none; }
 .next-round { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; }
-.next-done { border: 2px solid #000; background: #35d073; color: #04150b; box-shadow: 2px 2px 0 #000; }
-.next-done:active { translate: 2px 2px; box-shadow: none; }
+.next-done { border: 2px solid var(--money); background: #0d1512; color: var(--money); }
+.next-done:active { background: #1b3527; }
 .next-round.lock { border: 2px solid #5a3a6b; color: var(--muted); cursor: default; }
 @media (max-width: 350px) {
   .next-card { padding-right: 11px; }
@@ -1928,13 +1934,14 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .low .next-text { align-self: center; padding: 5px 13px 6px 14px; }
 .low-line { font-size: 13.5px; font-weight: 600; line-height: 18px; }
 
-/* The search and the recentre button, 12px above the card, whatever its height is */
-#map-buttons { position: absolute; right: 12px; bottom: calc(var(--tabs) + var(--next, 0px) + 8px); z-index: 4; display: grid; gap: 10px; transition: bottom .3s var(--ease), opacity .2s, visibility 0s; }
-#map-buttons button { width: 48px; height: 48px; display: grid; place-items: center; border: 1.5px solid #000; border-radius: 50%; background: rgb(23 13 34 / .94); box-shadow: 0 0 0 1px #5a3a6b, 0 4px 12px rgb(0 0 0 / .4); color: #ff5c9d; }
-#map-buttons button:active { background: #2a1638; }
-#map-buttons #centre-button { color: var(--text); }
-.card-open #map-buttons { bottom: calc(var(--tabs) + 12px + var(--card-height, 0px) + 12px); }
-.card-open.cramped #map-buttons { bottom: calc(var(--tabs) + var(--next, 0px) + 8px); opacity: 0; visibility: hidden; }
+/* The search, 12px above the card, whatever its height is */
+#search-button {
+  position: absolute; right: 12px; bottom: calc(var(--tabs) + var(--next, 0px) + 8px); z-index: 4; width: 48px; height: 48px; display: grid; place-items: center; border: 1.5px solid #000; border-radius: 50%;
+  background: rgb(23 13 34 / .94); box-shadow: 0 0 0 1px #5a3a6b, 0 4px 12px rgb(0 0 0 / .4); color: #ff5c9d; transition: bottom .3s var(--ease), opacity .2s, visibility 0s;
+}
+#search-button:active { background: #2a1638; }
+.card-open #search-button { bottom: calc(var(--tabs) + 12px + var(--card-height, 0px) + 12px); }
+.card-open.cramped #search-button { bottom: calc(var(--tabs) + var(--next, 0px) + 8px); opacity: 0; visibility: hidden; }
 
 /* Undo, for a moment, above the card */
 #next-undo { position: absolute; inset: auto 72px calc(var(--tabs) + var(--next, 0px) + 6px) 12px; z-index: 5; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility 0s .2s; }
@@ -1984,7 +1991,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 /* The sheet is in their place */
 .tabs { transition: translate .3s var(--ease); }
 .route-open .tabs { translate: 0 110%; }
-.route-open :is(#next, #next-undo, #map-buttons, #pill, #gps) { visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
+.route-open :is(#next, #next-undo, #search-button, #pill, #gps) { visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
 .route-open .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet, 0px) + env(safe-area-inset-bottom) * .6 + 10px); }
 .route-top { display: flex; align-items: flex-start; gap: 11px; }
 .route-top .disc { width: 38px; height: 38px; margin-top: 2px; }
@@ -2031,7 +2038,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 #ride { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 #ride[hidden] { display: none; }
 /* Full screen: only the map and the trip. What wants to open waits (isClear in app.js). */
-.gps-on :is(.hud, .tabs, #pill, #gps, #next, #next-undo, #map-buttons, #police), .gps-on .map-shade { display: none; }
+.gps-on :is(.hud, .tabs, #pill, #gps, #next, #next-undo, #search-button, #police), .gps-on .map-shade { display: none; }
 .gps-on .blip:not(.selected) { opacity: .55; pointer-events: none; }
 .gps-on .blip.selected { pointer-events: none; }
 .gps-on .blip:is(.faded, .invite, .landmark) { visibility: hidden; }

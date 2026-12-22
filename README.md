@@ -165,7 +165,7 @@ flight, a train or a hotel, is looked up as at home.
 | On a trip | What counts |
 | --- | --- |
 | The city | The best known one with that name, in any language, from Nominatim |
-| Names | Without accents, capitals and small words. "Hôtel de ville" is also the town hall by another name |
+| Names | Without accents, capitals and small words. A town hall is found by its other names too, like "Mairie" and "Rathaus" |
 | Addresses | "12 rue Exemple, 69001 Lyon" and "20 W 34th St, New York, NY 10001". "av.", "bd", "St" and "Fifth" are understood |
 | Another town | Only when the address names it, and at most 40 km away |
 | Another postcode than the map's | Fine when the text names the city and it's the same street and number, or the exact name: a business in France can have its own. The postcode chooses between two. Without a city, or with a street that is only almost the same, it has to be right |
@@ -329,8 +329,9 @@ others are queued in the order I made them, and one that is over stays in the ar
   is that mission's place, on this phone. Not for what is done at home, on the phone or online.
 - **Done** is a quiet button until 30 minutes before a mission with a time.
 - **Before there is a position, on a trip:** the map opens where I was in the trip's city, or on the city. Never at home.
-- **The first view, and Recentre:** me and the next mission. When it's more than 15 km away or has no place, my neighbourhood.
-  A second tap on Recentre zooms in on me.
+- **The first view, and a tap on MAP while I'm on it:** me and the next mission. When it's more than 15 km away or has no place, my neighbourhood.
+  A second tap zooms in on me, and a third one goes back. Moving the map starts that over.
+- **A long title** on the small card gets smaller, then two lines, and only then it's cut off. On a trip it leaves out "in Lisbon" at the end.
 - **The line under the title:** the date, and how many missions are left, or until when the trip is.
 - **The GPS chip** only shows when something is wrong, or a mission is close:
 

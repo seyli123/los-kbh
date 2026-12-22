@@ -87,7 +87,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let hasMoved = false;    // once I pan the map, stop recentring it for me
   let next = null;         // the next mission: { id, lat, lng, name }, its blip and the place under it. Null without a place
   let trail = null;        // a route I have already, to the mission I have to leave for: { id, line }
-  let isClose = false;     // the second tap on the recentre button: zoomed in on me
+  let isClose = false;     // the second tap on MAP: zoomed in on me
   let wasCentred = false;  // the first tap, and I haven't moved the map since
   let isRiding = false;
 
@@ -161,11 +161,11 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   // The middle of what I can see of the map, between the header and `bottom`, from the middle of the whole map
   const middle = (bottom) => [0, (top - bottom) / 2];
 
-  // The first view, and the first tap on the recentre button: me and the next mission together. When that is far away or has no
+  // The first view, and the first tap on MAP: me and the next mission together. When that is far away or has no
   // place, my neighbourhood.
   function frameHome(duration = 0) {
     const from = me || start;
-    const padding = { top: top + 30, bottom: covered + 40, left: 74, right: 82 }; // the place under the blip, and the round buttons
+    const padding = { top: top + 42, bottom: covered + 40, left: 74, right: 82 }; // the place under the blip, and the search button
     const hasRoom = container.clientHeight - padding.top - padding.bottom >= MIN_ROUTE_HEIGHT;
     if (isClose && me) map.easeTo({ center: lngLat(me), offset: middle(covered), zoom: MAP.meZoom, duration });
     else if (from && next && hasRoom && distanceKm(from, next) <= MAP.togetherKm) {
@@ -205,7 +205,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     const free = height - top - bottom;
     if (me && free >= MIN_ROUTE_HEIGHT && distanceKm(me, selected) < FAR_AWAY_KM) {
       const bounds = new maplibregl.LngLatBounds(lngLat(me), lngLat(me)).extend(lngLat(selected));
-      map.fitBounds(bounds, { padding: { top: top + 34, bottom, left: 56, right: 94 }, maxZoom: 15, duration: 700 });
+      map.fitBounds(bounds, { padding: { top: top + 42, bottom, left: 56, right: 94 }, maxZoom: 15, duration: 700 });
     } else {
       map.easeTo({ center: lngLat(selected), offset: middle(bottom), duration: 600 });
     }
@@ -372,7 +372,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       if (isFree()) frameHome();
     },
 
-    // Me and the next mission. With `canZoom`, the recentre button: a second tap zooms in on me, and a third one goes back.
+    // Me and the next mission. With `canZoom`, a tap on MAP: a second one zooms in on me, and a third one goes back.
     recenter({ canZoom = false } = {}) {
       hasMoved = false;
       isClose = canZoom && wasCentred && !isClose && Boolean(me);

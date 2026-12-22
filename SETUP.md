@@ -925,7 +925,8 @@ missions you make wait on your phone.
 
 ### Using it
 
-- **The two round buttons** above the next mission search a place, and show you and the next mission. Tap the second one again to zoom in on you.
+- **The round button** above the next mission searches a place.
+- **Tap MAP** while you're on the map to see you and the next mission. Tap again to zoom in on you, and once more to go back.
 - **START GPS** on the next mission, or a place you searched: choose Bike, Car or Walk, and **START GPS** again.
 - **Set it before you ride, and don't tap while you're moving.** The app has to stay open with the screen on. It keeps the
   screen on itself, but an iPhone web app can't navigate while it's locked. For that, use **Open in Maps**.

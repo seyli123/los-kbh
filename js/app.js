@@ -19,7 +19,7 @@ import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from '.
 import { createMap } from './map.js';
 import { unfinishedTrip, forgetTrip } from './gps.js';
 import { endGps, isRiding, redrawRide, rideFix, rideWasPanned, startGps, useGps } from './gps-screen.js';
-import { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions } from './next.js';
+import { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions, shortTitle } from './next.js';
 import { frontId, hideUndo, nextHeight, offerUndo, renderNext, useNextCard } from './next-card.js';
 import { keptRoute, mapsLink } from './routes.js';
 import { isMakeOpen, askMission, closeMake } from './made-screen.js';
@@ -143,6 +143,9 @@ function renderHud() {
   for (const button of document.querySelectorAll('[data-tab-btn]')) {
     const tab = button.dataset.tabBtn;
     button.toggleAttribute('aria-current', tab === state.tab);
+    // On the map itself, another tap does something else
+    if (tab === 'map' && state.tab === 'map') button.setAttribute('aria-label', 'Map. Shows me and the next mission. Tap again to zoom in on me');
+    else button.removeAttribute('aria-label');
     const [sign, label] = { map: ['map', 'Map'], missions: ['list', 'Missions'], character: ['user', 'Character'] }[tab];
     render(button, html`${svg(sign, 20)}<span>${label}</span>${tab === 'missions' && left > 0 && html`<b class="badge">${left}</b>`}`);
   }
@@ -179,7 +182,7 @@ function setTab(tab) {
   closeRoute();
   if (isRiding()) return;
   if (tab === state.tab) {
-    if (tab === 'map') centre();
+    if (tab === 'map') centre({ canZoom: true });
     else $(`#${tab}-view`).scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
@@ -225,7 +228,6 @@ function act(action, { step } = {}) {
   else if (action === 'radio-settings') changeSettings({ at: 'radio-settings' });
   else if (action === 'map') loadMap();
   else if (action === 'location') openLocationCard();
-  else if (action === 'centre') centre({ canZoom: true });
   else if (action === 'locate') {
     write(LOCATION_KEY, 'yes');
     Object.assign(state, { locationOff: false, locationHelpSeen: false }); // the pill comes back if it's still off
@@ -884,13 +886,13 @@ function showCard(swapped) {
   measureCard();
   showRoute();
 }
-// The round buttons and the (i) stand above the open card. On a small phone there may be no room for them.
+// The search button and the (i) stand above the open card. On a small phone there may be no room for them.
 function measureCard() {
   if (state.selectedId === null) return;
   const height = card.offsetHeight;
   app.style.setProperty('--card-height', `${height}px`);
   const free = app.clientHeight - TAB_BAR_AND_GAP - height - headerHeight();
-  app.classList.toggle('cramped', free < 130); // the two buttons, with their space
+  app.classList.toggle('cramped', free < 80); // the search button, with its space
   app.classList.toggle('no-map', free < 60);   // a blip would be behind the title
 }
 new ResizeObserver(measureCard).observe(card);
@@ -1148,7 +1150,7 @@ function refreshNext({ toFirst = false } = {}) {
   const cards = list.map((m, i) => {
     const spot = spotOf(m);
     return {
-      id: m.id, title: m.title, icon: iconOf(m), color: CATEGORIES[m.category].color, isBoss: m === boss, isLate: isLate(m), isLocked: isLocked(m), canGo: Boolean(spot),
+      id: m.id, title: m.title, short: shortTitle(m.title, state.trip), icon: iconOf(m), color: CATEGORIES[m.category].color, isBoss: m === boss, isLate: isLate(m), isLocked: isLocked(m), canGo: Boolean(spot),
       kicker: kickerOf(m, { isFirst: i === 0, isBoss: m === boss }), leave: m === leaving && spot ? leaveInText(minutesOf(m)) : null,
       where: placeName(m) || (spot ? '' : CATEGORIES[m.category].label), travel: spot && from ? (m.travel?.departs ? transitText(from, spot) : travelText(from, spot)) : null,
     };
@@ -1180,8 +1182,7 @@ function selectNext(id) {
   map?.select(spotOf(m) ? blipOf(m) : null, nextHeight() + TAB_BAR);
   refreshNext();
 }
-// Me and the next mission: the round button, and MAP while I'm on the map
-render($('#centre-button'), svg('target', 22, 2.2));
+// MAP while I'm on the map: me and the next mission, then close on me, and back
 function centre(options) {
   closeCard();
   leaveNext();

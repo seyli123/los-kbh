@@ -6,7 +6,7 @@ const saved = new Map();
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
-const { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions } = await import('../js/next.js');
+const { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions, shortTitle } = await import('../js/next.js');
 const { complete, undo } = await import('../js/store.js');
 
 const now = new Date();
@@ -91,4 +91,14 @@ test('Done is quiet until half an hour before', () => {
   const early = (more, h = 17, min = 0) => isEarly(mission('m', { time: '18:00', ...more }), new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min));
   assert.deepEqual([early({}), early({}, 17, 29), early({}, 17, 30), early({}, 19)], [true, true, false, false]);
   assert.deepEqual([early({ time: null }), early({ overdue: true, dueDate: day(-1) }), early({ upcoming: true, dueDate: day(1) }, 23)], [false, false, true]);
+});
+
+test('on a trip, the small card leaves out the city at the end of the title', () => {
+  const trip = { place: 'Orléans', isNow: true };
+  const of = (title, on = trip) => shortTitle(title, on);
+  assert.deepEqual(['Concert in Orléans', 'Concert in ORLEANS.', 'Dinner in the park in Orléans'].map((t) => of(t)), ['Concert', 'Concert', 'Dinner in the park']);
+  for (const same of ['Concert in Lisbon', 'Concert in Orléans with Robin', 'In Orléans', 'Orléans', 'Cousin Orléans']) assert.equal(of(same), same);
+  assert.equal(of('Concert in New York', { place: 'New York', isNow: true }), 'Concert');
+  assert.equal(of('Concert in Orléans', { ...trip, isNow: false }), 'Concert in Orléans', 'not before the trip');
+  assert.equal(of('Concert in Orléans', null), 'Concert in Orléans');
 });

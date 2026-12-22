@@ -227,7 +227,7 @@ export const MAP = {
   wide: { lat: 48, lng: 9, zoom: 4 }, // on a trip to a city that isn't known yet: Europe, and not home
   countryZoom: 5.5, // on a trip to a country
   zoom: 15,         // my neighbourhood, with the names of the streets
-  meZoom: 17,       // the second tap on the recentre button
+  meZoom: 17,       // the second tap on MAP
   togetherKm: 15,   // the next mission is on the first view with me, up to this far
   colors: {
     land: '#0d0a14',
