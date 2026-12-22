@@ -94,6 +94,10 @@ const MAX_HEISTS = 6;             // that aren't over
 const MAX_STEPS = 12;             // prep steps in one
 const STEP_PART = 0.25;           // a purchase can be this much more or less than what I guessed for a step
 const CUT_DAYS = 5;               // a cut this many days after payday is still on time
+// Loan sharks, the debts I beat, see "Loan sharks". js/config.js has the same numbers where the app needs them.
+const MAX_SHARKS = 4;             // that aren't at 0
+const HIT_DAYS = 3;               // this long after I said yes on payday, the hit has to be made
+const REOPEN_DAYS = 30;           // an undone last hit brings him back this long after he was at 0
 
 // Raise this after changing the email rules, so the last 14 days are read again.
 const RULES_VERSION = 6;
@@ -220,6 +224,7 @@ const BRAIN = {
 // JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, tapped in the app, or recorded
 // in the safehouse with &sleepBy=rec. A recorded night wins from Apple Health and a tap; Health wins from a tap.
 // &heist= is one heist that I changed in the settings, as JSON, see "Heists".
+// &shark= is one loan shark that I changed, or what I said on payday, as JSON, see "Loan sharks".
 // &make= is one mission that I made of a place on the map, as JSON, see "Missions I made on the map". The answer has the ids
 // of all of them in `made`, so the app knows that this one arrived.
 // &image=fit only returns that one image of my character.
@@ -235,12 +240,14 @@ function doGet(e) {
     if (params.money) saveMoney_(params.money);
     if (params.invite) saveInvites_(params.invite);
     if (params.heist) saveHeist_(params.heist, today);
+    if (params.shark) saveShark_(params.shark, today);
     if (params.make) saveMade_(params.make, today);
     noteDay_(today);
     settleRates_();
     finishArrived_();
     chargeCosts_(today);
-    const asks = joinAsks_(matchBills_(today), paymentAsks_()); // before loadAll_, so the answer has what it matched
+    const hitAsks = noteSharks_(today); // before the bills: what was paid to a shark isn't one
+    const asks = joinAsks_(hitAsks, matchBills_(today).concat(paymentAsks_())); // before loadAll_, so the answer has what it matched
     noteHeists_(today);
     noteWeek_(today);
     const data = loadAll_();
@@ -249,12 +256,12 @@ function doGet(e) {
     const upcoming = buildUpcoming_(data, today);
     // Only what the app can show: the finished ones on today's list, and what counted today.
     const ids = new Set(missions.concat(upcoming).reduce((all, m) => all.concat(m.id, m.aliases), []));
-    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || /^(pay|heist)-/.test(id) || (d.kind && day_(new Date(d.at)) === today)));
+    const done = Object.fromEntries([...data.done].filter(([id, d]) => ids.has(id) || /^(pay|heist|inst|hit)-/.test(id) || (d.kind && day_(new Date(d.at)) === today)));
     const now = new Date().toISOString();
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalances_(data.bank), movesCash: true, friends: true, asks }, heists: data.heists, made: data.made.map((m) => m.id),
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalances_(data.bank), movesCash: true, friends: true, asks }, heists: data.heists, sharks: sharksForApp_(data), made: data.made.map((m) => m.id),
     }, data.mine, count_(data, missions, today));
   });
 }
@@ -329,9 +336,11 @@ function count_(data, missions, today) {
 //   money past its date: 1, a debt 2, and one more from OVERDUE_EXTRA_DAYS on
 //   a chore that is IGNORED_DAYS or more past its date: 1. Only reminders, a heist's steps and what I made on the map stay that long.
 //   Without a date there is no deadline to miss, so it never gives one
+//   a loan shark's instalment is a debt. A hit that I said yes to on payday and didn't make: 1, and never more
 // Cold cases give none, unless it's a debt.
 function stars_(m, today) {
   if (NEVER_WANTED.includes(m.category) || m.shift || (m.cold && m.category !== 'debt')) return 0;
+  if (m.shark && m.shark.kind === 'hit') return m.overdue ? 1 : 0; // what I promised on payday, however late
   const daysSince = (day) => (day && day < today ? daysBetween_(day, today) : 0);
   if (m.payment || ['bill', 'debt', 'subscription'].includes(m.category)) {
     return m.overdue ? (STARS[m.category] || 1) + (daysSince(m.dueDate) >= OVERDUE_EXTRA_DAYS ? 1 : 0) : 0;
@@ -501,6 +510,7 @@ function refresh() {
     settleRates_();
     finishArrived_();
     chargeCosts_(today_());
+    noteSharks_(today_());
     matchBills_(today_());
     noteHeists_(today_());
     noteBossNow_(today_()); // before the week, so Sunday's stars have the pardon
@@ -550,6 +560,7 @@ function checkSetup() {
     const by = { rec: 'recorded in the safehouse', health: 'from Apple Health', tap: 'tapped' }[sleepBy] || sleepBy;
     return `counting since ${since}, ${sleep ? `${sleep} hours of sleep, ${by}` : 'no sleep known yet'}, ${off ? `no work today (${off})` : 'no day off'}, ${STAGES.filter((stage) => data.images[stage]).length} of ${STAGES.length} images`;
   });
+  check('Loan sharks', () => sharkSummary_());
   // Without the amounts, because Google keeps logs.
   check('Cash', () => {
     const { money, costs } = loadAll_();
@@ -764,6 +775,7 @@ function loadAll_() {
     costs: readCosts_(all[PRIVATE.costs]),
     money: moneyFrom_(all),
     heists: heistsFrom_(all),
+    sharks: sharksFrom_(all),
     made: madeFrom_(all),
     images: Object.fromEntries(IMAGES.filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
@@ -798,7 +810,7 @@ function readDone_(value) {
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay|heist|made)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay|heist|inst|hit|made)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -878,7 +890,7 @@ function toList_(value) {
 // The script only keeps the facts of each day. The app turns them into Fitness, Energy, Sleep,
 // Hustle and Respect (js/character.js), so a rule can change without losing anything.
 
-// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, sleepBy, off, boss, bossKind } } }
+// { since, date, days: { "2026-12-14": { gym, meal, work, shift, plans, pay, paylate, missions, meals, sleep, sleepBy, off, boss, bossKind, hit, free } } }
 // `sleepBy` is where the hours came from: "rec" (the safehouse), "health" or "tap".
 // since is the first day that counts, date is today. A day without anything is left out. `missions` is how many
 // missions I finished that day, and `meals` which meals I logged, for the weekly recap (js/recap.js).
@@ -901,6 +913,11 @@ function log_(data, today) {
     if (!result || day > today) return;
     on(day).boss = result.status;
     if (result.kind) on(day).bossKind = result.kind;
+  });
+  // A day with a hit on a loan shark, and one on which he was at 0. Also of one that I removed since.
+  (data.sharks || []).forEach((shark) => {
+    (shark.days || []).forEach((day) => { on(day).hit = 1; });
+    if (shark.over) on(shark.over.day).free = (on(shark.over.day).free || 0) + 1;
   });
   for (let day = since; day <= today; day = addDays_(day, 1)) {
     const off = data.days.off[day] || (isHoliday_(day) ? 'holiday' : null);
@@ -1321,6 +1338,14 @@ function moveImages_() {
 //   prep    what a prep step cost, "prep-<mission id>". The purchase took it off already, so this takes nothing
 //           off. With `pocket` I paid it from the savings, so it doesn't add to the take either; `back` then gives
 //           back what the purchase took, because the cut had taken that money before
+// And three about a loan shark, with its id as `shark`, see "Loan sharks":
+//   hit     what I paid him. It comes off what I can spend and off what I owe. "money-...", or "hit-<shark>-<payday>" for one that I
+//           said yes to on payday
+//   inst    an instalment, "inst-<shark>-<month>": `amount` comes off what I owe, and `amount` + `fee` off what I can spend. Undone, it
+//           wasn't paid, and `failed` is since when I know
+//   owe     I corrected what I owe: the difference, also below 0. My cash stays the same
+// A `buy` with `shark` is a hit of its own. With an `inst` or a `hit` as its `bill` it's the same payment as that one, which then only
+// takes what the purchase didn't.
 // Undoing one only marks it, so a purchase that is sent again, or a monthly payment, doesn't come back.
 const MONEY = 'money:';
 function moneyFrom_(all) {
@@ -1331,36 +1356,38 @@ function readMoney_(id, text) {
   try { const entry = JSON.parse(text); return entry && entry.at ? Object.assign({ id }, entry) : null; } catch (error) { return null; }
 }
 function putMoney_(id, entry) {
-  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, cash, bill, original, currency, rate, needsRate, updates } = entry;
+  const { at, kind, amount, name, from, undone, mission, via, late, charge, twin, heist, pocket, back, cash, bill, original, currency, rate, needsRate, updates, shark, fee, failed } = entry;
   PropertiesService.getScriptProperties().setProperty(MONEY + id, JSON.stringify({
     at, kind, amount, name: name || undefined, from: from || undefined, undone: undone || undefined,
     mission: mission || undefined, via: via || undefined, late: late || undefined, charge: charge || undefined, twin: twin || undefined,
     heist: heist || undefined, pocket: pocket || undefined, back: back || undefined, cash: cash || undefined, bill: bill || undefined,
     original: currency ? original : undefined, currency: currency || undefined, rate: currency ? rate || undefined : undefined, needsRate: needsRate || undefined,
-    updates: updates && updates.length ? updates : undefined,
+    updates: updates && updates.length ? updates : undefined, shark: shark || undefined, fee: fee || undefined, failed: failed || undefined,
   }));
 }
 
 // The app's changes. It sends them again until it gets an answer, so each has its own id. What isn't
 // right is left out: the app can't do anything about it either.
-const FROM_APP = { money: ['salary', 'set', 'vault', 'extra', 'correction', 'got', 'sent'], sent: ['sent'], pay: ['paid'], cut: ['cut'], prep: ['prep'] };
+const FROM_APP = { money: ['salary', 'set', 'vault', 'extra', 'correction', 'got', 'sent', 'hit', 'owe'], sent: ['sent'], hit: ['hit'], inst: ['inst'], pay: ['paid'], cut: ['cut'], prep: ['prep'] };
 const OF_HEIST = ['cut', 'extra', 'correction', 'prep'];
+const OF_SHARK = ['hit', 'inst', 'owe'];
 function saveMoney_(text) {
   let changes;
   try { changes = JSON.parse(text); } catch (error) { return; }
   if (!Array.isArray(changes)) return;
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
-    const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash, bill } = change || {};
-    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep|got|sent)-[\w-]{1,70}$/) || [];
+    const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash, bill, shark, fee } = change || {};
+    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep|got|sent|hit|inst)-[\w-]{1,70}$/) || [];
     if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
       const saved = readMoney_(id, props.getProperty(MONEY + id));
-      if (saved) putMoney_(id, Object.assign(saved, { undone: true }));
+      if (saved) putMoney_(id, Object.assign(saved, { undone: true }, saved.kind === 'inst' && !saved.undone ? { failed: new Date().toISOString() } : {}));
+      if (saved && ['hit', 'inst'].includes(prefix)) props.deleteProperty(DONE + id); // the mission about it is open again
       return;
     }
     if (prefix === 'buy') { answerBill_(id, bill); return; }
-    const isAmount = typeof amount === 'number' && (amount >= 0 || kind === 'correction') && Math.abs(amount) < 1e8;
+    const isAmount = typeof amount === 'number' && (amount >= 0 || ['correction', 'owe'].includes(kind)) && Math.abs(amount) < 1e8;
     if (!(FROM_APP[prefix] || []).includes(kind) || !isAmount || isNaN(Date.parse(at))) return;
     if (OF_HEIST.includes(kind)) {
       if (!isHeistId_(heist) || (kind === 'prep' && id !== prepId_(mission))) return;
@@ -1368,6 +1395,15 @@ function saveMoney_(text) {
       const saved = readMoney_(id, props.getProperty(MONEY + id));
       if (saved && !saved.undone && ['cut', 'prep'].includes(kind)) return;
       putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 70), heist, mission: kind === 'prep' ? mission : null, pocket: kind === 'prep' && Boolean(pocket), cash: kind === 'correction' && Boolean(cash) });
+      return;
+    }
+    if (OF_SHARK.includes(kind)) {
+      const owner = isHeistId_(shark) && sharksFrom_(props.getProperties()).find((x) => x.id === shark && !x.gone);
+      if (!owner || (kind === 'hit' && !(amount > 0)) || (prefix !== 'money' && !id.startsWith(`${prefix}-${shark}-`))) return;
+      const saved = readMoney_(id, props.getProperty(MONEY + id));
+      if (saved && !saved.undone) return; // a purchase or the day itself was first
+      const isFee = kind === 'inst' && typeof fee === 'number' && fee > 0 && fee < 1e6;
+      putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: owner.name, shark, fee: isFee ? ore_(fee) : null });
       return;
     }
     if (prefix === 'sent' && id !== `sent-${mission}`) return;
@@ -1791,11 +1827,12 @@ const costDay_ = (cost, year, month) => isoDay_(year, month, Math.min(cost.day, 
 // The ones that go by themselves. Also last month's, for when the script couldn't run on the day.
 function chargeCosts_(today) {
   const props = PropertiesService.getScriptProperties();
+  const sharks = sharksFrom_(props.getProperties());
   readCosts_(props.getProperty(PRIVATE.costs)).filter((cost) => cost.day).forEach((cost) => {
     monthsAround_(today, -1, 0).forEach(([year, month]) => {
       const day = costDay_(cost, year, month);
       const id = `fix-${cost.id}-${day.slice(0, 7)}`;
-      if (day < cost.since || day > today || props.getProperty(MONEY + id)) return;
+      if (day < cost.since || day > today || props.getProperty(MONEY + id) || isSharks_(cost, day, sharks)) return;
       putMoney_(id, { at: new Date(momentOf_(day, '00:00')).toISOString(), kind: 'fix', amount: cost.amount, name: cost.name });
     });
   });
@@ -1825,13 +1862,14 @@ function billMatches_(today) {
   const active = entries.filter((m) => !m.undone);
   const byId = new Map(entries.map((m) => [m.id, m]));
   const stores = loadStores_();
+  const sharks = sharksFrom_(all);
   const taken = new Set(active.map((m) => m.bill).filter(Boolean));
   // A step of a heist isn't a monthly payment
   const steps = new Set(active.filter((m) => m.kind === 'clear' && String(m.mission).startsWith('heist-')).map((m) => `${m.at} ${m.amount}`));
   const repaid = new Set(active.filter((m) => m.kind === 'clear' && m.via !== 'receipt' && String(m.mission).startsWith('mail-')).map((m) => `${m.at} ${m.amount}`));
   const start = active.filter((m) => ['salary', 'set'].includes(m.kind)).pop();
   const oldest = [addDays_(today, -ASK_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
-  const pairs = active.filter((m) => m.kind === 'buy' && !m.bill && !m.needsRate && !steps.has(`${m.at} ${m.amount}`)).flatMap((buy) => {
+  const pairs = active.filter((m) => m.kind === 'buy' && !m.bill && !m.shark && !m.needsRate && !steps.has(`${m.at} ${m.amount}`)).flatMap((buy) => {
     const on = day_(new Date(buy.at));
     return costs.flatMap((cost) => monthsAround_(on, -1, 1).map(([year, month]) => {
       const day = costDay_(cost, year, month);
@@ -1840,7 +1878,7 @@ function billMatches_(today) {
       const apart = Math.abs(daysBetween_(on, day));
       const off = Math.abs((fix || cost).amount - buy.amount);
       const most = day < on && repaid.has(`${buy.at} ${buy.amount}`) ? REPAID_DAYS : BILL_DAYS;
-      if (apart > most || day < cost.since || (fix && fix.undone) || taken.has(id) || [on, day].sort()[1] < oldest) return null;
+      if (apart > most || day < cost.since || isSharks_(cost, day, sharks) || (fix && fix.undone) || taken.has(id) || [on, day].sort()[1] < oldest) return null;
       // Converted, the day's rate isn't the bank's. That is close enough to ask, but not to be sure.
       if (off > BILL_KR + 0.001 && !(buy.currency && off <= slack_(buy.amount, true))) return null;
       return { buy, bill: id, name: cost.name, apart, isSure: off <= BILL_KR + 0.001 && isBillStore_(cost, stores, buy.name) };
@@ -1887,6 +1925,7 @@ function answerBill_(id, bill) {
     if (item) clearMission_(item, buy, ['revolut', 'both'].includes(buy.via) ? 'revolut' : 'purchase', all);
     return;
   }
+  if (/^(inst|hit|money)-/.test(bill)) { answerHit_(buy, bill, all); return; }
   const costIn = (text) => (String(text).match(/^fix-([a-z0-9]{4,16})-\d{4}-\d\d$/) || [])[1];
   const stores = loadStores_();
   if (bill === 'no') {
@@ -1952,10 +1991,12 @@ function forgetOldMoney_(today) {
   const oldest = [addDays_(today, -MONEY_DAYS), start && (start.from || day_(new Date(start.at)))].filter(Boolean).sort()[0];
   // The take of a heist goes back to its first day
   const heists = heistsFrom_(props.getProperties()).filter((h) => !h.over).map((h) => h.id);
+  // And what I owe a loan shark goes back to his
+  const sharks = sharksFrom_(props.getProperties()).filter((x) => !x.gone && !x.over).map((x) => x.id);
   // Without its purchase, a monthly payment would count again
   const isKept = (m) => day_(new Date([m.at].concat((m.updates || []).map((u) => u.at)).sort().pop())) >= oldest;
   const pays = (m) => m.bill && entries.some((fix) => fix.id === m.bill && isKept(fix));
-  entries.filter((m) => !isKept(m) && !pays(m) && m !== vault && !heists.includes(m.heist)).forEach((m) => props.deleteProperty(MONEY + m.id));
+  entries.filter((m) => !isKept(m) && !pays(m) && m !== vault && !heists.includes(m.heist) && !sharks.includes(m.shark)).forEach((m) => props.deleteProperty(MONEY + m.id));
 }
 
 /* ---------- Payments that finish by themselves ---------- */
@@ -2011,7 +2052,8 @@ function recordClears_(items) {
   const entries = moneyFrom_(all);
   const buys = entries.filter((m) => m.kind === 'buy' && !m.undone);
   const isUsed = (buy) => paidBy_(entries, buy).length || entries.some((m) => m.kind === 'clear' && m.twin === buy.id);
-  const fixed = readCosts_(all[PRIVATE.costs]).filter((cost) => cost.day);
+  // A loan shark's instalment comes off by itself too
+  const fixed = readCosts_(all[PRIVATE.costs]).filter((cost) => cost.day).concat(sharksFrom_(all).filter((x) => !x.gone));
   const oldest = Date.now() - MONEY_DAYS * 86400000;
   items.filter((item) => item.cleared && item.cleared.at > oldest).forEach((item) => {
     // Another email about the same failed payment can have been cleared already
@@ -2149,7 +2191,7 @@ function paymentAsks_() {
   const entries = moneyFrom_(all);
   const clears = entries.filter((m) => m.kind === 'clear');
   const oldest = Date.now() - (FAILED_DAYS + FADE_DAYS) * 86400000;
-  const buys = entries.filter((m) => m.kind === 'buy' && !m.undone && !m.needsRate && !m.bill && Date.parse(m.at) > oldest && !paidBy_(entries, m).length
+  const buys = entries.filter((m) => m.kind === 'buy' && !m.undone && !m.needsRate && !m.bill && !m.shark && Date.parse(m.at) > oldest && !paidBy_(entries, m).length
     && !clears.some((c) => c.twin === m.id || samePayment_(c, m.name, m.amount, m.at, Boolean(m.currency))));
   if (!buys.length) return [];
   const left = openItems_(all);
@@ -2172,7 +2214,7 @@ function joinAsks_(monthly, failed) {
 //   { name, target, deadline, cut, autoCut, autoSince, steps: [{ id, title, due, estimate, pocket }], created, started, over }
 // target and cut are kroner, and cut is for every payday. With autoCut I have a recurring transfer, so the script
 // counts it by itself, for the paydays after `autoSince`. The first one that isn't over is the active one, since the
-// day `started`; the others wait. `over` is how it ended: { kind: "complete" or "over", day, take, steps, of, onTime, cuts }.
+// day `started`; the others wait. `skipped` are the paydays without a cut, because a loan shark was alive. `over` is how it ended: { kind: "complete" or "over", day, take, steps, of, onTime, cuts }.
 // The take isn't kept here: it's the sum of the entries with this heist in "My cash". Whether a step is done isn't
 // either: every step is a mission, "heist-<heist>-<step>", and is finished like any other. js/heist.js has the same sums.
 const HEIST = 'heist:';
@@ -2213,7 +2255,7 @@ function saveHeist_(text, today) {
       id: s.id, title: clean_(s.title, 70), due: isDay_(s.due) ? s.due : undefined, estimate: isKroner(s.estimate) ? ore_(s.estimate) : undefined, pocket: s.pocket ? true : undefined,
     })),
     created: before ? before.created : new Date(isNaN(Date.parse(created)) ? Date.now() : Math.min(Date.parse(created), Date.now())).toISOString(),
-    started: before ? before.started : undefined,
+    started: before ? before.started : undefined, skipped: before ? before.skipped : undefined,
   });
 }
 
@@ -2224,7 +2266,7 @@ const takeOf_ = (entries, heistId) => ore_(entries.filter((m) => m.heist === hei
 function heistPaydays_(heist, after, until) {
   const months = (Number(until.slice(0, 4)) - Number(after.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(after.slice(5, 7));
   return months < 0 ? [] : monthsAround_(after, 0, months).map(([year, month]) => paydayIn_(year, month))
-    .filter((day) => day > after && day <= until && day < heist.deadline);
+    .filter((day) => day > after && day <= until && day < heist.deadline && !(heist.skipped || []).includes(day));
 }
 
 // The active heist: counts the cuts that went by themselves, and ends it. Then the next one starts.
@@ -2233,9 +2275,14 @@ function noteHeists_(today) {
   const waiting = heistsFrom_(props.getProperties()).filter((h) => !h.over);
   if (!waiting.length) return;
   const trips = trips_(load_('shortcut', { reminders: [], events: [] }), today, true);
+  const sharks = sharksFrom_(props.getProperties()).filter(isAlive_);
+  const pausedSince = sharks.map((x) => day_(new Date(x.created))).sort()[0];
   for (let i = 0; i < waiting.length; i++) {
     const heist = waiting[i];
     if (!heist.started) { heist.started = today; putHeist_(heist); }
+    // While I owe a loan shark, a payday has no cut, and nobody misses it later
+    const skipped = !pausedSince ? [] : heistPaydays_(heist, heist.started, today).filter((day) => day >= pausedSince && !props.getProperty(`${MONEY}cut-${heist.id}-${day}`));
+    if (skipped.length) { heist.skipped = (heist.skipped || []).concat(skipped).slice(-60); putHeist_(heist); }
     if (heist.autoCut && heist.cut) {
       const after = heist.autoSince > heist.started ? heist.autoSince : heist.started;
       heistPaydays_(heist, after, today).filter((day) => !props.getProperty(`${MONEY}cut-${heist.id}-${day}`)).forEach((day) => {
@@ -2244,7 +2291,7 @@ function noteHeists_(today) {
       });
     }
     heist.over = heistEnd_(heist, props.getProperties(), trips, today);
-    if (!heist.over) return;
+    if (!heist.over || (pausedSince && heist.over.kind === 'over')) return; // paused, its time isn't up
     putHeist_(heist);
   }
 }
@@ -2332,6 +2379,310 @@ function heistSummary_(today) {
   if (!heists.length) return 'none yet. Plan one in the app, under Settings';
   const cuts = open.length ? money.filter((m) => m.kind === 'cut' && m.heist === open[0].id && !m.undone).length : 0;
   return `${open.length ? `1 active, ${cuts} ${cuts === 1 ? 'cut' : 'cuts'} so far, ${daysBetween_(today, open[0].deadline)} days left` : 'none active'}, ${Math.max(0, open.length - 1)} waiting, ${heists.length - open.length} over`;
+}
+
+/* ---------- Loan sharks ---------- */
+
+// A debt that I beat like a boss: the opposite of a heist. What I pay is gone, and what I owe goes down. One property each, "shark:<id>":
+//   { name, owed, fee, instalment, day, auto, extra, created, since, promises, days, over }
+// `owed` is what I owed when I made it, and `fee` a % of what is left, every month on `day`. `instalment` goes on that day too; with
+// `auto` by itself, and else I pay it. `extra` is what I want to pay on every payday. `since`: instalments after this day
+// count. What is left isn't kept here: it's `owed` plus the corrections (`owe`) minus the hits in "My cash". js/shark.js has the same sums.
+//   promises  what I said on payday: { "2027-01-25": { amount, at } }, with 0 for "Not this month"
+//   days      the days with a hit, for Respect
+//   over      { day, paid, fees, hits }, once he's at 0
+// One that I removed keeps only `gone`, `days` and `over`, because Respect is about what I did.
+const SHARK = 'shark:';
+const isAlive_ = (shark) => !shark.gone && !shark.over;
+const instId_ = (shark, day) => `inst-${shark.id}-${day.slice(0, 7)}`;
+const hitId_ = (shark, payday) => `hit-${shark.id}-${payday}`;
+
+function sharksFrom_(all) {
+  return Object.keys(all).filter((k) => k.startsWith(SHARK)).map((k) => {
+    try { return Object.assign({ id: k.slice(SHARK.length) }, JSON.parse(all[k])); } catch (error) { return null; }
+  }).filter(Boolean).sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : 1));
+}
+function putShark_(shark) {
+  const kept = Object.assign({}, shark);
+  delete kept.id;
+  PropertiesService.getScriptProperties().setProperty(SHARK + shark.id, stored_(kept));
+}
+// With `cost`, the monthly payment that is his instalment
+function sharksForApp_(data) {
+  return data.sharks.filter((x) => !x.gone).map((x) => Object.assign({}, x, { cost: (data.costs.find((cost) => isSharkCost_(cost, x)) || {}).id }));
+}
+
+// From the app: the whole shark, or { id, gone: true }. What the script keeps itself (since, days, over) isn't taken from it, and
+// `owed` only once: after that, it's corrected with an `owe` in my cash. Never log any of it.
+function saveShark_(text, today) {
+  let sent;
+  try { sent = JSON.parse(text); } catch (error) { return; }
+  const { id, gone, name, owed, fee, instalment, day, auto, extra, created, promises } = sent || {};
+  if (!isHeistId_(id)) return;
+  const sharks = sharksFrom_(PropertiesService.getScriptProperties().getProperties());
+  const before = sharks.find((x) => x.id === id);
+  if (gone) {
+    if (before) putShark_({ id, gone: true, created: before.created, days: before.days, over: before.over });
+    return;
+  }
+  const isKroner = (n) => typeof n === 'number' && n >= 0 && n < 1e8;
+  const isFee = typeof fee === 'number' && fee >= 0 && fee <= 50;
+  if ((before && !isAlive_(before)) || !clean_(name) || !(owed > 0) || !isKroner(owed) || !isFee || ![instalment, extra].every(isKroner)) return;
+  if (!(Number.isInteger(day) && day >= 1 && day <= 31) || (!before && sharks.filter(isAlive_).length >= MAX_SHARKS)) return;
+  // Another browser can have said something about another payday
+  const said = Object.assign({}, before && before.promises);
+  Object.keys(promises || {}).filter(isDay_).forEach((payday) => {
+    const { amount, at } = promises[payday] || {};
+    const isNew = !said[payday] || said[payday].at < at;
+    if (isKroner(amount) && !isNaN(Date.parse(at)) && isNew) said[payday] = { amount: ore_(amount), at: new Date(at).toISOString() };
+  });
+  putShark_({
+    id, name: clean_(name, 40), owed: before ? before.owed : ore_(owed), fee, instalment: ore_(instalment), day, auto: Boolean(auto), extra: ore_(extra),
+    created: before ? before.created : new Date(isNaN(Date.parse(created)) ? Date.now() : Math.min(Date.parse(created), Date.now())).toISOString(),
+    since: before && before.day === day ? before.since : today,
+    promises: Object.fromEntries(Object.keys(said).sort().slice(-6).map((payday) => [payday, said[payday]])), days: before ? before.days : [],
+  });
+}
+
+// What an entry takes off what I owe
+const hitWorth_ = (m, shark) => (m.shark === shark.id && !m.undone && ['hit', 'inst', 'buy'].includes(m.kind) ? m.amount : 0);
+// Below 0 when the last hit was more than he was owed
+function owedNow_(entries, shark) {
+  return ore_(entries.reduce((sum, m) => sum + (m.shark === shark.id && m.kind === 'owe' && !m.undone ? m.amount : 0) - hitWorth_(m, shark), shark.owed));
+}
+const feeOf_ = (shark, left) => Math.round(Math.max(0, left) * shark.fee / 100);
+// What an instalment is, with this much left: the last one is only the rest
+const instOf_ = (shark, left) => ({ amount: ore_(Math.min(shark.instalment, Math.max(0, left))), fee: feeOf_(shark, left) });
+
+// The days of his instalments after `since`, until `until`
+function instDays_(shark, until) {
+  const months = (Number(until.slice(0, 4)) - Number(shark.since.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(shark.since.slice(5, 7));
+  return months < 0 ? [] : monthsAround_(shark.since, 0, months).map(([year, month]) => costDay_(shark, year, month)).filter((day) => day > shark.since && day <= until);
+}
+
+// A monthly payment that is his instalment too: about the same day, and either his name with the instalment, with or without the fee, or
+// exactly the same amount and day.
+function isSharkCost_(cost, shark) {
+  if (!cost.day || !shark.instalment || shark.gone) return false;
+  const apart = Math.abs(cost.day - shark.day);
+  const isNamed = sameStore_(cost.name, shark.name) && Math.min(apart, 31 - apart) <= BILL_DAYS
+    && cost.amount >= shark.instalment - BILL_KR && cost.amount <= shark.instalment + feeOf_(shark, shark.owed) + BILL_KR;
+  return isNamed || (!apart && Math.abs(cost.amount - shark.instalment) <= BILL_KR);
+}
+// Then the instalment counts, and that payment doesn't. Also not once he's at 0, because there is nothing left to pay.
+const isSharks_ = (cost, day, sharks) => sharks.some((x) => isSharkCost_(cost, x) && day > x.since);
+
+// An email from him about money. While he's alive his instalment says it all: a bill for it, a reminder or a failed payment would be a
+// second mission about the same thing.
+function isFromShark_(item, shark, stores) {
+  return item.source === 'email' && isPaymentItem_(item) && isBillStore_(shark, stores, storeOf_(item) || '?');
+}
+function isSharkMail_(item, data) {
+  const alive = (data.sharks || []).filter((x) => isAlive_(x) && x.instalment);
+  if (!alive.length) return false;
+  const stores = loadStores_();
+  return alive.some((x) => {
+    if (!isFromShark_(item, x, stores)) return false;
+    const price = item.kind === 'bill' && inKroner_(item.cost);
+    return !price || (price.amount >= x.instalment - CLEAR_KR && price.amount <= x.instalment + feeOf_(x, x.owed) + CLEAR_KR);
+  });
+}
+
+// Everything that goes by itself, on every sync and every 30 minutes: the instalments of their day, what an email says about them,
+// the purchases that are hits, and whether he's at 0. Returns what to ask, like matchBills_.
+function noteSharks_(today) {
+  const props = PropertiesService.getScriptProperties();
+  if (!sharksFrom_(props.getProperties()).some((x) => !x.gone)) return [];
+  const lock = LockService.getUserLock(); // like saveBuy_
+  const isLocked = lock.tryLock(10000);
+  try {
+    const alive = () => sharksFrom_(props.getProperties()).filter(isAlive_);
+    alive().forEach((shark) => chargeShark_(shark, today));
+    alive().forEach(readSharkMail_);
+    const asks = matchHits_(today);
+    sharksFrom_(props.getProperties()).filter((x) => !x.gone).forEach((shark) => settleShark_(shark, today));
+    return asks;
+  } finally {
+    if (isLocked) lock.releaseLock();
+  }
+}
+
+// An instalment that goes by itself counts as paid on its day
+function chargeShark_(shark, today) {
+  if (!shark.auto) return;
+  const props = PropertiesService.getScriptProperties();
+  instDays_(shark, today).filter((day) => !props.getProperty(MONEY + instId_(shark, day))).forEach((day) => {
+    const { amount, fee } = instOf_(shark, owedNow_(moneyFrom_(props.getProperties()), shark));
+    if (amount || fee) putMoney_(instId_(shark, day), { at: new Date(momentOf_(day, '00:00')).toISOString(), kind: 'inst', amount, fee, name: shark.name, shark: shark.id });
+  });
+}
+
+// His emails: a failed payment or a reminder after an instalment means that it wasn't paid, and a receipt after that that it was.
+function readSharkMail_(shark) {
+  const stores = loadStores_();
+  const mails = (load_('mail', {}).items || []).filter((item) => typeof item.at === 'number' && isFromShark_(item, shark, stores));
+  mails.forEach((item) => {
+    const all = PropertiesService.getScriptProperties().getProperties();
+    const until = day_(new Date(item.cleared ? item.cleared.at : item.at));
+    const day = instDays_(shark, until).pop();
+    const m = day && readMoney_(instId_(shark, day), all[MONEY + instId_(shark, day)]);
+    if (!m) return;
+    if (!item.cleared && ['payment', 'debt'].includes(item.kind) && !m.undone && item.at > Date.parse(m.at)) {
+      putMoney_(m.id, Object.assign(m, { undone: true, failed: new Date(item.at).toISOString() }));
+      PropertiesService.getScriptProperties().deleteProperty(DONE + m.id);
+    } else if (item.cleared && m.undone && item.cleared.at > Date.parse(m.failed || m.at)) {
+      payInst_(shark, day, new Date(item.cleared.at).toISOString(), null, 'receipt');
+    }
+  });
+}
+
+// An instalment that was paid at another moment than its day, by a purchase or a receipt. More than it was lowers what I owe too.
+function payInst_(shark, day, at, paid, via) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const id = instId_(shark, day);
+  const saved = readMoney_(id, all[MONEY + id]);
+  const { amount, fee } = saved ? { amount: saved.amount, fee: saved.fee || 0 } : instOf_(shark, owedNow_(moneyFrom_(all), shark));
+  putMoney_(id, { at, kind: 'inst', amount: paid && paid > amount + fee + BILL_KR ? ore_(paid - fee) : amount, fee, name: shark.name, shark: shark.id, via });
+  if (!all[DONE + id]) props.setProperty(DONE + id, `${at} 0`); // the mission about it, and the boss that it can be
+}
+
+// The purchases from Revolut and Wallet that are hits: { links, asks }. At his name, or a store I confirmed for him:
+//   the same amount as a hit I logged myself, within 3 days: that one
+//   an instalment, with or without the fee, within 5 days of its day, or later when it wasn't paid: that one
+//   anything else: a hit of its own
+// With another name, one of the first two is a question.
+function hitMatches_(today) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const entries = moneyFrom_(all);
+  const active = entries.filter((m) => !m.undone);
+  const stores = loadStores_();
+  const taken = new Set(active.map((m) => m.bill).filter(Boolean));
+  const oldest = addDays_(today, -ASK_DAYS);
+  const [links, asks] = [[], []];
+  sharksFrom_(all).filter((x) => !x.gone && (!x.over || x.over.day >= oldest)).forEach((shark) => {
+    const left = owedNow_(entries, shark);
+    const days = shark.instalment ? instDays_(shark, addDays_(today, BILL_DAYS)) : [];
+    active.filter((m) => m.kind === 'buy' && !m.bill && !m.needsRate && (!m.shark || m.shark === shark.id) && m.at >= shark.created).forEach((buy) => {
+      const on = day_(new Date(buy.at));
+      const isNamed = isBillStore_(shark, stores, buy.name);
+      if (!isNamed && on < oldest) return;
+      const isAbout = (amount) => Math.abs(amount - buy.amount) <= BILL_KR + 0.001;
+      const isNear = (amount) => isAbout(amount) || Boolean(buy.currency && Math.abs(amount - buy.amount) <= slack_(buy.amount, true));
+      const hits = active.filter((m) => m.kind === 'hit' && m.shark === shark.id && !taken.has(m.id) && isNear(m.amount)
+        && Math.abs(Date.parse(m.at) - Date.parse(buy.at)) <= SAME_PAYMENT_DAYS * 86400000)
+        .sort((a, b) => Math.abs(Date.parse(a.at) - Date.parse(buy.at)) - Math.abs(Date.parse(b.at) - Date.parse(buy.at)));
+      // One that was a hit already can only turn out to be the one I logged later
+      const insts = buy.shark ? [] : days.map((day) => {
+        const id = instId_(shark, day);
+        const m = entries.find((e) => e.id === id);
+        const { amount, fee } = m ? { amount: m.amount, fee: m.fee || 0 } : instOf_(shark, left);
+        const apart = daysBetween_(day, on);
+        const isOpen = !m || m.undone; // not paid, as far as I know
+        const fits = isNear(amount) || isNear(amount + fee) || (isNamed && isOpen && apart > 0 && buy.amount > amount + fee);
+        return amount && fits && !taken.has(id) && (Math.abs(apart) <= BILL_DAYS || (isOpen && apart > 0)) ? { id, day, apart: Math.abs(apart), isSure: isAbout(amount) || isAbout(amount + fee) || buy.amount > amount + fee } : null;
+      }).filter(Boolean).sort((a, b) => a.apart - b.apart);
+      const sure = isNamed && ((hits[0] && isAbout(hits[0].amount) && { bill: hits[0].id }) || (insts[0] && insts[0].isSure && { bill: insts[0].id, day: insts[0].day }));
+      if (sure) {
+        taken.add(sure.bill);
+        links.push(Object.assign({ buy, shark }, sure));
+      } else if (hits.length || insts.length) {
+        if (!buy.shark) asks.push({ id: buy.id, bills: hits.slice(0, 1).concat(insts.slice(0, 1)).map(({ id }) => ({ id, name: shark.name })) });
+      } else if (isNamed && !buy.shark && !shark.over) {
+        links.push({ buy, shark });
+      }
+    });
+  });
+  return { links: links.filter((link, i) => links.findIndex((other) => other.buy.id === link.buy.id) === i), asks };
+}
+function matchHits_(today) {
+  const { links } = hitMatches_(today);
+  if (!links.length) return hitMatches_(today).asks;
+  links.forEach((link) => linkHit_(link));
+  return hitMatches_(today).asks;
+}
+function linkHit_({ buy, shark, bill, day }) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  if (!bill) { putMoney_(buy.id, Object.assign({}, buy, { shark: shark.id })); return; }
+  const inst = day && readMoney_(bill, all[MONEY + bill]);
+  if (day && (!inst || inst.undone)) payInst_(shark, day, buy.at, buy.amount, 'purchase');
+  putMoney_(buy.id, Object.assign({}, buy, { bill, shark: null }));
+}
+// I said yes: this purchase was that hit or instalment. Its store is his from now on.
+function answerHit_(buy, bill, all) {
+  const entries = moneyFrom_(all);
+  const shark = sharksFrom_(all).find((x) => !x.gone && (entries.some((m) => m.id === bill && m.shark === x.id) || bill.startsWith(`inst-${x.id}-`)));
+  if (!shark || entries.some((m) => m.bill === bill && !m.undone)) return; // another browser was first
+  const day = bill.startsWith('inst-') ? instDays_(shark, addDays_(today_(), BILL_DAYS)).find((d) => instId_(shark, d) === bill) : null;
+  if (bill.startsWith('inst-') ? !day : !entries.some((m) => m.id === bill && !m.undone)) return;
+  const stores = loadStores_();
+  if (!isBillStore_(shark, stores, buy.name) && !NO_STORE.includes(buy.name)) save_(BILL_STORES, Object.assign(stores, { [shark.id]: (stores[shark.id] || []).concat(buy.name).slice(-10) }));
+  linkHit_({ buy, shark, bill, day });
+}
+
+// Whether he's at 0, and the days with a hit. An undone last hit brings him back, as long as everything is still in the log.
+function settleShark_(shark, today) {
+  if (shark.over && addDays_(shark.over.day, REOPEN_DAYS) < today) return;
+  const entries = moneyFrom_(PropertiesService.getScriptProperties().getProperties());
+  const hits = entries.filter((m) => hitWorth_(m, shark) > 0);
+  const days = [...new Set(hits.map((m) => day_(new Date(m.at))))].sort();
+  const isFree = owedNow_(entries, shark) <= 0;
+  const last = entries.filter((m) => m.shark === shark.id && !m.undone).pop();
+  const next = Object.assign({}, shark, { days, over: !isFree ? undefined : {
+    day: shark.over ? shark.over.day : last ? day_(new Date(last.at)) : today, paid: ore_(hits.reduce((sum, m) => sum + m.amount, 0)), hits: hits.length,
+    fees: ore_(entries.filter((m) => m.shark === shark.id && m.kind === 'inst' && !m.undone).reduce((sum, m) => sum + (m.fee || 0), 0)),
+  } });
+  if (JSON.stringify(next) !== JSON.stringify(shark)) putShark_(next);
+}
+
+// What I said yes to on payday: { payday, amount, due, isKept }. The time to do it begins when I said it. Any hit since
+// that payday keeps it, or since I said it when my salary came early.
+function promisesOf_(shark, entries) {
+  return Object.keys(shark.promises || {}).filter((payday) => shark.promises[payday].amount > 0).sort().map((payday) => {
+    const { amount, at } = shark.promises[payday];
+    const said = day_(new Date(at));
+    return {
+      payday, amount, due: addDays_(said > payday ? said : payday, HIT_DAYS),
+      isKept: entries.some((m) => ['hit', 'buy'].includes(m.kind) && hitWorth_(m, shark) > 0 && day_(new Date(m.at)) >= (said < payday ? said : payday)),
+    };
+  });
+}
+
+// The missions about him: an instalment that I pay myself or that failed, and what I said yes to on payday. A finished one stays,
+// so the app can show it for the rest of the day.
+function sharkItems_(data, today) {
+  return (data.sharks || []).filter((x) => !x.gone).flatMap((shark) => {
+    const left = owedNow_(data.money, shark);
+    const isDone = (id) => data.done.has(id);
+    const item = (id, kind, date, amount, title, more) => ({
+      id, kind: 'shark', source: 'shark', category: kind === 'inst' ? 'debt' : 'bill', title, date, amount, cost: money_(amount, 'kr'), store: shark.name,
+      tip: 'Pay it with Apple Pay or Revolut, and it’s done by itself.', shark: Object.assign({ id: shark.id, kind }, more),
+    });
+    const insts = shark.instalment ? instDays_(shark, addDays_(today, UPCOMING_DAYS)).map((day) => {
+      const id = instId_(shark, day);
+      const m = data.money.find((e) => e.id === id);
+      const isOpen = isAlive_(shark) && (m ? m.undone : !shark.auto && left > 0);
+      if (!isOpen && !isDone(id)) return null;
+      const { amount, fee } = m ? { amount: m.amount, fee: m.fee || 0 } : instOf_(shark, left);
+      return item(id, 'inst', day, ore_(amount + fee), `Pay ${shark.name}`, { month: day.slice(0, 7), amount, fee });
+    }) : [];
+    const hits = promisesOf_(shark, data.money).map(({ payday, amount, due, isKept }) => {
+      const id = hitId_(shark, payday);
+      const most = ore_(Math.min(amount, Math.max(0, left)));
+      if ((isKept || !isAlive_(shark)) && !isDone(id)) return null;
+      return item(id, 'hit', due, most || amount, `Hit ${shark.name}`, { payday, amount: most || amount });
+    });
+    return insts.concat(hits).filter(Boolean);
+  });
+}
+
+// For checkSetup, without names or amounts, because Google keeps logs
+function sharkSummary_() {
+  const { sharks, money } = loadAll_();
+  const all = sharks.filter((x) => !x.gone);
+  if (!all.length) return 'none';
+  const hits = money.filter((m) => all.some((x) => hitWorth_(m, x) > 0)).length;
+  return `${all.filter(isAlive_).length} alive, ${all.filter((x) => x.over).length} at 0, ${hits} ${hits === 1 ? 'hit' : 'hits'} so far`;
 }
 
 /* ========== Messages ========== */
@@ -2939,10 +3290,11 @@ function currentItems_(data, today) {
   const items = [
     ...costItems_(data, today), // first, so one that is also a reminder keeps this id
     ...heistItems_(data),
+    ...sharkItems_(data, today),
     ...madeItems_(data),
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
-    ...(data.mail.items || []),
+    ...(data.mail.items || []).filter((item) => !isSharkMail_(item, data)),
     ...chatItems_(data), // from WhatsApp and other messages, and the invites I'm in on
   ].filter((item) => item && !isExpired_(item, today));
   return merge_(items);
@@ -2967,7 +3319,7 @@ const leavesTheDayBefore_ = (item) => Boolean(item.travel && item.travel.departs
 function isExpired_(item, today) {
   // A meal I skipped is nobody's business: no star, and gone the next day.
   if (item.kind === 'todo') return item.category === 'meal' && Boolean(item.date) && item.date < today;
-  if (item.kind === 'prep') return false; // it goes with its heist
+  if (item.kind === 'prep' || item.kind === 'shark') return false; // it goes with its heist, or when it's paid
   if (item.kind === 'debt') return addDays_(item.received, DEBT_DAYS) < today;
   if (!item.date) return addDays_(item.received, FADE_DAYS) <= today;
   return addDays_(item.date, { bill: BILL_DAYS_AFTER, payment: FADE_DAYS }[item.kind] || 0) < today;
@@ -2976,7 +3328,7 @@ function isExpired_(item, today) {
 // Only chores can be overdue: reminders, and bills, debts and failed payments that should have been paid.
 // An appointment whose time has passed is not.
 function isOverdue_(item, today) {
-  return ['todo', 'prep', 'bill', 'debt', 'payment'].includes(item.kind) && Boolean(item.date) && item.date < today;
+  return ['todo', 'prep', 'bill', 'debt', 'payment', 'shark'].includes(item.kind) && Boolean(item.date) && item.date < today;
 }
 
 // Reminders never go away by themselves, so the old ones get a chapter of their own.
@@ -3013,7 +3365,8 @@ function missionFromItem_(item, today, data) {
     source: item.source,
     via: item.via || null, // "WhatsApp · Robin", the only source the card shows
     heist: item.heistName || null, // the heist it prepares
-    friend: friendOf_(item, data || {}), // { amount, name } when it's about paying a person: finishing it asks about my cash
+    shark: item.shark || null, // { id, kind: "inst" or "hit", month, payday, amount, fee } of a loan shark
+    friend: item.shark ? null : friendOf_(item, data || {}), // { amount, name } when it's about paying a person: finishing it asks about my cash
   };
 }
 

@@ -3,7 +3,7 @@ import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
 import { bossCard, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { SKIPPED, askAmount, askBills, askChoice, askFriends, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
+import { SKIPPED, askAmount, askBills, askChoice, askFriends, askPaydayHit, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, LOOKUP, MAX_STARS, ROUTES, STATS, STAT_OF } from './config.js';
@@ -13,6 +13,7 @@ import { hidePayday, isPaydayOpen } from './effects.js';
 import { every } from './every.js';
 import { heistBadge, closeBoard, closeMoment, isBoardOpen, isMomentOpen, nextMoment, openBoard, openMoment, refreshBoard } from './heist-screen.js';
 import { prepId } from './heist.js';
+import { closeShark, closeSharkMoment, isSharkMomentOpen, isSharkOpen, nextSharkMoment, openShark, openSharkId, openSharkMoment, refreshShark, sharkMomentKey } from './shark-screen.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { cutOutImages, forgetImages, loadImages, syncImages } from './images.js';
@@ -52,7 +53,7 @@ import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './upd
 import { heat, isBustedDue } from './wanted.js';
 import { chooseWay, longWay, shortWay, timeText, wayForMission, wayForTrip, wayTo } from './ways.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
-import { addSalary, addToTake, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, noteFriend, notePaid, notePrep, noteSent, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
+import { addSalary, addToTake, correctOwed, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getPaydayAsk, getSharkNow, getWallet, hitShark, isHit, isMoot, noteBill, noteFriend, notePaid, notePrep, noteSent, payInstalment, paymentOf, payPromise, sayOnPayday, setBalance, setVault, stepOf, takeDifference, undoEntry, undoHit } from './wallet.js';
 import { isFriend, kr } from './money.js';
 import { askKey, askLater, dontAsk, getFriendAsks } from './friends.js';
 
@@ -155,6 +156,7 @@ function renderHud() {
   if (state.tab === 'character') renderCharacter({ level, missions: state.missions, wanted: wantedPart(level) });
   refreshCash({ synced: lastSync() });
   refreshBoard();
+  refreshShark();
   renderMapTitle();
   renderPill();
   refreshNext();
@@ -225,7 +227,7 @@ function renderPill() {
   render(element, says.action ? html`<button type="button" data-act="${says.action}">${text}</button>` : html`<p>${text}</p>`);
 }
 
-function act(action, { step } = {}) {
+function act(action, { step, shark, entry, payday, to } = {}) {
   if (action === 'retry') syncNow();
   else if (action === 'settings') changeSettings({ at: 'connection' }); // the key
   else if (action === 'radio-settings') changeSettings({ at: 'radio' });
@@ -263,6 +265,15 @@ function act(action, { step } = {}) {
   else if (action === 'heist-fund') enterTake('cut');
   else if (action === 'heist-undo') undoLast(getHeistNow()?.latest);
   else if (action === 'heist-step') tickStep(step);
+  else if (action === 'shark') openShark(shark);
+  else if (action === 'shark-close') closeShark();
+  else if (action === 'shark-hit') enterHit();
+  else if (action === 'shark-correct') enterOwed();
+  else if (action === 'shark-pay') payShark(entry);
+  else if (action === 'shark-undo' || action === 'shark-failed') unhit(entry);
+  else if (action === 'shark-not-now') notThisMonth(shark, payday);
+  else if (action === 'shark-moment-close') closeSharkMoment();
+  else if (action === 'shark-next') { closeSharkMoment(); closeShark(); if (to === 'heist') openBoard(); else openShark(shark); }
   else if (action === 'arrival-undo') undoArrival();
   else if (action === 'cleared-nice') closeCleared();
   else if (action === 'skip-all') { queue.skipAll(); renderHud(); }
@@ -271,7 +282,7 @@ function act(action, { step } = {}) {
 
 /* ---------- My real cash, see cash-screen.js ---------- */
 
-const isScreenOpen = () => isCashOpen() || isBoardOpen();
+const isScreenOpen = () => isCashOpen() || isBoardOpen() || isSharkOpen();
 
 async function enterAmount(kind, options) {
   const amount = await askAmount(kind, options);
@@ -356,6 +367,57 @@ async function correct(amount) {
   return true;
 }
 
+/* ---------- Loan sharks, see shark.js and shark-screen.js ---------- */
+
+// HIT HIM: an amount, today. What I said on payday is there already.
+async function enterHit() {
+  const id = openSharkId();
+  const now = getSharkNow(id);
+  if (!now?.left) return;
+  const amount = await askAmount('hit', { value: now.waiting[0]?.amount ?? null });
+  if (amount === null) return;
+  finishShark(hitShark(id, amount));
+}
+async function enterOwed() {
+  const id = openSharkId();
+  const amount = await askAmount('owed', { value: getSharkNow(id)?.left ?? null });
+  if (amount === null) return;
+  correctOwed(id, amount);
+  afterCash();
+}
+const payShark = (entry) => finishShark(payInstalment(entry));
+// A hit that has a mission of its own finishes that one too. DIRECT HIT comes from the queue.
+function finishShark(entry) {
+  if (!entry) return;
+  const m = find(entry);
+  if (!m || m.upcoming || isDone(entry)) { afterCash(); goOn(); return; }
+  complete(m);
+  afterChange([entry]);
+  showMissions();
+  goOn();
+}
+// Both the money and his health come back, and the mission about it is open again.
+function unhit(entry) {
+  const ids = undoHit(entry).filter(isDone);
+  ids.forEach(undo);
+  if (ids.length) { afterChange(ids); showMissions(); } else afterCash();
+  goOn(); // so it's a new hit when I pay it again
+}
+function notThisMonth(id, payday) {
+  const { from, to } = sayOnPayday(id, payday, 0);
+  afterCash();
+  showBanner('Not this month', !from || !to ? 'The heat is off' : from === to ? `Still ${to}` : `${from} → ${to}`);
+}
+async function askSharkOnPayday({ canSkip }) {
+  const { shark, payday, amount } = getPaydayAsk();
+  const said = await askPaydayHit({ name: shark.name, amount, canSkip });
+  if (said === null || said === SKIPPED) return;
+  if (!said) { notThisMonth(shark.id, payday); return; }
+  sayOnPayday(shark.id, payday, said);
+  afterCash();
+  showBanner('Hit planned', `${shark.name} · ${kr(said, { exact: true })}`, null, 'Pay him within 3 days, and tap Hit him');
+}
+
 // A step on the board is a mission, also when it isn't on the list yet.
 function tickStep(id) {
   const step = stepOf(id);
@@ -385,6 +447,7 @@ function unstep(id) {
 function pay(id) {
   const payment = getWallet().payments.find((p) => p.id === id);
   if (!payment) return;
+  if (payment.isShark) { if (payment.isDone) unhit(id); else payShark(id); return; }
   if (payment.isDone) { unpay(id); return; }
   if (find(id) && !find(id).upcoming && !isDone(id)) { toggle(id); return; }
   const mission = { id, category: 'bill', reward: CATEGORIES.bill.reward, payment: true, overdue: payment.isLate };
@@ -410,6 +473,7 @@ function undoLast(latest) {
   if (latest.kind === 'clear') { unclear(latest.id); return; }
   if (latest.kind === 'prep') { unstep(latest.mission); return; }
   if (isFriend(latest)) { unfriend(latest.id); return; }
+  if (isHit(latest)) { unhit(latest.id); return; }
   undoEntry(latest.id);
   afterCash();
 }
@@ -598,6 +662,12 @@ const queue = createQueue([
     show(_, options) { state.askingSalary = true; askSalary(options).finally(() => { state.askingSalary = false; }); },
   },
   {
+    // "Hit him with 800 kr?", once my salary is in: payday goes to a loan shark first
+    id: 'shark-payday', isOpen: () => state.askingHit, close: () => closePrompt(SKIPPED), canShow: canAsk,
+    due() { const ask = isLive() && !getWallet().salaryDue && getPaydayAsk(); return ask ? [`payday-hit-${ask.shark.id}-${ask.payday}`] : []; },
+    show(_, options) { state.askingHit = true; askSharkOnPayday(options).finally(() => { state.askingHit = false; goOn(); }); },
+  },
+  {
     // A purchase that can be a monthly payment. Before what shows my cash, because the answer changes it
     id: 'bills', due: () => getBillAsks().map(({ buy }) => `bill-${buy.id}`), isOpen: () => state.askingBill, close: () => closePrompt(SKIPPED), canShow: canAsk,
     show(keys, options) {
@@ -625,6 +695,12 @@ const queue = createQueue([
     },
   },
   {
+    // DIRECT HIT, and DEBT FREE after the last one. Also over his board
+    id: 'shark', isOpen: isSharkMomentOpen, close: () => closeSharkMoment({ isSeen: false }), canShow: () => isFree() && (!isCashOpen() || isSharkOpen()) && !isBoardOpen(),
+    due() { const moment = nextSharkMoment(); return moment ? [sharkMomentKey(moment)] : []; },
+    show: (_, options) => openSharkMoment(nextSharkMoment(), options),
+  },
+  {
     // TARGET HIT, HEIST COMPLETE or HEIST OVER. Also over the board, because that's where the take changes
     id: 'heist', isOpen: isMomentOpen, close: () => closeMoment({ isSeen: false }), canShow: () => isFree() && (!isCashOpen() || isBoardOpen()),
     due() { const moment = nextMoment(); return moment ? [`${moment.kind}-${moment.heist.id}`] : []; },
@@ -648,7 +724,7 @@ const queue = createQueue([
   },
   { id: 'sleep', after: true, due: () => (isSleepUnknown() ? [`sleep-${characterDay()}`] : []), isOpen: () => state.selectedId === SLEEP, canShow: canAsk, show: askSleep },
 ]);
-const isOnTop = () => isClearedOpen() || isBustedOpen() || isRecapOpen() || isMomentOpen() || isOffersOpen() || isDefeatedOpen();
+const isOnTop = () => isClearedOpen() || isBustedOpen() || isRecapOpen() || isMomentOpen() || isSharkMomentOpen() || isOffersOpen() || isDefeatedOpen();
 const isToasting = () => [banner, arrival].some((element) => element.classList.contains('show'));
 const isBossUnseen = () => { const boss = bossState(); return boss.kind === 'beaten' && read(bossSeenKey()) !== boss.boss.date; };
 
@@ -975,6 +1051,7 @@ function openCard(id) {
     ${wayPart(m)}
     ${m.via && html`<p class="card-via">${m.via}</p>`}
     ${m.heist && html`<button type="button" class="card-heist" data-act="heist">${svg('mask', 15, 2.4)}Prep for ${m.heist}</button>`}
+    ${m.shark && html`<button type="button" class="card-heist" data-act="shark" data-shark="${m.shark.id}">${svg('fin', 15, 2.4)}Open his board</button>`}
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
     ${facts(m).length > 0 && html`<div class="card-facts">${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}</div>`}
     ${(m.place || m.tip) && html`<div class="card-info">
@@ -982,6 +1059,7 @@ function openCard(id) {
       ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
     </div>`}
     ${m.isChosen && !done && html`<button type="button" class="card-drop" data-find="${id}">Change the place</button>`}
+    ${m.shark?.kind === 'hit' && !done && html`<button type="button" class="card-drop" data-act="shark-not-now" data-shark="${m.shark.id}" data-payday="${m.shark.payday}">Not this month</button>`}
     ${(m.cold || isMade(m)) && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
   showCard(swapped);
 }
@@ -1185,8 +1263,8 @@ function toggle(id, { arrived = false } = {}) {
   const sent = wasDone && getLog().find((e) => e.kind === 'sent' && !e.undone && m.ids.includes(e.mission));
   const isBoss = !wasDone && activeBoss()?.mission === m;
   const wasBeaten = wasDone && isBeaten(m);
-  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); if (step) undoEntry(prepId(step.mission)); dontAsk(m.ids); if (sent) undoEntry(sent.id); }
-  else { if (m.friend && !payment && !step && getWallet().spendable !== null) askLater(m); if (payment) notePaid(payment); if (step) notePrep(step); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
+  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); if (step) undoEntry(prepId(step.mission)); dontAsk(m.ids); if (sent) undoEntry(sent.id); if (m.shark) undoHit(m.id); }
+  else { if (m.friend && !payment && !step && getWallet().spendable !== null) askLater(m); if (payment) notePaid(payment); if (step) notePrep(step); if (m.shark) (m.shark.kind === 'hit' ? payPromise(m) : payInstalment(m.id)); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
@@ -1195,6 +1273,7 @@ function toggle(id, { arrived = false } = {}) {
   if (wasDone) { hideBanner(); hideArrival(); hideUndo(); }
   // Instead of MISSION PASSED, also when I arrived. After what still has to show from opening the app
   else if (isBoss && isBeaten(m) && !isRiding()) { if (queue.isWaiting()) goOn(); else showBossDefeated(); }
+  else if (m.shark) goOn(); // DIRECT HIT instead
   else if (arrived) showArrival(m, raisedStat(m, statsBefore));
   else showBanner('Mission passed', m.title, raisedStat(m, statsBefore));
 }
@@ -1535,7 +1614,7 @@ function hideBanner() {
 
 function showMissions() {
   const today = new Date().toDateString();
-  state.missions = loadMissions();
+  state.missions = loadMissions().filter((m) => !isMoot(m));
   state.trip = currentTrip();
   if (state.day !== today) closeCard(); // an upcoming one can be a normal one now
   state.day = today;
@@ -1700,7 +1779,7 @@ app.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
   if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSearchOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
-  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMakeOpen()) closeMake(); else if (isRiding()) endGps(); else if (isRouteOpen()) closeRoute(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMakeOpen()) closeMake(); else if (isRiding()) endGps(); else if (isRouteOpen()) closeRoute(); else if (isMomentOpen()) closeMoment(); else if (isSharkMomentOpen()) closeSharkMoment(); else if (isSharkOpen()) closeShark(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Scrolled, the header folds into the slim bar with the stats (character-screen.js, style.css).

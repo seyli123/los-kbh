@@ -1,7 +1,9 @@
 // Why the cops are looking for me: the missions behind the wanted level, in words, and when the lights and
 // BUSTED show. How many stars each gives is heatOf in missions.js. No DOM here, see wanted-screen.js.
+import { dayOf } from './character.js';
 import { MAX_STARS, WANTED } from './config.js';
 import { heatOf, moneyOf } from './missions.js';
+import { whyMission } from './shark.js';
 import { isDone } from './store.js';
 
 // { list, waiting, nextIn, total }. Each has the mission and what heatOf says.
@@ -23,7 +25,8 @@ const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 export function reasonText({ mission, why, days: n, nextIn }) {
   const isLong = nextIn === null;
   return [
-    ...(why === 'debt' ? ['Debt collection', 'counts double', isLong && `${days(n)} late`]
+    ...(mission.shark ? [whyMission(mission, dayOf(new Date()))]
+      : why === 'debt' ? ['Debt collection', 'counts double', isLong && `${days(n)} late`]
       : why === 'overdue' ? [n ? `Overdue ${days(n)}` : 'Overdue', moneyOf(mission)]
         : [`Ignored ${days(n)}`]),
     nextIn !== null && `next star in ${days(nextIn)}`,

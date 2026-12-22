@@ -47,7 +47,8 @@ export function momentOf(day, clock) {
 // the script has seen. `missions` is how many missions I finished that day, like isMissionDone_ in Code.gs.
 export const isMission = (id, { reward, kind, dropped }) => !dropped && !/^(gym|meal)-/.test(id) && (reward > 0 || Boolean(kind));
 // `boss` is today's from bossDay() in boss.js: { date, status, kind }.
-export function collect({ log, done, slept, today, boss = null }) {
+// `hits` are the days with a hit on a loan shark, see hitDays in shark.js.
+export function collect({ log, done, slept, today, boss = null, hits = {} }) {
   const known = log?.date || '';
   const days = {};
   for (const [day, { sleep, sleepBy, off, ...counts }] of Object.entries(log?.days || {})) {
@@ -70,6 +71,7 @@ export function collect({ log, done, slept, today, boss = null }) {
   if (boss && boss.date >= known) {
     days[boss.date] = { ...days[boss.date], boss: boss.status, ...(boss.kind && { bossKind: boss.kind }) };
   }
+  for (const [day, facts] of Object.entries(hits)) if (day >= known) days[day] = { ...days[day], ...facts };
   return { since: log?.since || Object.keys(days).sort()[0] || today, days, known };
 }
 
@@ -78,6 +80,9 @@ const limit = (value) => Math.min(100, Math.max(C.lowest, value));
 // A beaten boss gives perBoss Respect instead of what its mission gave (a payment's), not on top
 const OWN_RESPECT = { pay: C.perPay, paylate: C.perLatePay, plans: C.perPlan };
 export const bossRespect = (facts) => (facts.boss === 'beaten' ? C.perBoss - (OWN_RESPECT[facts.bossKind] || 0) : 0);
+
+// A loan shark: the first hit of a day, and each one that is at 0
+export const sharkRespect = (facts) => (facts.hit ? C.perHit : 0) + (facts.free || 0) * C.perFree;
 
 // Goes through all days since the beginning. `trip` is the one I'm on or that comes next. `now` is the
 // moment, for Energy; without it, today is over.
@@ -108,7 +113,7 @@ export function stats({ since, days, known = '', today, trip = null, now = null 
 
     if (facts.plans) { respect = limit(respect + facts.plans * C.perPlan); lastPlan = day; }
     // Payments raise it too, but they aren't time with friends.
-    respect = limit(respect + (facts.pay || 0) * C.perPay + (facts.paylate || 0) * C.perLatePay + bossRespect(facts));
+    respect = limit(respect + (facts.pay || 0) * C.perPay + (facts.paylate || 0) * C.perLatePay + bossRespect(facts) + sharkRespect(facts));
     if (isOver && daysBetween(lastPlan || since, day) > C.quietDays) respect = limit(respect - C.perQuietDay);
 
     if (isOver && weekday === 6) {

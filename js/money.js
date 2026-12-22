@@ -4,7 +4,7 @@
 import { addDays, dayOf, startOf } from './character.js';
 import { CASH } from './config.js';
 
-const SPENT = ['buy', 'fix', 'paid', 'sent']; // `sent` is money to a friend, and `got` money from one
+const SPENT = ['buy', 'fix', 'paid', 'sent', 'hit', 'inst']; // `sent` is money to a friend, and `got` money from one
 const SAVED = ['cut', 'extra']; // from what I can spend to a heist, see heist.js
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 
@@ -29,12 +29,17 @@ export function withChanges(entries, changes) {
 }
 
 // A monthly payment that I paid with Apple Pay or Revolut is in the log twice: as the `fix` of its day and as a purchase
-// with that one as its `bill` (matchBills_ in Code.gs). The purchase counts, and the `fix` gets `by`: it takes nothing.
+// with that one as its `bill` (matchBills_ in Code.gs). The same for a hit on a loan shark that I also logged by hand, and for his instalment. The purchase counts, and the `fix` gets `by`: it takes nothing.
 // Not when I undid the purchase. This is the only place that decides it, for everything that adds up.
 const isLink = (entry) => entry.kind === 'buy' && !entry.undone && Boolean(entry.bill) && entry.bill !== 'no';
 export function once(entries) {
-  const buys = new Map(entries.filter(isLink).map((buy) => [buy.bill, buy.id]));
-  return entries.map((entry) => (entry.kind === 'fix' && entry.by !== buys.get(entry.id) ? { ...entry, by: buys.get(entry.id) } : entry));
+  const buys = new Map(entries.filter(isLink).map((buy) => [buy.bill, buy]));
+  return entries.map((entry) => {
+    const buy = buys.get(entry.id);
+    if (!['fix', 'hit', 'inst'].includes(entry.kind) || (entry.by === buy?.id && entry.byAmount === (entry.kind === 'inst' ? buy?.amount : undefined))) return entry;
+    // The purchase of an instalment can be without the fee, which then still comes off
+    return { ...entry, by: buy?.id, byAmount: entry.kind === 'inst' ? buy?.amount : undefined };
+  });
 }
 
 // The paydays around today when the script doesn't tell: the demo, and a script that is too old.
@@ -77,11 +82,13 @@ function easterIn(year) {
 // What a heist's step cost was taken off by its purchase. Only `back` gives that back: I paid it from the savings, and
 // a cut had taken that money off before. "Correct it" on a heist moves the difference only with `cash`: what goes out of
 // the take comes back here, and the other way around.
-const isSpent = (entry) => (SPENT.includes(entry.kind) && !entry.by) || (entry.kind === 'clear' && Boolean(entry.charge));
-const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount
+const isSpent = (entry) => (SPENT.includes(entry.kind) && (!entry.by || entry.kind === 'inst')) || (entry.kind === 'clear' && Boolean(entry.charge));
+// What it took. An instalment has the fee on top, minus what its purchase took already.
+const price = (entry) => (entry.kind === 'inst' ? Math.max(0, Math.round((entry.amount + (entry.fee || 0) - (entry.byAmount || 0)) * 100) / 100) : entry.amount);
+const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -price(entry) : entry.kind === 'prep' && entry.back ? entry.amount
   : entry.kind === 'got' ? entry.amount : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
 // What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
-export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
+export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? price(entry) : 0);
 // The same, only for the times that `isIn` says yes to. Revolut can change a purchase later (updateBuy_ in Code.gs): from
 // then on, only the difference went out. With my balance or salary in between, the first amount was in that already.
 export const outgoingIn = (entry, isIn) => (isIn(entry.at) ? outgoing(entry) : entry.undone || !isSpent(entry) ? 0
@@ -161,7 +168,7 @@ export function changesBetween(before, now) {
   const worth = (entry) => (entry.kind === 'salary' ? entry.amount : effect(entry));
   const added = [...current.values()].filter((entry) => !old.has(entry.id));
   // A monthly payment that turned out to be a purchase, or not to be one after all, and a purchase with another amount
-  const changed = [...current.values()].filter((entry) => ['fix', 'buy'].includes(entry.kind) && old.has(entry.id));
+  const changed = [...current.values()].filter((entry) => ['fix', 'buy', 'hit', 'inst'].includes(entry.kind) && old.has(entry.id));
   const removed = [...old.values()].filter((entry) => !current.has(entry.id) && entry.kind !== 'salary' && now.some((e) => e.id === entry.id));
   return {
     deltas: [...added.map(worth), ...removed.map((entry) => -worth(entry)), ...changed.map((entry) => worth(entry) - worth(old.get(entry.id)))].filter(Boolean),
@@ -176,11 +183,13 @@ export const friendText = (entry) => `${entry.kind === 'got' ? 'from' : 'to'} ${
 // What the last change was, next to Undo
 export function nameOf(entry) {
   if (isFriend(entry)) return friendText(entry).replace(/^./, (letter) => letter.toUpperCase());
-  return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected' }[entry.kind]
+  return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected', owe: 'Debt corrected' }[entry.kind]
+    || (entry.kind === 'hit' ? `Hit on ${entry.name}` : entry.kind === 'inst' ? `${entry.name}’s instalment` : null)
     || entry.name || (entry.kind === 'extra' ? 'Heist' : 'Payment');
 }
 // For a correction, what it did to my cash when it moved some, and else what it did to the take
-export const amountOf = (entry) => (entry.needsRate ? '−? kr' : entry.kind === 'correction' && entry.cash ? kr(-entry.amount, { exact: true })
+export const amountOf = (entry) => (entry.needsRate ? '−? kr' : entry.kind === 'inst' ? `−${kr(entry.amount + (entry.fee || 0), { exact: true })}`
+  : entry.kind === 'correction' && entry.cash ? kr(-entry.amount, { exact: true })
   : entry.kind === 'got' ? `+${kr(entry.amount, { exact: true })}` : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
 // What a purchase abroad cost there: "€12.50", "$8.40", "£3" or "500 THB". Empty in kroner. The amount is in kroner
 // already, converted by the script (priced_ in Code.gs); `needsRate` is one that is still waiting for a rate.

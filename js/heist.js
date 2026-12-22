@@ -41,11 +41,13 @@ export function suggestCut({ target, deadline }, take, today) {
 const paidFor = (entries, mission) => entries.find((e) => e.id === prepId(mission) && !e.undone)?.amount ?? null;
 
 // Everything the board shows. `isDone(missionId)` tells which steps are done.
-export function heistNow({ heist, entries, today, isDone = () => false }) {
+export function heistNow({ heist, entries, today, isDone = () => false, pausedSince = null }) {
   const take = takeOf(entries, heist.id);
   const started = heist.started || today;
-  const paydays = paydaysBetween(started, heist.deadline);
+  // Without the paydays that a loan shark took: nobody misses a cut there. The script notes them, and today's can still be on its way.
+  const isSkipped = (day) => heist.skipped?.includes(day) || Boolean(pausedSince && day >= pausedSince && day <= today);
   const cutOf = (day) => entries.find((e) => e.id === `cut-${heist.id}-${day}` && !e.undone);
+  const paydays = paydaysBetween(started, heist.deadline).filter((day) => cutOf(day) || !isSkipped(day));
   // From the day after: on payday itself, the salary and the cut can still come.
   const passed = paydays.filter((day) => day < today).length;
   const should = Math.min(heist.target, heist.cut * passed);
@@ -54,7 +56,7 @@ export function heistNow({ heist, entries, today, isDone = () => false }) {
   const last = paydays.findLast((day) => day <= today);
   const steps = heist.steps.map((step) => ({ ...step, mission: stepMission(heist, step), isDone: Boolean(step.done) || isDone(stepMission(heist, step)), paid: paidFor(entries, stepMission(heist, step)) }));
   return {
-    take, isHit, passed, next, steps, started,
+    take, isHit, isPaused: Boolean(pausedSince), passed, next, steps, started,
     latest: lastChange(entries, heist.id),
     part: Math.min(1, Math.max(0, take / heist.target)),
     percent: Math.max(0, Math.floor((take / heist.target) * 100)),
@@ -66,7 +68,7 @@ export function heistNow({ heist, entries, today, isDone = () => false }) {
     done: steps.filter((step) => step.isDone).length,
     nextStep: steps.filter((step) => !step.isDone).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'))[0] || null,
     // Without a transfer of its own, a payday that I didn't fund yet
-    toFund: !heist.autoCut && !isHit && last && !cutOf(last) && daysBetween(last, today) <= HEIST.fundDays ? last : null,
+    toFund: !pausedSince && !heist.autoCut && !isHit && last && !cutOf(last) && daysBetween(last, today) <= HEIST.fundDays ? last : null,
     ticks: ticksOf(heist, paydays, today),
   };
 }

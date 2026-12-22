@@ -90,6 +90,8 @@ export const CHARACTER = {
   perPlan: 6,
   perPay: 3,       // a payment mission finished on time
   perLatePay: 5,   // one that was overdue already
+  perHit: 5,       // a day with a hit on a loan shark, however many
+  perFree: 25,     // one that is at 0
   perBoss: 12,     // the daily boss, instead of what its mission gives (BOSS below)
   quietDays: 14,   // this long without friends is fine
   perQuietDay: 0.5,
@@ -170,6 +172,16 @@ export const HEIST = {
   steps: 12,        // prep steps in one
   fundDays: 20,     // a payday can be funded this long after it
   mostLabels: 8,    // months under the bar
+};
+
+// Loan sharks, see shark.js. Code.gs has the same numbers as HIT_DAYS and REOPEN_DAYS, and a test compares them.
+export const SHARK = {
+  most: 4,          // that aren't at 0
+  blocks: 20,       // of his health
+  hitDays: 3,       // this long after I said yes on payday, the hit has to be made
+  askDays: 5,       // "Hit him with 800 kr?" comes on payday, or this many days after it
+  reopenDays: 30,   // an undone last hit brings him back this long after he was at 0
+  shownHits: 36,    // of the plan
 };
 
 // The weekly recap, "Mission passed": the week is Monday to Sunday, and it's over on Sunday at `endsAt` in

@@ -10,6 +10,8 @@ import { imageOf, imagesReady } from './images.js';
 import { bossDay } from './boss.js';
 import { currentTrip, loadBoss, loadLog, nextPlan } from './missions.js';
 import { heistStrip } from './heist-screen.js';
+import { sharkCards } from './shark-screen.js';
+import { getHitDays } from './wallet.js';
 import { silhouette } from './silhouettes.js';
 import { skyline } from './skies.js';
 import { lastRecap } from './recap.js';
@@ -37,7 +39,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 export const today = () => dayOf(new Date());
 
 // The days of my character, with today's boss: { since, days, known }
-export const myDays = () => collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today(), boss: bossDay(loadBoss(), allDone()) });
+export const myDays = () => collect({ log: loadLog(), done: allDone(), slept: getSlept(), today: today(), boss: bossDay(loadBoss(), allDone()), hits: getHitDays() });
 export function getStats() {
   return stats({ ...myDays(), today: today(), trip: currentTrip(), now: new Date() });
 }
@@ -272,7 +274,7 @@ export function renderCharacter({ level, missions, wanted }) {
     ${cashRow()}
     <ul class="rings">${Object.keys(STATS).map((key) => ring(key, s))}</ul>`;
   const below = html`
-    ${heistStrip()}
+    ${sharkCards('tab') || heistStrip()}
     ${safehouseCard()}
     <div class="moves-top"><h3>${title('todays-moves', 'Today’s moves', 'title-s inline')}</h3><span>${movesDone(s)} of 5 done</span></div>
     <ul class="moves">${moves(s, missions)}</ul>

@@ -114,7 +114,7 @@ Safari and the home screen app each need to be connected once. After that they s
 game, because your cash and finished missions are saved in the script.
 
 When there is news, it shows one screen at a time as you open the app: your payday, payments that cleared, BUSTED, the
-weekly recap, a heist, and job offers. With three or more you can tap **Skip all**; they come back the next time you open it.
+weekly recap, a hit on a loan shark, a heist, and job offers. With three or more you can tap **Skip all**; they come back the next time you open it.
 
 ### See some missions right away
 
@@ -198,7 +198,7 @@ old version of the script at its own address.
   as you picked them. Nobody else can see that folder. An image you replace or remove goes to the bin.
 - Your cash is in Script Properties too, and never in this repo: your monthly payments (`COSTS`), and one
   `money:` entry for each purchase, salary and change of your savings. They are forgotten after about 70
-  days, when they no longer count. Your heists are there as `heist:`, and what you put in one is kept until it's over. `checkSetup` never shows an amount.
+  days, when they no longer count. Your heists are there as `heist:`, and what you put in one is kept until it's over. Your loan sharks are there as `shark:`, with their names and what you owe. `checkSetup` never shows an amount.
 - Your phone's browser keeps the script's address, the key, your addresses, your cash, your character's name
   and images, the last list and the places it found. **Settings → Connection → Forget this connection** (tap it twice) removes them.
 
@@ -328,6 +328,32 @@ A heist is something big you save for. Update the script first, then go to **Mis
 The heist is on the Character tab under the radio, and on the Cash screen under the vault. Tap it for the board, where you
 can add to the take or correct it (it then asks if the difference goes back in your spendable cash). A second heist waits until the first is over. To stop one, remove it in **Settings → Heists** (tap twice, then **Save**);
 what you put in stays off your spendable cash, so press **Correct it** on the Cash screen if you move it back.
+
+### Your loan sharks
+
+A loan shark is a debt that you beat like a boss: every payment is a hit, and his health is what you still owe. Update the script first
+(see "Update the script later"), then go to **Missions → Settings → Heists → Add a loan shark**:
+
+1. **Name:** the lender, as the name is on your bank account or card. A purchase with that name is then a hit by itself.
+2. **What I owe now,** in kroner, and the **Monthly fee in %** (0 if there is none).
+3. **Monthly instalment** without the fee, and its day. Leave **The instalment goes out by itself** on for a direct debit. Turn it off if you
+   transfer it yourself: then it's a mission. If the instalment is also under Settings → Cash, you can leave it there: it counts once.
+4. **Extra hit each payday:** what you want to pay on top. On payday the app asks if you'll do it.
+
+The first instalment that counts is the one after today. Press **Save**.
+
+His card is on the Character tab, in the place of your heist, and on the Cash screen. Tap it for his board:
+
+- **Hit him:** what you paid today. It comes off your spendable cash. You transfer the money yourself, the app never does.
+- **Correct it:** what you owe now, for when the fee or a payment was a bit different. Your cash stays the same.
+- **It failed,** next to an instalment that went out by itself: you get the money and the debt back, and it's a mission until you pay it.
+- **Undo** gives back both the money and his health.
+
+On payday you get "Hit him with ...?". **Yes** only plans it: pay him within 3 days and tap **Hit him**, or tick off the mission. **Not this month**
+moves the date he goes down, and shows how much. A missed instalment gives 2 stars from the day after, and a third after 7 days. A hit that you said yes to
+and didn't make gives one.
+
+Your heist is paused until he's at 0: no cuts, and it doesn't fall behind. Its prep steps stay on your list. The fee and the dates are estimates.
 
 ## 3. Reminders, calendar, sleep, purchases, Revolut, MobilePay, messages and the 7:00 notification
 

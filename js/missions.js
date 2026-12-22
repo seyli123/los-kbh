@@ -207,7 +207,7 @@ function toAirport(home, m) {
 // "Leave home by 11:50", or "At the airport by 12:30"
 export const leaveText = (m) => (m.leave ? `${m.leave.fromHome ? 'Leave home' : 'At the airport'} by ${m.time}` : null);
 
-export const iconOf = (m) => (Object.hasOwn(RIDES, m.travel?.mode ?? '') ? RIDES[m.travel.mode] : CATEGORIES[m.category].icon);
+export const iconOf = (m) => (m.shark ? 'fin' : Object.hasOwn(RIDES, m.travel?.mode ?? '') ? RIDES[m.travel.mode] : CATEGORIES[m.category].icon);
 
 /* ---------- Trips ---------- */
 
@@ -306,6 +306,8 @@ const NOTHING = { stars: 0, why: null, days: 0, nextIn: null };
 export function heatOf(m) {
   if (WANTED.never.includes(m.category) || m.shift || (m.cold && m.category !== 'debt')) return NOTHING;
   const daysSince = (day) => (day ? Math.max(0, -daysFromToday(day)) : 0);
+  // What I said yes to on payday, for a loan shark: one star, however late
+  if (m.shark?.kind === 'hit') return { stars: m.overdue ? 1 : 0, why: 'shark', days: daysSince(m.dueDate), nextIn: m.overdue || !m.dueDate ? null : Math.max(0, daysFromToday(m.dueDate)) + 1 };
   if (isMoney(m)) {
     if (!m.overdue) {
       // The day after its date it's overdue. A renewal from an email isn't: it's over then.

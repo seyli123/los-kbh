@@ -1,13 +1,14 @@
-// Settings → HEISTS: my big savings goals and their prep steps.
+// Settings → HEISTS: my big savings goals and their prep steps, and my loan sharks.
 import { dayOf } from './character.js';
-import { HEIST } from './config.js';
+import { HEIST, SHARK } from './config.js';
 import { suggestCut } from './heist.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
 import { amountFrom, kr } from './money.js';
-import { FieldError, count, isSecondTap, newId, onlyLive, words } from './settings-parts.js';
-import { isLive, noteHeist } from './sync.js';
-import { getHeists, getTake } from './wallet.js';
+import { FieldError, count, isSecondTap, newId, onlyLive, option, words } from './settings-parts.js';
+import { isLive, noteHeist, noteShark } from './sync.js';
+import { correctOwed, getAlive, getHeists, getLog, getShark, getTake } from './wallet.js';
+import { leftOf } from './shark.js';
 
 const today = () => dayOf(new Date());
 const stepRow = ({ id, title: name, due, estimate, pocket }) => html`
@@ -82,6 +83,62 @@ export function heistChanges(heists, before, { cutFor = () => null, now = Date.n
   return changes;
 }
 
+/* ---------- Loan sharks ---------- */
+
+const amountField = (name, label, value, placeholder = 'kr') => html`<label>${label}<input data-s="${name}" type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="${placeholder}" value="${value ?? ''}"></label>`;
+const sharkRow = ({ id, name, left, fee, instalment, day, auto, extra }, i) => html`
+  <details class="heist-row" data-shark="${id}" data-id="${id}" ${raw(i === 0 || !name ? 'open' : '')}>
+    <summary><span data-shark-name>${name || 'New loan shark'}</span><small data-shark-left>${left > 0 && kr(left)}</small></summary>
+    <div class="heist-row-in">
+      <label>Name<input data-s="name" type="text" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Bluefin Finance" value="${name}"></label>
+      <div class="heist-two">${amountField('owed', 'What I owe now', left)}${amountField('fee', 'Monthly fee in %', fee, '0')}</div>
+      <div class="heist-two">
+        ${amountField('instalment', 'Monthly instalment', instalment || null)}
+        <label>On day<select data-s="day">${Array.from({ length: 31 }, (_, n) => option(n + 1, `Day ${n + 1}`, day))}</select></label>
+      </div>
+      <label class="heist-check"><input data-s="auto" type="checkbox" ${raw(auto ? 'checked' : '')}><span>The instalment goes out by itself</span></label>
+      ${amountField('extra', 'Extra hit each payday', extra || null)}
+      <button type="button" class="button quiet" data-do="remove-shark">Remove this loan shark</button>
+    </div>
+  </details>`;
+// "2" or "1,5" in %, or NaN
+const percentFrom = (text) => { const typed = text.trim().replace(/\s*%$/, '').replace(',', '.'); return !typed ? 0 : /^\d{1,2}(\.\d{1,2})?$/.test(typed) ? Number(typed) : NaN; };
+// The instalment without its fee
+const sharkIn = (row) => {
+  const field = (name) => row.querySelector(`[data-s="${name}"]`);
+  return {
+    id: row.dataset.shark, name: words(field('name').value), left: typedAmount(field('owed').value), fee: percentFrom(field('fee').value), instalment: typedAmount(field('instalment').value) ?? 0,
+    day: Number(field('day').value), auto: field('auto').checked, extra: typedAmount(field('extra').value) ?? 0,
+  };
+};
+const isEmptyShark = (shark) => !shark.name && shark.left === null && !shark.instalment && !shark.extra;
+const sharksIn = (form) => [...form.querySelectorAll('[data-shark]')].map(sharkIn).filter((shark) => drawnSharks.some((s) => s.id === shark.id) || !isEmptyShark(shark));
+
+// The first thing that's wrong: { id, field, text }, or null
+export function sharkProblem(sharks) {
+  for (const { id, name, left, fee, instalment, extra } of sharks) {
+    if (!name) return { id, field: 'name', text: 'Give the loan shark a name, as it is on your bank account.' };
+    if (!(left > 0)) return { id, field: 'owed', text: 'Type what you owe in kroner, like 5,000.' };
+    if (!(fee >= 0 && fee <= 50)) return { id, field: 'fee', text: 'Type a percentage from 0 to 50, like 2.' };
+    if (Number.isNaN(instalment)) return { id, field: 'instalment', text: 'That isn’t an amount. You can leave it empty.' };
+    if (Number.isNaN(extra)) return { id, field: 'extra', text: 'That isn’t an amount. You can leave it empty.' };
+  }
+  return null;
+}
+// What changed: [[id, shark or { gone: true }, what I owe now, or null when that didn't change]]. `before` is what the page began with, `saved`
+// gives the one as it is now: another browser, or the payday question, can have changed it since.
+export function sharkChanges(sharks, before, { saved = () => null, now = Date.now() } = {}) {
+  const changes = before.filter((s) => !sharks.some(({ id }) => id === s.id)).map((s) => [s.id, { gone: true }, null]);
+  const plain = (s) => JSON.stringify([s.name, s.fee, s.instalment, s.day, s.auto, s.extra]);
+  sharks.forEach(({ left, ...shark }, i) => {
+    const old = before.find((s) => s.id === shark.id);
+    if (!old) { changes.push([shark.id, { ...shark, owed: left, created: new Date(now + i).toISOString(), promises: {} }, null]); return; }
+    const isCorrected = left !== old.left;
+    if (isCorrected || plain(shark) !== plain(old)) changes.push([shark.id, plain(shark) === plain(old) ? null : { ...saved(shark.id), ...shark }, isCorrected ? left : null]);
+  });
+  return changes;
+}
+
 const suggestionFor = ({ id, target, deadline }) => (target > 0 && deadline ? suggestCut({ target, deadline }, getTake(id), today()) : null);
 function showSuggestion(row) {
   const heist = heistIn(row);
@@ -95,22 +152,28 @@ function showSuggestion(row) {
 
 const inBox = (content) => { const box = document.createElement('div'); render(box, content); return box.firstElementChild; };
 let drawn = [];
+let drawnSharks = [];
 export const heists = {
   id: 'heists', name: 'Heists', icon: 'mask',
   view() {
     drawn = getHeists().filter((h) => !h.over);
+    drawnSharks = getAlive().map((shark) => ({ id: shark.id, name: shark.name, left: leftOf(getLog(), shark), fee: shark.fee, instalment: shark.instalment, day: shark.day, auto: shark.auto, extra: shark.extra }));
     if (!isLive()) {
       return html`${onlyLive('These are the demo’s heists. With your own game, you plan yours here.')}
         <ul class="set-list">${drawn.map(({ name, target, steps }) => html`<li><b>${name}</b><span>${kr(target)} · ${count(steps.length, 'prep step')}</span></li>`)}</ul>`;
     }
     return html`<p class="settings-hint">Something big to save for. One is active, the next ones wait. Every prep step becomes a mission.</p>
       <div data-heists>${drawn.map(heistRow)}</div>
-      <button type="button" class="button" data-do="add-heist">Plan a heist</button>`;
+      <button type="button" class="button" data-do="add-heist">Plan a heist</button>
+      <h2 class="set-more">Loan sharks</h2>
+      <p class="settings-hint">A debt that you beat like a boss: every payment is a hit. Your heist waits until he’s at 0. The first instalment that counts is the one after today.</p>
+      <div data-sharks>${drawnSharks.map(sharkRow)}</div>
+      <button type="button" class="button" data-do="add-shark">Add a loan shark</button>`;
   },
   drawn: (form) => { for (const row of form.querySelectorAll('[data-heist]')) showSuggestion(row); },
   status: ({ heist }) => ({ text: heist ? count(heist.steps.length, 'prep step') : '' }),
   // As typed, or an estimate that isn't an amount would look like an empty one
-  state: (form) => (isLive() ? JSON.stringify(heistsIn(form), (key, value) => (Number.isNaN(value) ? 'NaN' : value)) : ''),
+  state: (form) => (isLive() ? JSON.stringify([heistsIn(form), sharksIn(form)], (key, value) => (Number.isNaN(value) ? 'NaN' : value)) : ''),
   start({ form }) {
     form.addEventListener('click', ({ target }) => {
       const heist = target.closest('[data-heist]');
@@ -123,6 +186,13 @@ export const heists = {
         list.append(row);
         showSuggestion(row);
         row.querySelector('input').focus();
+      } else if (action === 'add-shark') {
+        const list = form.querySelector('[data-sharks]');
+        if (list.childElementCount >= SHARK.most) return;
+        const row = inBox(sharkRow({ id: newId(), name: '', fee: 2, day: 1, auto: true }, list.childElementCount));
+        list.append(row);
+        row.querySelector('input').focus();
+      } else if (action === 'remove-shark') { if (isSecondTap(button, 'Tap again to remove him')) target.closest('[data-shark]').remove();
       } else if (action === 'add-step' && heist.querySelectorAll('[data-heist-step]').length < HEIST.steps) {
         const row = inBox(stepRow({ id: newId(), title: '' }));
         heist.querySelector('[data-heist-steps]').append(row);
@@ -136,6 +206,7 @@ export const heists = {
     form.addEventListener('input', ({ target }) => {
       const heist = target.closest('[data-heist]');
       if (heist) showSuggestion(heist);
+      if (target.dataset.s === 'name') target.closest('[data-shark]').querySelector('[data-shark-name]').textContent = target.value.trim() || 'New loan shark';
       if (target.dataset.h === 'name') heist.querySelector('[data-heist-name]').textContent = target.value.trim() || 'New heist';
     });
   },
@@ -145,6 +216,17 @@ export const heists = {
     if (wrong) {
       const row = form.querySelector(`[data-heist="${wrong.id}"]`);
       throw new FieldError(wrong.step ? row.querySelector(`[data-heist-step="${wrong.step}"] [data-step="${wrong.field}"]`) : row.querySelector(`[data-h="${wrong.field}"]`), wrong.text);
+    }
+    const sharks = sharksIn(form);
+    const bad = sharkProblem(sharks);
+    if (bad) {
+      const row = form.querySelector(`[data-shark="${bad.id}"]`);
+      row.open = true;
+      throw new FieldError(row.querySelector(`[data-s="${bad.field}"]`), bad.text);
+    }
+    for (const [id, shark, left] of sharkChanges(sharks, drawnSharks, { saved: getShark })) {
+      if (shark) noteShark(id, shark);
+      if (left !== null) correctOwed(id, left);
     }
     heistChanges(typed, drawn, { cutFor: (heist) => suggestionFor(heist)?.cut }).forEach(([id, heist]) => noteHeist(id, heist));
   },

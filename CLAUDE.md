@@ -54,6 +54,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | The radio when Spotify is asleep on the iPhone | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | The settings as a pause menu with a page per subject | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: money to and from friends: MobilePay, requests, "Take 140 kr off your cash?", money I'm waiting for | Built (22 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions MobilePay`** |
+| Extra: loan sharks, debts I beat like a boss | Built (22 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and add one (`SETUP.md`, "Your loan sharks")** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -546,6 +547,24 @@ Real purchases were missing from the owner's cash, because only "Paid X at Y" co
 - **Entered by hand and also told by MobilePay** counts twice: nothing says that it's the same money.
 - **An older script** would forget `got` and `sent`, so those wait (`knowsFriends` in `sync`), and the Cash screen says so.
 
+## Loan sharks (22 December 2026)
+
+`README.md` ("Loan sharks") has the rules and the entries. `js/shark.js` has the sums, `js/shark-screen.js` the screens, "Loan sharks" in `Code.gs` the
+matching, and `tests/shark.test.mjs` runs both together. The owner approved mockups, but they weren't in the Codespace, only the description.
+
+- **The owner's real lender, amounts and days never go in this repo.** Use "Bluefin Finance" and "Reef Credit".
+- **What I owe is never saved as a number that changes.** It's `owed` from the start plus the entries, so an undo is exact.
+- **Every shark that is alive has a card,** and none is "the active one". The heist waits for all of them.
+- **A hit is never more than what is left** (my call), so a last hit of too much only takes the rest off my cash. A purchase is what it is.
+- **HIT HIM pays a missed instalment first** (my call), when the amount is the instalment, that with the fee, or more. Otherwise its stars would stay.
+- **An `inst` that is undone isn't paid.** That is how "It failed" works, and why the script doesn't charge it again.
+- **Undoing one of a double report undoes both,** except the purchase of an instalment that went by itself: then the instalment counts again.
+- **Emails from the lender** make no missions while he's alive: they would be there twice. They do say that an instalment failed or was paid.
+- **The payday question** waits for my salary, and comes until 5 days after payday (`askDays`). Closing it asks again the next time.
+- **A mission about him gives no Respect itself** (`kindOf`), because the hit does.
+- **An older script** doesn't get what I paid him (`knowsSharks` in `sync`). It waits on the phone, and the board says so.
+- **The demo has none:** one would pause the demo's heist.
+
 ## The settings as a pause menu (22 December 2026)
 
 `js/settings-screen.js` is the menu and what all pages share, and each page has its own file (`js/settings-<page>.js`). How a page
@@ -574,7 +593,7 @@ looks to it is at the top of `js/settings-parts.js`. The owner approved mockups,
 Nothing new to see. It made what came before work together.
 
 - **One queue for the screens on opening** (`js/queue.js`, the steps in `js/app.js`): PAYDAY (the salary question, then its
-  banner) → "Was this your Bike payment?" → Payments cleared → BUSTED → Mission passed → a heist's TARGET HIT, COMPLETE or OVER → job offers. One at a
+  banner) → "Hit him with 800 kr?" → "Was this your Bike payment?" → Payments cleared → BUSTED → Mission passed → DIRECT HIT and DEBT FREE → a heist's TARGET HIT, COMPLETE or OVER → job offers. One at a
   time, each after the one before is closed, and never the same one twice until the app is opened again. A new screen
   goes in that list, never in a chain of its own.
 - **"Opened"** is a cold start, and also every time the app comes back to the front (`openedNow`). A reload into a new
@@ -1303,6 +1322,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Loan sharks:** the owner pastes `Code.gs`, deploys a new version and adds one. Not tried for real: the lender's name on a real purchase, an email about a
+failed instalment, a real payday, and the animations and sounds on the iPhone.
+
 **Money to and from friends:** the owner pastes `Code.gs`, deploys a new version and makes `Missions MobilePay`. Not tried for real: MobilePay's words, and
 what the Notification trigger gives as its Title and Body.
 
@@ -1556,6 +1578,10 @@ the 30 minutes, and coming back after a flight. Playwright's WebKit keeps sendin
 How I get around was checked in WebKit at 390×797 and 320×568, with made-up missions in Lyon and openrouteservice faked: the question, each answer, one mission and the
 whole trip, a reload, the real time after the route sheet, metro and bus there, at home, without a position, and the boss. Use a new browser for each page: a second page in the
 same one can give an old frame as its screenshot.
+
+Loan sharks were checked in WebKit at 390×797 and 320×568 with the real `Code.gs` and `xvfb-run`: the payday question, Not this month, the board, DIRECT HIT, an
+instalment that failed and was paid, a last hit of too much, DEBT FREE, the button to the heist, Undo at 0, the paused heist, the settings, HTML in a name
+and Reduce Motion. `scrollIntoView` in such a script moves `#app` itself, which shifts the screenshots.
 
 Money to and from friends was checked in WebKit at 390×797 and 320×568 with the real `Code.gs`: MobilePay in, both by hand, HTML in a name, Undo and the reminder
 opening again, a request, the question after the boss, closing it and getting it again after a reload, Yes, Already done, and undoing the mission.

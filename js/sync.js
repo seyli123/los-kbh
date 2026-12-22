@@ -23,6 +23,8 @@ const DECISION_KEYS = { demo: 'missions.invites.demo.v1', live: 'missions.invite
 // Heists that I changed in the settings: { id: the whole heist, or { gone: true } }. They wait here until the script has
 // answered with `heists`.
 const HEIST_KEY = 'missions.heists.v1';
+// Loan sharks that I changed, or said something about on payday: the same.
+const SHARK_KEY = 'missions.sharks.v1';
 // Missions I made of a place on the map: { id: { title, date, time, name, address, area, lat, lng, category } }. They wait here
 // until the script has answered with `made`. In the demo they stay.
 const MADE_KEYS = { demo: 'missions.made.demo.v1', live: 'missions.made.v1' };
@@ -51,6 +53,7 @@ export function forget() {
   remove(MONEY_KEYS.live);
   remove(DECISION_KEYS.live);
   remove(HEIST_KEY);
+  remove(SHARK_KEY);
   remove(MADE_KEYS.live);
   forgetPlaces();
   forgetWays();
@@ -85,12 +88,12 @@ export async function connect(connection, mine = {}) {
   try { await sync(); } catch (error) { console.warn('Connected, but could not load the game yet', error); }
 }
 
-// { at, missions, upcoming, invites, trips, log, shifts, money, heists, made, weeks, boss, oldKey } from the last sync, or null.
-// oldKey is the last day that my key works, when I have made a new one. `invites`, `heists` and `made` are null from a script without them.
+// { at, missions, upcoming, invites, trips, log, shifts, money, heists, sharks, made, weeks, boss, oldKey } from the last sync, or null.
+// oldKey is the last day that my key works, when I have made a new one. `invites`, `heists`, `sharks` and `made` are null from a script without them.
 export const getCached = () => read(CACHE_KEY);
-const keep = ({ missions, upcoming, invites, trips, log, shifts, money, heists, made, weeks, boss, oldKey }) => write(CACHE_KEY, {
+const keep = ({ missions, upcoming, invites, trips, log, shifts, money, heists, sharks, made, weeks, boss, oldKey }) => write(CACHE_KEY, {
   at: Date.now(), missions, upcoming: upcoming || [], invites: Array.isArray(invites) ? invites : null, trips: trips || [], log: log || null, shifts: shifts || null, money: money || null,
-  heists: Array.isArray(heists) ? heists : null, made: Array.isArray(made) ? made : null, weeks: weeks || null, boss: boss || null,
+  heists: Array.isArray(heists) ? heists : null, sharks: Array.isArray(sharks) ? sharks : null, made: Array.isArray(made) ? made : null, weeks: weeks || null, boss: boss || null,
   oldKey: /^\d{4}-\d\d-\d\d$/.test(oldKey) ? oldKey : null,
 });
 
@@ -114,6 +117,9 @@ export const noteMoney = (id, entry) => write(moneyKey(), { ...getMoneyChanges()
 // My heists as I changed them here, see wallet.js
 export const getHeistChanges = () => (isLive() && read(HEIST_KEY)) || {};
 export const noteHeist = (id, heist) => write(HEIST_KEY, { ...getHeistChanges(), [id]: heist });
+
+export const getSharkChanges = () => (isLive() && read(SHARK_KEY)) || {};
+export const noteShark = (id, shark) => write(SHARK_KEY, { ...getSharkChanges(), [id]: shark });
 
 // What I made on the map here, see made.js
 const madeKey = () => MADE_KEYS[isLive() ? 'live' : 'demo'];
@@ -142,6 +148,7 @@ export async function sync() {
   let moneyWaits;
   let invitesWait;
   let heistsWait;
+  let sharksWait;
   let madeWaits;
   // An older script would forget what I put in a heist, so that waits for the new one too.
   let knowsHeists = Array.isArray(getCached()?.heists);
@@ -151,7 +158,10 @@ export async function sync() {
   let asksBills = Array.isArray(getCached()?.money?.asks);
   // Money from and to friends. One from before that would forget it.
   let knowsFriends = Boolean(getCached()?.money?.friends);
-  const canTake = ([, entry]) => (!['got', 'sent'].includes(entry.kind) || knowsFriends) && (!entry.heist || knowsHeists) && (!entry.cash || movesCash) && (!entry.bill || entry.undone || asksBills);
+  // And what I paid a loan shark. The shark goes first, or the script wouldn't know whose hit it is.
+  let knowsSharks = Array.isArray(getCached()?.sharks);
+  const isNewShark = (id) => !(getCached()?.sharks || []).some((s) => s.id === id);
+  const canTake = ([, entry]) => (!entry.shark || (knowsSharks && !isNewShark(entry.shark))) && (!['got', 'sent'].includes(entry.kind) || knowsFriends) && (!entry.heist || knowsHeists) && (!entry.cash || movesCash) && (!entry.bill || entry.undone || asksBills);
   do {
     const sending = toTell().slice(0, SEND_AT_ONCE);
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
@@ -165,6 +175,8 @@ export async function sync() {
     if (decisions.length) extra.invite = decisions.map(([id, d]) => `${id}.${d.status}.${Math.floor(Date.parse(d.at) / 1000)}`).join(',');
     const [heist] = Object.entries(read(HEIST_KEY) || {}); // one at a time, to keep the address short
     if (heist) extra.heist = JSON.stringify({ ...heist[1], id: heist[0] });
+    const [shark] = Object.entries(read(SHARK_KEY) || {});
+    if (shark) extra.shark = JSON.stringify({ ...shark[1], id: shark[0] });
     const [made] = Object.entries(read(MADE_KEYS.live) || {});
     if (made) extra.make = JSON.stringify({ ...made[1], id: made[0] });
     result = await request({ url, key }, sending.map(([id, change]) => [id, knowsAll ? change : withoutKind(change)]), extra);
@@ -186,6 +198,14 @@ export async function sync() {
       if (heist && JSON.stringify(waiting[heist[0]]) === JSON.stringify(heist[1])) delete waiting[heist[0]];
       write(HEIST_KEY, waiting);
       heistsWait = Object.keys(waiting).length > 0;
+    }
+    sharksWait = false;
+    knowsSharks = Array.isArray(result.sharks);
+    if (knowsSharks) {
+      const waiting = read(SHARK_KEY) || {};
+      if (shark && JSON.stringify(waiting[shark[0]]) === JSON.stringify(shark[1])) delete waiting[shark[0]];
+      write(SHARK_KEY, waiting);
+      sharksWait = Object.keys(waiting).length > 0;
     }
     madeWaits = false;
     knowsMade = Array.isArray(result.made);
@@ -222,10 +242,10 @@ export async function sync() {
     }
     write(UNSENT_KEY, left);
     knowsAll = Boolean(result.log);
-  } while (mineWaits || moneyWaits || invitesWait || heistsWait || madeWaits || toTell().length);
+  } while (mineWaits || moneyWaits || invitesWait || heistsWait || sharksWait || madeWaits || toTell().length);
   // Everything is sent, so the script's game is complete, except for what an older one can't take.
   const held = Object.entries(getUnsent()).filter(([id, change]) => isExtra(id) && change).reduce((sum, [id]) => sum + (liveDone()[id]?.reward || 0), 0);
-  const known = [...result.missions, ...(result.upcoming || []).filter((m) => m.id.startsWith('pay-'))].flatMap((m) => [m.id, ...(m.aliases || [])]);
+  const known = [...result.missions, ...(result.upcoming || []).filter((m) => /^(pay|inst|hit)-/.test(m.id))].flatMap((m) => [m.id, ...(m.aliases || [])]);
   const steps = (result.heists || []).flatMap((h) => h.steps.map((step) => stepMission(h, step))); // also those of a later day
   updateLiveGame({ cash: result.cash + held, done: result.done, since: result.log && startOf(result.log.date) }, [...known, ...steps]);
   return result;

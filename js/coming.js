@@ -3,6 +3,7 @@
 import { addDays, startOf } from './character.js';
 import { heistNow } from './heist.js';
 import { dayIn } from './money.js';
+import { instComing, isSharksCost } from './shark.js';
 
 const ore = (n) => Math.round(n * 100) / 100;
 function monthsBetween(from, to) {
@@ -12,7 +13,7 @@ function monthsBetween(from, to) {
 }
 
 // What still comes, by day: [{ id, name, amount, due }]. `wallet` is what overview() in money.js gives.
-export function comingUp({ wallet, entries, costs = [], heist = null, today }) {
+export function comingUp({ wallet, entries, costs = [], heist = null, sharks = [], isPaused = false, today }) {
   const { next, paydays, payments, since } = wallet;
   // Also what I undid: the script doesn't take that again. And what I paid already with a purchase, before its day.
   const known = new Set([...entries.map((entry) => entry.id), ...entries.filter((entry) => !entry.undone && entry.bill).map((entry) => entry.bill)]);
@@ -22,14 +23,16 @@ export function comingUp({ wallet, entries, costs = [], heist = null, today }) {
   // Monthly payments that go by themselves, see chargeCosts_ in Code.gs: also last month's, when it couldn't run on the day
   const auto = costs.filter((cost) => cost.day).flatMap((cost) => monthsBetween(addDays(`${today.slice(0, 7)}-01`, -1), next)
     .map((month) => ({ id: `fix-${cost.id}-${month}`, name: cost.name, amount: cost.amount, due: dayIn(month, cost.day) }))
-    .filter((p) => p.due >= (cost.since || today) && willBeTaken(p.id, p.due)));
+    .filter((p) => p.due >= (cost.since || today) && willBeTaken(p.id, p.due) && !isSharksCost(sharks, cost.id, p.due)));
   // The ones I pay myself, also when they are late
-  const mine = payments.filter((p) => !p.isAuto && !p.isDone).map(({ id, name, amount, due }) => ({ id, name, amount, due }));
-  return [...mine, ...auto, ...cuts()].sort((a, b) => a.due.localeCompare(b.due));
+  const mine = payments.filter((p) => !p.isAuto && !p.isDone && !p.isShark).map(({ id, name, amount, due }) => ({ id, name, amount, due }));
+  // A loan shark's instalment with its fee, never the extra hit. `sharks` are the ones that are alive or were
+  const theirs = sharks.flatMap((shark) => instComing(shark, entries, next)).filter((p) => p.isOpen || willBeTaken(p.id, p.due)).map(({ isOpen, ...p }) => p);
+  return [...mine, ...auto, ...theirs, ...cuts()].sort((a, b) => a.due.localeCompare(b.due));
 
   // The heist's cut of this payday. By itself, see noteHeists_ in Code.gs, or one that I still have to fund.
   function cuts() {
-    if (!heist || heist.over || !heist.cut) return [];
+    if (!heist || heist.over || !heist.cut || isPaused) return []; // paused while I owe a loan shark
     const { isHit, toFund } = heistNow({ heist, entries, today });
     const started = heist.started || today;
     return paydays.filter((day) => day < next && day > started && day < heist.deadline).map((due) => ({ id: `cut-${heist.id}-${due}`, name: `${heist.name}’s cut`, amount: heist.cut, due }))

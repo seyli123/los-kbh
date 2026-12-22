@@ -35,7 +35,8 @@ export const allDone = () => game.done;
 // A payment: the script says so. The demo, and an older script, don't.
 export const isPayment = (mission) => mission.payment ?? ['bill', 'debt'].includes(mission.category);
 // What it counts for, if anything.
-export const kindOf = (mission) => (mission.shift ? 'shift'
+// A loan shark's isn't one: the hit itself raises Respect.
+export const kindOf = (mission) => (mission.shift ? 'shift' : mission.shark ? undefined
   : isPayment(mission) ? (mission.overdue ? 'paylate' : 'pay')
   : KINDS.find((kind) => kind === mission.category));
 

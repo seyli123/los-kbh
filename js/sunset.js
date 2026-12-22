@@ -20,6 +20,38 @@ const SKIES = {
   sunrise: { sky: [[0, '#231043'], [0.3, '#4b1d63'], [0.55, '#a33a78'], [0.78, '#f2766a'], [1, '#ffc26b']], sun: [[0, '#fff0a8'], [0.6, '#ffc24a'], [1, '#ff7a6b']] },
 };
 
+// A loan shark's sea: an orange evening over dark water
+const SEA = { sky: [[0, '#1b0b3a'], [0.3, '#6a1b6e'], [0.58, '#ff3f6e'], [0.8, '#ff8a3c'], [1, '#ffd23d']], sun: [[0, '#fff06a'], [0.5, '#ffb03c'], [1, '#ff3f6e']] };
+// The fin, with its base at 0 0
+const FIN = 'M-58 6C-34 -10 -18 -68 32 -92C18 -58 24 -20 56 6Z';
+// The sun going down in a dark sea, with a shark's fin in front of it. `sea` is how high the water is. `fin` is its size, 0 for none. The
+// front of the water covers its base, so it can sink (.shark-fin in style.css). Behind it, the water has the sun's reflection.
+export function seaSunset(n, { className = 'heist-sky', height = 230, sun = 78, sea = 58, fin = 1, water = '#0b0716' } = {}) {
+  const id = (name) => `sea-${name}-${n}`;
+  const at = (n) => Number(n.toFixed(1));
+  const line = height - sea;
+  const k = sun / 56;
+  const middle = WIDE / 2;
+  const cut = [`<rect width="${WIDE}" height="${at(line - 38 * k)}"/>`, ...STRIPES.map(([up, high]) => `<rect y="${at(line - up * k)}" width="${WIDE}" height="${at(high * k)}"/>`)].join('');
+  const wave = (y, long, high) => Array.from({ length: Math.ceil(WIDE / long) + 1 }, (_, i) => `q${long / 4} ${-high} ${long / 2} 0t${long / 2} 0`).join('').replace(/^/, `M${-long / 2} ${y}`);
+  const glints = [[0.1, 54], [0.26, 78], [0.42, 46], [0.6, 88], [0.8, 60]].map(([down, wide], i) => `<rect x="${at(middle - wide * k / 2 + (i % 2 ? 9 : -7))}" y="${at(line + sea * down)}" width="${at(wide * k)}" height="${at(2.6 - down)}" rx="1.2" fill="#ffb03c" opacity="${at(0.75 - down * 0.5)}"/>`).join('');
+  return raw(`<svg class="${className}" viewBox="0 0 ${WIDE} ${height}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="${id('sky')}" x1="0" y1="0" x2="0" y2="1">${stops(SEA.sky)}</linearGradient>
+      <linearGradient id="${id('sun')}" x1="0" y1="0" x2="0" y2="1">${stops(SEA.sun)}</linearGradient>
+      <linearGradient id="${id('sea')}" x1="0" y1="0" x2="0" y2="1">${stops([[0, '#3a1440'], [0.35, '#1a0c2c'], [1, water]])}</linearGradient>
+      <clipPath id="${id('cut')}">${cut}</clipPath>
+    </defs>
+    <rect width="${WIDE}" height="${at(line + 1)}" fill="url(#${id('sky')})"/>
+    <circle cx="${middle}" cy="${at(line - 10 * k)}" r="${sun}" fill="url(#${id('sun')})" clip-path="url(#${id('cut')})"/>
+    <rect y="${line}" width="${WIDE}" height="${sea}" fill="url(#${id('sea')})"/>
+    ${glints}
+    ${fin ? `<g transform="translate(${middle} ${at(line + sea * 0.42)}) scale(${fin})"><g class="shark-fin"><path d="${FIN}" fill="#0d0a14"/><path d="M-30 -8C-16 -24 -2 -66 30 -88" fill="none" stroke="#ff5c7a" stroke-width="2" stroke-linecap="round" opacity=".85"/></g></g>
+    <path d="${wave(at(line + sea * 0.42), 34, 5)}V${height}H-20Z" fill="${water}"/>
+    <path d="${wave(at(line + sea * 0.42), 34, 5)}" fill="none" stroke="#ff5c7a" stroke-width="1.4" opacity=".5"/>` : ''}
+  </svg>`);
+}
+
 // A palm, standing at `x` on `ground`, `high` tall, its crown leaning by `lean`: a bent trunk and drooping fronds
 function palm(x, ground, high, lean) {
   const r = (n) => Number(n.toFixed(1));

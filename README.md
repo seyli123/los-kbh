@@ -51,11 +51,13 @@ node tools/stamp.mjs
 | `js/offers.js` | The job offer screen: one card at a time, PASS, MAYBE or I'M IN, swiping, and Undo |
 | `js/recap.js` | The weekly recap: the six objectives, the medal, Respect and what I spent, and when it shows |
 | `js/recap-screen.js` | The "Mission passed" screen of the weekly recap, with the sheet behind each row |
-| `js/sunset.js` | The sunset, striped sun, skyline and palms of the job offers, the weekly recap, the daily boss, the safehouse and the heists |
+| `js/sunset.js` | The sunset, striped sun, skyline and palms of the job offers, the weekly recap, the daily boss, the safehouse and the heists, and the loan sharks' sea with the fin |
 | `js/boss.js` | The daily boss: whether it's beaten, the time left, why it's the boss, the month and the streak |
 | `js/boss-screen.js` | The boss card at the top of the list and as a sheet from the map, and BOSS DEFEATED |
 | `js/heist.js` | Heists, my big savings goals: the take, the suggested cut, on track or behind, and which big moment to show |
 | `js/heist-screen.js` | The heist board, its card on the Cash screen, the strip on the Character tab, and TARGET HIT, HEIST COMPLETE and HEIST OVER |
+| `js/shark.js` | Loan sharks, debts that I beat: what is left, the plan, the instalments, the payday question, and which big moment to show |
+| `js/shark-screen.js` | A loan shark's card and board, DIRECT HIT and DEBT FREE |
 | `js/spotify.js` | My Spotify from the phone: the login with PKCE, the tokens, and the Web API |
 | `js/radio.js` | The radio: my playlists as stations, what's on, and the controls |
 | `js/radio-screen.js` | The radio card on the Character tab, and the wheel of stations |
@@ -201,12 +203,13 @@ weeks in a row give a badge and a glow at 2, 4 and 8.
 
 One screen at a time, each after the one before is closed, and only what is due:
 
-1. **PAYDAY:** the question for my salary, then the banner
+1. **PAYDAY:** the question for my salary, then the banner, then "Hit <loan shark> with 800 kr?"
 2. **Payments cleared**
 3. **BUSTED,** once a day at 5 stars
 4. **Mission passed,** the weekly recap, once a week
-5. **TARGET HIT, HEIST COMPLETE** or **HEIST OVER**
-6. **Job offers**
+5. **DIRECT HIT** and **DEBT FREE**
+6. **TARGET HIT, HEIST COMPLETE** or **HEIST OVER**
+7. **Job offers**
 
 With 3 or more there is a **SKIP ALL**. What I skip comes back the next time I open the app, and BUSTED the next day.
 BOSS DEFEATED and MISSION COMPLETE wait until these are gone. The code is in `js/queue.js`.
@@ -222,6 +225,9 @@ notification, the recap and the boss; the numbers are in `WANTED` and `CATEGORIE
 | A debt past its date | 2 |
 | One of those, 7 days or more past it | 1 more |
 | A chore that is 8 days or more past its date | 1 |
+| An instalment of a loan shark, not paid the day after it's due | 2, and 1 more after 7 days |
+| A payday hit I said yes to and didn't make within 3 days | 1 |
+| Just owing a loan shark | 0 |
 | A cold case | 0, unless it's a debt |
 | Plans, invites, meals, the gym, sleep, "Clock in", appointments, a missed boss, anything without a date | 0 |
 
@@ -344,6 +350,37 @@ others are queued in the order I made them, and one that is over stays in the ar
 - **The end:** with the target in, complete on the deadline, or when a trip over that day begins. Without it, over the
   day after. Nothing is lost, and the money stays where it is.
 
+## Loan sharks
+
+A debt that I beat like a boss, the opposite of a heist: what I pay is gone, and what I owe goes down. Made in Settings → Heists, kept in
+the script as `shark:<id>`, at most 4 that aren't at 0. `js/shark.js` and "Loan sharks" in `Code.gs` have the same sums, and a test compares them.
+
+- **What is left** is what I owed at first, plus the corrections, minus the hits:
+
+  | Entry | Off what I owe | Off spendable |
+  | --- | --- | --- |
+  | `hit`, from HIT HIM (`money-…`) or my payday promise (`hit-<shark>-<payday>`) | yes, never more than is left | yes |
+  | `buy` at his name, from Wallet or Revolut (it gets `shark`) | yes | yes |
+  | `inst`, the monthly instalment (`inst-<shark>-<month>`) | `amount` | `amount` + `fee` |
+  | `owe`, from "Correct it": the difference | up or down | no |
+
+- **The fee** is a percentage of what is left, in whole kroner. It comes with the instalment, and is never a hit.
+- **One payment, counted once:** a purchase at his name for the same amount as a hit that I logged by hand, within 3 days in either order, is
+  that hit. So is the purchase of his instalment, with or without the fee. Another name with the same amount is a question. A monthly payment
+  in Settings → Cash that is his instalment too (about the same day, with his name or exactly the amount) only counts as his.
+- **Undo** gives back the money and his health, also when two reports were one hit.
+- **The instalment** goes out by itself on its day, unless that is turned off. "It failed" on the board, or an email that says so, makes it a
+  mission that I have to pay. Paying it later clears its stars at once.
+- **Payday:** "Hit him with 800 kr?", with Yes, Another amount and Not this month. Yes only plans it (`promises`), and is a mission until any hit since
+  that payday. "Not this month" shows what it does to the end: "MARCH → APRIL".
+- **While one is alive** his card has the heist's place on the Character tab, and the heist is paused: no cut, no "Fund the heist", never behind.
+  Its prep steps stay. The paydays that he took (`skipped`) never count as missed.
+- **DIRECT HIT** shows once per browser, one screen for all the new hits of one shark. Then **DEBT FREE** at 0, with the fees that I saved:
+  what they would have been with only the instalments, minus what they were.
+- **Respect:** +5 for a day with a hit, however many, and +25 at 0 (`hit` and `free` in the log).
+- **Free after bills** takes off the instalment and the fee before the next payday, not the extra hit.
+- **Undoing the last hit** brings him back, up to 30 days after he was at 0.
+
 ## The map: next mission, search and GPS
 
 - **Next mission:** today's open missions by time ("Clock in" by the end of work), then the
@@ -453,7 +490,7 @@ After `newKey`, the old key works for 7 more days. Answers to it also have `oldK
 last day.
 
 - **GET** returns `{ ok, date, generatedAt, missions, upcoming, invites, trips, done, cash, log, weeks, boss, images, shifts,
-  home, office, name, job, costs, money, heists, drive, left, stars, text }`.
+  home, office, name, job, costs, money, heists, sharks, drive, left, stars, text }`.
   - `upcoming` has everything else of the next 7 days, with the same fields as `missions`. The app
     treats them as normal missions from their `activeFrom`, and only shows the next of each `series`.
   - `invites` are the plans from messages that I haven't decided on: `{ id, title, from, app, via, date, time, place,
@@ -485,6 +522,9 @@ last day.
   - A `got` is money from a friend, a `sent` money to one, with the friend as `name`. `mission` is the reminder that a `got` finished, or the
     mission that a `sent` was for. `friends: true` in `money` says that this script keeps those.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
+  - `sharks` is `[{ id, name, owed, fee, instalment, day, auto, extra, created, since, promises, over, cost }]`. `owed` is what I owed at
+    first, `since` the day after which instalments count, `promises` what I said per payday (0 is "Not this month"), and `cost` the monthly
+    payment that is his instalment too. A mission about one has `shark: { id, kind: "inst" or "hit", … }`.
   - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
     `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
     `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`. A `correction` with `cash` also moved spendable; `movesCash` in `money` says that this script keeps that.

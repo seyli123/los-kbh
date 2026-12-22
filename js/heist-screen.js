@@ -9,7 +9,7 @@ import { skipButton } from './queue.js';
 import { read, write } from './storage.js';
 import { sunset } from './sunset.js';
 import { getCached, isLive } from './sync.js';
-import { cutOnPayday, getHeistNow, getHeists, getLog, needsCorrectionScript, needsHeistScript } from './wallet.js';
+import { cutOnPayday, getAlive, getHeistNow, getHeists, getLog, needsCorrectionScript, needsHeistScript } from './wallet.js';
 
 const board = document.querySelector('#heist');
 const box = document.querySelector('#heist-moment');
@@ -31,7 +31,7 @@ function bar(now, { ticks = false } = {}) {
     ${ticks && now.ticks.length > 0 && html`<div class="heist-months" aria-hidden="true">${now.ticks.map((tick) => tick.label && html`<span class="${tick.passed && 'passed'} ${tick.at > 0.95 && 'last'}" style="left:${(tick.at * 100).toFixed(2)}%">${tick.label}</span>`)}</div>`}`;
 }
 
-const status = (now) => (now.startsOn ? html`<span class="heist-chip starts">Starts ${dayText(now.startsOn)}</span>` : now.onTrack ? html`<span class="heist-chip ok">On track</span>` : html`<span class="heist-chip behind">Behind · ${kr(now.short)} short</span>`);
+const status = (now) => (now.isPaused ? html`<span class="heist-chip starts">Paused · ${getAlive()[0]?.name} first</span>` : now.startsOn ? html`<span class="heist-chip starts">Starts ${dayText(now.startsOn)}</span>` : now.onTrack ? html`<span class="heist-chip ok">On track</span>` : html`<span class="heist-chip behind">Behind · ${kr(now.short)} short</span>`);
 
 /* ---------- On the Cash screen and the Character tab ---------- */
 
@@ -159,7 +159,7 @@ const panel = (now) => html`
   ${bar(now, { ticks: true })}
   <div class="heist-chips">
     ${now.isHit ? html`<span class="heist-chip ok">Target hit</span>`
-    : html`${now.next && now.heist.cut > 0 && html`<span class="heist-chip cut">Next cut · ${kr(now.heist.cut)} on ${dayText(now.next)}</span>`}${status(now)}`}
+    : html`${now.next && now.heist.cut > 0 && !now.isPaused && html`<span class="heist-chip cut">Next cut · ${kr(now.heist.cut)} on ${dayText(now.next)}</span>`}${status(now)}`}
     ${now.toFund && html`<button type="button" class="heist-chip fund" data-act="heist-fund">Fund the heist</button>`}
   </div>
   ${now.steps.length > 0 && html`<h2 class="heist-prep">Prep · ${now.done} of ${now.steps.length}</h2><ul class="heist-steps">${now.steps.map(stepRow)}</ul>`}`;

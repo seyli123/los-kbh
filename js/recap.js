@@ -5,7 +5,7 @@
 // Where it comes from: the days of my character (collect in character.js), with how many missions I finished
 // and which meals I logged each day; the wanted level when the week began and on Sunday at 20:00 (`weeks` in
 // the script's answer, or what this browser saw); and my cash's log for what I spent.
-import { addDays, bossRespect, dayOf, MEALS, momentOf, startOf } from './character.js';
+import { addDays, bossRespect, sharkRespect, dayOf, MEALS, momentOf, startOf } from './character.js';
 import { CHARACTER, RECAP } from './config.js';
 import { weekBosses } from './boss.js';
 import { weekHeist } from './heist.js';
@@ -135,7 +135,7 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
     isBest: medal !== RECAP.none && others.length > 0 && others.every((r) => { const theirs = (r.total ?? objectives.length) - r.passed; return missed < theirs || (missed === theirs && passed > r.passed); }),
     objectives,
     respect: plans * CHARACTER.perPlan + onTime * CHARACTER.perPay + late * CHARACTER.perLatePay
-      + dates.reduce((n, day) => n + bossRespect(days[day] || {}), 0),
+      + dates.reduce((n, day) => n + bossRespect(days[day] || {}) + sharkRespect(days[day] || {}), 0),
     bosses: weekBosses(days, monday), // under the objectives, not one of them
     heist: weekHeist({ heists, entries, from, to }), // and neither is this
     spent: Math.round(spending.reduce((n, e) => n + outgoing(e), 0)),

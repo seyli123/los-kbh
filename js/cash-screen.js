@@ -4,6 +4,7 @@ import { addDays, dayOf } from './character.js';
 import { counter, floatAmounts, showPayday, turnDial, wakeSound } from './effects.js';
 import { CASH } from './config.js';
 import { heistCard, paydayText } from './heist-screen.js';
+import { freeSharks, sharkCards } from './shark-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
 import { amountFrom, amountOf, balanceText, changesBetween, friendText, incoming, isFriend, isMinus, kr, nameOf, originalOf, outgoingIn } from './money.js';
@@ -210,6 +211,7 @@ function renderScreen(w, synced) {
         <div><h2>${title('vault', 'Vault', 'title-s')}</h2><strong data-vault></strong></div>
         <button type="button" class="button" data-act="cash-vault" aria-label="Update savings">Update</button>
       </section>
+      ${sharkCards('cash')}${freeSharks()}
       ${heistCard()}
       ${w.latest && html`<div class="cash-last"><p>Last change: ${nameOf(w.latest)} · <span class="${isMinus(w.latest) && 'minus'}">${amountOf(w.latest)}</span>${original(w.latest)}</p><button type="button" class="move-quiet" data-act="cash-undo">Undo</button></div>`}
       <h2 class="cash-head">${title('this-months-missions', 'This month’s missions', 'title-s')}</h2>
@@ -234,6 +236,9 @@ const QUESTIONS = {
   extra: { title: 'Add to the take', text: 'It goes from your spendable cash to the heist.', button: 'Add it', note: 'What is it from? (optional)' },
   take: { title: 'What’s the take now?', text: 'The take becomes exactly this. Next, you choose what happens to your spendable cash.', button: 'Save' },
   cut: { title: 'Fund the heist', text: 'This payday’s cut. It goes from your spendable cash to the heist.', button: 'Fund it' },
+  hit: { title: 'Hit him', text: 'What did you pay him? It comes off your spendable cash, and off what you owe.', button: 'Hit him' },
+  promise: { title: 'How hard?', text: 'What you will pay him this payday. It only counts once you have paid it.', button: 'Plan the hit' },
+  owed: { title: 'What do you owe now?', text: 'His health becomes this. Your cash stays the same.', button: 'Save' },
   got: { title: 'Got money', text: 'From a friend. It goes onto your spendable cash.', button: 'Add it', note: 'Who from? (optional)' },
   sent: { title: 'Sent money', text: 'To a friend. It comes off your spendable cash.', button: 'Take it off', note: 'Who to? (optional)' },
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
@@ -246,8 +251,9 @@ export async function askBills(asks, { canSkip = false, answered }) {
     const bills = getBillAsks().find((ask) => ask.buy.id === buy.id)?.bills; // the answer before this one can have settled it
     if (!bills) continue;
     const isFailed = bills.every((b) => b.id.startsWith('mail-')); // failed payments from my email: nothing counts twice then
+    const isHit = bills.every((b) => /^(inst|hit|money)-/.test(b.id)); // on a loan shark, that I also logged by hand
     const bill = await askChoice({
-      title: `Was this your ${bills.map((b) => b.name).join(' or ')} payment?`,
+      title: isHit ? `Was this your payment to ${bills[0].name}?` : `Was this your ${bills.map((b) => b.name).join(' or ')} payment?`,
       text: [buy.name, amountOf(buy).replace('−', ''), originalOf(buy), date(dayOf(buy.at))].filter(Boolean).join(' · '),
       buttons: [...bills.map((b) => ({ label: bills.length > 1 ? `Yes, ${b.name}` : isFailed ? 'Yes' : 'Yes, count it once', value: b.id })), { label: isFailed ? 'No' : 'No, count both', value: 'no' }],
       canSkip,
@@ -255,6 +261,16 @@ export async function askBills(asks, { canSkip = false, answered }) {
     if (bill === SKIPPED) return;
     if (bill) answered(buy.id, bill);
   }
+}
+
+// "Hit Bluefin with 800 kr?" on payday. Resolves to the amount, 0 for "Not this month", or null when I close it, and then it asks again
+// the next time I open the app.
+export async function askPaydayHit({ name, amount, canSkip = false }) {
+  const choice = await askChoice({
+    title: `Hit ${name} with ${kr(amount, { exact: true })}?`, text: 'It’s payday. The hit counts once you have paid it, within 3 days.',
+    buttons: [{ label: 'Yes', value: amount }, { label: 'Another amount', value: 'other' }, { label: 'Not this month', value: 0 }], canSkip,
+  });
+  return choice === 'other' ? askAmount('promise', { value: amount }) : choice;
 }
 
 // "Take 140 kr off your cash?" for each mission about paying a friend that I finished. `asks` is [[mission id, { amount, title }]],
@@ -288,7 +304,7 @@ export function askChoice({ title: question, text, buttons, canSkip = false }) {
 }
 
 // Resolves to the number, null when I close it, or SKIPPED. `value` is there to begin with. One with a note resolves to { amount, note }.
-const MORE_THAN_0 = ['salary', 'extra', 'cut', 'got', 'sent'];
+const MORE_THAN_0 = ['salary', 'extra', 'cut', 'got', 'sent', 'hit', 'promise'];
 let answer = null;
 export const SKIPPED = Symbol('skipped'); // SKIP ALL, so it can be asked again
 export function askAmount(kind, { focus = true, value = null, canSkip = false } = {}) {
