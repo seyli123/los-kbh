@@ -75,7 +75,7 @@ node tools/stamp.mjs
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
 | `js/next.js`, `js/next-card.js` | The next mission: which ones and in what order, and the card at the bottom of the map |
 | `js/search.js`, `js/search-screen.js` | Searching a place with Photon, my own places and the last 5 I chose |
-| `js/routes.js`, `js/route-screen.js` | A route by bike, car or on foot: the demo's own, a kept one or a new one, and the sheet to choose it |
+| `js/routes.js`, `js/route-screen.js` | A route by bike, on foot or by car: the demo's own, a kept one or a new one, and the sheet to choose it |
 | `js/routing.js` | Asking openrouteservice for a route, with my key, and what went wrong |
 | `js/gps.js`, `js/gps-screen.js` | The GPS: where I am on the route, the next turn, off route, stops, arriving, going on after a restart; and its screen |
 | `js/made.js`, `js/made-screen.js` | "Make it a mission": a mission I make from a place |
@@ -83,6 +83,7 @@ node tools/stamp.mjs
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/abroad.js` | The rules for a place on a trip: the city, French and American addresses, and which answer counts |
 | `js/geo.js` | My position and travel time estimates |
+| `js/ways.js` | How I get around: at home, on a trip and for one mission, and when to leave with it |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
 | `js/store.js` | Finished missions in this browser, separate for the demo and real life, and what each counts for |
@@ -324,6 +325,19 @@ others are queued in the order I made them, and one that is over stays in the ar
   START GPS when the place is known, a lock when it can't be done yet, and otherwise a check for Done.
 - **Time to leave:** from 30 minutes before I have to leave (the time minus the way there) until it starts, that mission goes
   first and its card grows, with "LEAVE IN 12 MIN". Its route is drawn when I have one already. Nothing is asked for it.
+- **How I get around:** by bike at home. On a trip the card asks once, "How do you get around in Lisbon?", and until I answer it's on foot under
+  2 km and by car above that. A tap on the line under the time ("4 km · 12 min by car") changes it for that mission or for the whole trip. It's kept
+  on this phone. The numbers are in `ROUTES.modes` and `TRAVEL` (`js/config.js`):
+
+  | Way | Estimate, over 1.3 × the straight line | I leave this much earlier |
+  | --- | --- | --- |
+  | Bike | 15 km/h, up to 90 minutes | |
+  | Walk | 5 km/h, up to 90 minutes. Always under 500 m, unless I chose something for that mission | |
+  | Car | 30 km/h, and 70 km/h after 10 km, up to 4 hours | 5 minutes, to park |
+  | Metro and bus | "about": 25 km/h plus 10 minutes, up to 90 minutes. Never a route | 10 minutes |
+
+  A route I have for that way counts instead of the estimate, while I'm within 150 m of where it begins and the app stays open. Flights, trains and buses
+  go by metro and bus from home, and a flight has no 10 minutes extra: it has 2 hours of room already.
 - **A tap** on the card, or on a blip, opens the mission's own card, the same as on the Missions tab.
 - **Find the place:** on the card of a mission that nobody can find, or that has no place. It opens the search with the name filled in, and what I choose
   is that mission's place, on this phone. Not for what is done at home, on the phone or online.
@@ -344,7 +358,8 @@ others are queued in the order I made them, and one that is over stays in the ar
 
 - **Search:** Photon, from 3 letters and 300 ms after the last key. It gets the letters and my position in 2 decimals
   (about a kilometre).
-- **Routes:** openrouteservice, only when I open the sheet, leave the route, or pass near a mission. The chosen way to go is asked first.
+- **Routes:** openrouteservice, only when I open the sheet, leave the route, or pass near a mission. How I get around there is asked first. Metro and bus is an
+  estimate there too, with a button to the times in Apple Maps.
   A route is used again for 5 minutes when I've moved less than 60 m.
 - **GPS** (`GPS` in `js/config.js`):
 
@@ -358,7 +373,7 @@ others are queued in the order I made them, and one that is over stays in the ar
   | "Go on with your trip?" | iOS closed the app less than 60 minutes ago |
 
 - **The demo** has one ready-made route, from the safehouse to the haircut. It rides by itself, 3 times as fast as I would.
-- **Metro and bus** can be a fourth line in `ROUTES.modes`; `getRoute` in `js/routes.js` is where it would ask Rejseplanen.
+- **Real times for metro and bus:** `transit` in `ROUTES.modes` has no `profile`, so it's never asked. `getRoute` in `js/routes.js` is where it would ask Rejseplanen.
 
 ## Which emails become missions
 

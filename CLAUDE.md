@@ -40,6 +40,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Three fixes for trips: another postcode, the map opening at home, "Find the place" | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Small fixes for the Map tab: no recentre button, a dark header, titles on two lines, the Done outline | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: how I get around: bike, walk, car, or metro and bus | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
@@ -611,7 +612,7 @@ A payment with a day came off as `fix` and again as the purchase. `README.md` ha
 - **The next mission** (`#next`, `js/next-card.js`) scrolls sideways, and swiping selects the blip. It's never there together with a
   card, the route sheet or the search. LAY LOW replaced the "No missions. Lay low." pill on the map.
 - **Search** (`js/search.js`) gets a position rounded to 2 decimals. A new letter cancels the request before.
-- **The route sheet** (`#route`, `js/route-screen.js`): the options are a flexible row from `ROUTES.modes`, so a fourth only needs a line there.
+- **The route sheet** (`#route`, `js/route-screen.js`): the options are a flexible row from `ROUTES.modes`. One without a `profile` is only an estimate.
   `getRoute` in `js/routes.js` is the one place routes come from.
 - **"Make it a mission"** (`js/made.js`, "Missions I made on the map" in `Code.gs`): one property each, `made:<id>`, source `made`. They count
   for the stars and the boss like a reminder, and always have "Drop it". They wait on the phone until the answer has `made`.
@@ -677,6 +678,21 @@ description in the request.
 - **START GPS is the only filled button on the small card.** Done is a green outline.
 - **A title on two lines** (`fitTitles`) never changes the height of the card, also not of the big one.
 - **"in <city>" goes** only on the small card (`shortTitle`), and only for the trip I'm on. VoiceOver's labels keep the whole title.
+
+### How I get around (22 December 2026)
+
+`README.md` ("The map") has the rules and the numbers.
+
+- **`wayTo` in `js/ways.js` is the one place** for how, how long and when to leave: the small card, the open card, the boss's sheet, job offers and the first
+  choice of the route sheet. What was chosen is in `missions.ways.v1`, on this phone only.
+- **The route sheet doesn't remember the last way any more.** Choosing there is only for that route; the line on the card is what lasts.
+- **A trip is known by its city and first day,** so a longer one doesn't ask again, and the next one to the same city does.
+- **`tripAt`** says if a place is on the trip. Something in Copenhagen on the day I leave isn't, so that is by bike and doesn't ask.
+- **The time on the card is without parking** (my call), like the route sheet's. "Leave at" has the 5 minutes, and the choices say so.
+- **Nothing is asked only for the time** (as the owner said for "Leave at"): without having opened the route sheet it stays an estimate.
+- **A flight** is by metro or train from home as before, unless I chose something for that flight.
+- **"Getting there" is a line, not a box.** "From anywhere" is gone where "At home" or "Online" says it already. The city goes after the time when the
+  place under the buttons has it (`saysWhere`).
 
 ### The map's buttons and small phones
 
@@ -747,8 +763,7 @@ Where these differ from the original brief, these win.
   need an extra permission prompt on iOS.
 - **No location:** no arrow and no line, and the card says "Location is off". We don't
   pretend the owner is somewhere they aren't.
-- **Travel time** is straight-line distance × 1.3 at 15 km/h by bike. Under 500 m it
-  becomes walking; past 90 minutes it shows km. Settings are in `js/config.js`.
+- **Travel time** is straight-line distance × 1.3 at a speed for each way to go, see "How I get around". Too far for that way, it shows km.
 - **The small (i) on the map** is the OpenStreetMap credit its licence requires. It folds
   away after 5 seconds. Don't remove it.
 - **The app trusts the `overdue` flag** in the data and doesn't work it out itself.
@@ -1201,6 +1216,8 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**How I get around:** the owner tests it on a trip. Not known yet: how good the estimates are for a car in a city and for the metro abroad (`ROUTES.modes`).
+
 **The new bottom of the map, and places abroad:** the owner tests it. Not tried on an iPhone: swiping and pulling the card, VoiceOver, the street names in
 daylight, and the battery. An address abroad that isn't found goes in `tests/abroad.test.mjs`, as a made-up one of the same shape.
 Also not tried there: "Find the place" with the iPhone's keyboard, and opening the app after a real flight.
@@ -1208,7 +1225,7 @@ Also not tried there: "Find the place" with the iPhone's keyboard, and opening t
 **Map 2.0:** the owner says the GPS works (22 December 2026). Not known yet: openrouteservice with a real key
 (its answers for a wrong key come from one try with a made-up key; how a used-up quota looks is a guess from the status codes), the Wake Lock in the home screen app, the iPhone's
 heading and accuracy on a bike, the battery, iOS closing the app on the way, the keyboard over the search, and reading it in daylight.
-Later: "Metro and bus" when the owner has the Rejseplanen key.
+Later: real times for "Metro and bus" when the owner has the Rejseplanen key. Now it's an estimate.
 
 **The second screen recording:** the owner pastes `Code.gs`, deploys a new version, and looks at the Cash screen on payday (23
 December 2026): the cut, "Free after bills", and each bill later. Not tried for real: Spotify's answers after a pause and Play from
@@ -1436,6 +1453,10 @@ Places abroad: `tests/abroad.test.mjs` with made-up places, and once with the re
 
 The three fixes for trips were checked in WebKit at 390×797 and 320×568: opening without a position, a mission without a place, looking, not found, choosing and a reload,
 the 30 minutes, and coming back after a flight. Playwright's WebKit keeps sending the old position, so replace `watchPosition` for that one.
+
+How I get around was checked in WebKit at 390×797 and 320×568, with made-up missions in Lyon and openrouteservice faked: the question, each answer, one mission and the
+whole trip, a reload, the real time after the route sheet, metro and bus there, at home, without a position, and the boss. Use a new browser for each page: a second page in the
+same one can give an old frame as its screenshot.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

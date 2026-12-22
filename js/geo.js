@@ -1,5 +1,5 @@
 // My position, and how long it takes to get somewhere.
-import { TRAVEL } from './config.js';
+import { ROUTES, TRAVEL } from './config.js';
 
 // Calls onPosition({lat, lng, heading, accuracy}) on every fix; heading is null when standing still,
 // and accuracy is in metres.
@@ -35,28 +35,12 @@ export function distanceText(meters) {
   return meters < 100000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters / 1000).toLocaleString('en-GB')} km`;
 }
 
-// Minutes by metro, train or bus, with a suitcase.
-export const transitMinutes = (from, to) =>
-  Math.round(((distanceKm(from, to) * TRAVEL.detour) / TRAVEL.transitKmh) * 60) + TRAVEL.transitWait;
-
-export function transitText(from, to) {
+// Minutes from one place to another, `mode` one of ROUTES.modes: an estimate. Null when it's too far for that, and 0 when I'm there.
+export function travelMinutes(from, to, mode) {
   const km = distanceKm(from, to) * TRAVEL.detour;
-  const minutes = transitMinutes(from, to);
-  return km < TRAVEL.walkUnderKm || minutes > TRAVEL.maxBikeMinutes ? travelText(from, to) : `${minutes} min by transit`;
-}
-
-// Minutes by bike, or on foot when it's close. Null when it's too far for that, and 0 when I'm there.
-export function travelMinutes(from, to) {
-  const km = distanceKm(from, to) * TRAVEL.detour;
-  if (km < 0.05) return 0;
-  const minutes = Math.max(1, Math.round((km / (km < TRAVEL.walkUnderKm ? TRAVEL.walkKmh : TRAVEL.bikeKmh)) * 60));
-  return minutes > TRAVEL.maxBikeMinutes ? null : minutes;
-}
-
-export function travelText(from, to) {
-  const km = distanceKm(from, to) * TRAVEL.detour;
-  const minutes = travelMinutes(from, to);
-  if (minutes === 0) return "You're here";
-  if (minutes === null) return `${Math.round(km)} km away`;
-  return `${minutes} min ${km < TRAVEL.walkUnderKm ? 'on foot' : 'by bike'}`;
+  if (km < TRAVEL.hereKm) return 0;
+  const { kmh, nearKm = Infinity, farKmh = kmh, wait = 0, maxMinutes } = ROUTES.modes[mode];
+  const hours = Math.min(km, nearKm) / kmh + Math.max(0, km - nearKm) / farKmh;
+  const minutes = Math.max(1, Math.round(hours * 60) + wait);
+  return minutes > maxMinutes ? null : minutes;
 }

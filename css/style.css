@@ -421,7 +421,8 @@ ul { list-style: none; padding: 0; }
   text-transform: uppercase;
 }
 .card-close { width: 44px; height: 44px; margin: -6px -8px -6px 0; display: grid; place-items: center; color: var(--muted); }
-.card-title { margin-top: 10px; font: 400 26px/1.2 var(--display); letter-spacing: .01em; overflow-wrap: anywhere; }
+/* Outlined capitals, like on the small card */
+.card-title { margin-top: 10px; color: #fff; font: 400 26px/1.2 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000; }
 .card-when { margin-top: 4px; color: var(--muted); font-size: 14px; }
 .card-when.overdue { color: var(--red); }
 .card-via { margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; overflow-wrap: anywhere; } /* "WhatsApp · Robin" */
@@ -461,6 +462,34 @@ ul { list-style: none; padding: 0; }
 .card-action:active { transform: scale(.98); }
 .card-action.locked { background: none; border: 1px solid var(--border); color: var(--muted); cursor: default; }
 .card-drop { width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid var(--border); border-radius: 14px; color: var(--muted); font-weight: 600; }
+/* Getting there: one line under the time, and the ways to go when I tap it. The space around the button is for my finger. */
+.card-travel { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; }
+p.card-travel { margin-top: 4px; }
+button.card-travel { width: 100%; min-height: 44px; margin: -7px 0 -9px; color: var(--text); font-variant-numeric: tabular-nums; }
+button.card-travel .icon { flex: none; color: #ff5c9d; }
+button.card-travel .icon:last-child { margin-left: -2px; color: var(--muted); rotate: -90deg; transition: rotate .2s; }
+button.card-travel[aria-expanded="true"] .icon:last-child { rotate: 90deg; }
+.card-ways { margin-top: 10px; padding: 10px; border: 1.5px solid #3b2450; border-radius: 16px; background: rgb(0 0 0 / .22); }
+.card-ways .route-options { gap: 6px; margin-top: 0; }
+.card-ways .route-option { min-height: 66px; padding: 6px 2px; align-content: start; line-height: 1.2; }
+.card-ways .route-option b { font-size: 16px; }
+.card-ask { margin-bottom: 9px; font-size: 14px; font-weight: 600; }
+.ways-for { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.ways-for button { min-height: 44px; border: 2px solid transparent; border-radius: 12px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.ways-for button[aria-pressed="true"] { border-color: #5a3a6b; background: #1f1230; color: #fff; }
+.ways-note { margin-top: 8px; color: var(--muted); font-size: 12.5px; text-align: center; }
+@media (max-width: 350px) {
+  button.card-travel { margin: -3px 0 -5px; } /* metro and bus takes two lines */
+  #app .route-option { padding: 4px 0; line-height: 1.2; }
+  #app .route-option b { font-size: 15px; }
+  #next .next-line i { display: none; }
+}
+@media (max-height: 600px) { /* room for START GPS */
+  .card-ways { margin-top: 6px; padding: 7px; }
+  .card-ways .route-option { min-height: 50px; padding: 3px 1px; align-content: center; }
+  .card-ways .route-option .icon { display: none; }
+  .card-ask { margin-bottom: 5px; }
+}
 /* When to leave, START GPS, and under it Done and Open in Maps */
 .card-leave { margin-top: 8px; color: #ffd23d; font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .card-leave[hidden] { display: none; }
@@ -1909,8 +1938,9 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .next-title.two > span { line-height: 19px; overflow-wrap: anywhere; }
 .next-title.cut > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .next-line { display: flex; color: var(--muted); font-size: 13.5px; line-height: 18px; white-space: pre; }
+.next-line i { font-style: normal; }
 .next-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.next-line b { flex: none; font-weight: 500; }
+.next-line b { flex: none; max-width: 100%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
 .next-go { border: 2px solid #000; background: var(--sunset-button); color: #1a0610; box-shadow: 2px 2px 0 #000; }
 .next-go:active { translate: 2px 2px; box-shadow: none; }
 .next-round { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; }
@@ -2033,7 +2063,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 
 /* ---------- The GPS (gps-screen.js) ---------- */
 
-.route-go { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; border-radius: 14px; font: 400 21px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.route-go { width: 100%; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; border-radius: 14px; font: 400 21px/1 var(--display); letter-spacing: .05em; text-decoration: none; text-transform: uppercase; }
 .route-go:disabled { opacity: .45; cursor: default; }
 #ride { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 #ride[hidden] { display: none; }

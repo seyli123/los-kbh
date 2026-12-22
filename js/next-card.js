@@ -12,6 +12,7 @@ const SETTLED = 140;     // ms without scrolling: the swipe is over
 const UNDO_TIME = 5000;
 const SMALLEST = 18;     // px of a long title on one line. Longer than that, it gets two lines
 const ON_TWO = [17, 15]; // px then, and what still doesn't fit is cut off
+const METRO = / by metro$/; // no room for it on a small phone, and "about" says it too
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 let hooks = {};          // { select(id), open(id), done(id), undo(id), gps(id), covers() }
@@ -66,7 +67,7 @@ const card = (c) => html`
         ${c.leave && html`<b class="next-leave" data-next-leave="${c.id}"></b>`}
         <span class="next-top">${c.kicker}</span>
         <span class="next-title"><span>${c.short}</span></span>
-        <span class="next-line"><span>${c.where}</span>${c.travel && html`<b>${c.where && ' · '}${c.travel}</b>`}</span>
+        <span class="next-line"><span>${c.where}</span>${c.travel && html`<b>${c.where && ' · '}${c.travel.replace(METRO, '')}${METRO.test(c.travel) && html`<i>${METRO.exec(c.travel)[0]}</i>`}</b>`}</span>
       </span>
     </button>
     ${c.leave ? html`<button type="button" class="next-go wide" data-next-go="${c.id}">${svg('navigate', 19, 2.4)}Start GPS</button>`

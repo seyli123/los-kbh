@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const online = { onLine: true };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: online });
 const { askRoute, routeFrom, routeKey, setRouteKey } = await import('../js/routing.js');
-const { arrivalTime, forgetRoutes, getRoute, isDemoRoute, keptRoute, lastMode, mapsLink, minutesText, setLastMode } = await import('../js/routes.js');
+const { arrivalTime, forgetRoutes, getRoute, isDemoRoute, keptRoute, mapsLink, minutesText } = await import('../js/routes.js');
 const { DEMO_ROUTES } = await import('../js/demo-route.js');
 const { ROUTES } = await import('../js/config.js');
 
@@ -40,7 +40,7 @@ test('what is asked: the places, the key in the header, and nothing else', async
   assert.deepEqual(body, { coordinates: [[12.5, 55.7], [12.505, 55.705], [12.51, 55.71]], instructions: true, language: 'en' });
   assert.deepEqual([route.meters, route.seconds, route.line[0]], [1500, 360, [12.5, 55.7]]);
   assert.deepEqual(route.steps, [{ type: 11, at: 0, name: 'Eksempelvej' }, { type: 0, at: 1, name: 'Hatgade' }, { type: 10, at: 2, name: '', isStop: true }, { type: 1, at: 2, name: 'Hat Street' }, { type: 10, at: 3, name: '' }]);
-  assert.deepEqual(Object.values(ROUTES.modes).map((m) => m.profile), ['cycling-regular', 'driving-car', 'foot-walking']);
+  assert.deepEqual(Object.values(ROUTES.modes).map((m) => m.profile), ['cycling-regular', 'foot-walking', 'driving-car', undefined], 'metro and bus is never asked');
 });
 
 test('every way it can fail', async () => {
@@ -112,14 +112,15 @@ test('a route I have already, to draw before I leave: never a request', async ()
   setRouteKey(MADE_UP);
   forgetRoutes();
   answering();
-  assert.equal(keptRoute(B, A), null);
+  assert.equal(keptRoute(B, A, 'car'), null);
   assert.equal(asked.length, 0);
   const route = await getRoute('car', A, B);
-  assert.equal(keptRoute(B, A), route, 'also for another way of going than the last one');
-  assert.equal(keptRoute(B, { lat: A.lat + 0.001, lng: A.lng }), route, 'about 110 m from where it begins');
-  assert.equal(keptRoute(B, { lat: A.lat + 0.002, lng: A.lng }), null, 'it doesn’t begin here any more');
-  assert.equal(keptRoute(STOP, A), null);
-  assert.equal(keptRoute(B, null), null, 'nobody knows where I am');
+  assert.equal(keptRoute(B, A, 'car'), route);
+  assert.deepEqual([keptRoute(B, A, 'bike'), keptRoute(B, A, 'transit')], [null, null], 'only for the way I go');
+  assert.equal(keptRoute(B, { lat: A.lat + 0.001, lng: A.lng }, 'car'), route, 'about 110 m from where it begins');
+  assert.equal(keptRoute(B, { lat: A.lat + 0.002, lng: A.lng }, 'car'), null, 'it doesn’t begin here any more');
+  assert.equal(keptRoute(STOP, A, 'car'), null);
+  assert.equal(keptRoute(B, null, 'car'), null, 'nobody knows where I am');
   assert.equal(asked.length, 1);
   forgetRoutes();
 });
@@ -152,13 +153,8 @@ test('the key stays on the phone', () => {
   assert.equal(saved.has('missions.routes.v1'), false);
 });
 
-test('words, the last way I went, and the link to Maps', () => {
+test('words, and the link to Maps', () => {
   assert.deepEqual([20, 89, 3540, 3600, 7500].map(minutesText), ['1 min', '1 min', '59 min', '1 h 00', '2 h 05']);
   assert.match(arrivalTime(600), /^\d\d:\d\d$/);
-  assert.equal(lastMode(), 'bike');
-  setLastMode('walk');
-  assert.equal(lastMode(), 'walk');
-  saved.set('missions.routeMode.v1', '"toString"');
-  assert.equal(lastMode(), 'bike');
   assert.equal(mapsLink({ lat: 55.7, lng: '12.5"><script>' }), 'https://maps.apple.com/?daddr=55.7,NaN');
 });

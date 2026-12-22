@@ -16,7 +16,7 @@ const sky = (n, height, sun) => sunset(n, { className: 'boss-sky', height, sun, 
 const bigSun = () => sunset('defeated', { className: 'boss-sky', height: 300, sun: 150, ground: '#12040c', palette: 'danger', clear: true });
 
 // The card (N1). `money` is the amount of a payment ("642 kr"), `star` whether beating it takes a star off now.
-// As a sheet (`sheet`: { where, travel, way }), it has the place and the way there, and `way` with its buttons, which finish it;
+// As a sheet (`sheet`: { where, way }), it has the place, and `way` with the way there and its buttons, which finish it;
 // in the list, the button opens the sheet, like tapping a row.
 export function bossCard({ boss, mission: m, money = null, star = false, sheet = null, now = Date.now() }) {
   const { gone, left } = clock(now, boss.date);
@@ -31,10 +31,7 @@ export function bossCard({ boss, mission: m, money = null, star = false, sheet =
         <h3 class="boss-title">${m.title}</h3>
         <p class="boss-why">${whyText(boss, m)}</p>
         ${sheet?.way}
-        ${(sheet?.where || sheet?.travel) && html`<div class="card-facts boss-facts">
-          ${sheet.where && html`<div><span>Where</span><strong>${sheet.where}</strong></div>`}
-          ${sheet.travel && html`<div><span>Getting there</span><strong id="travel">${sheet.travel}</strong></div>`}
-        </div>`}
+        ${sheet?.where && html`<div class="card-facts boss-facts"><div><span>Where</span><strong>${sheet.where}</strong></div></div>`}
         <p class="boss-reward">
           ${money && html`<span class="boss-amount">${money}</span>`}
           <span class="boss-respect">+${CHARACTER.perBoss} Respect</span>

@@ -253,14 +253,13 @@ export const FLIGHT = {
   nearHomeKm: 60,      // an airport further from home isn't the one I leave home for
 };
 
+// How long a way takes, without a route. The speeds are in ROUTES.modes.
 export const TRAVEL = {
-  transitKmh: 25,     // to the airport or the station, with a suitcase: metro or train...
-  transitWait: 10,    // ...plus minutes of walking and waiting
   detour: 1.3,        // streets are longer than a straight line
-  bikeKmh: 15,
-  walkKmh: 5,
-  walkUnderKm: 0.5,   // closer than this: walk
-  maxBikeMinutes: 90, // further than this: show the distance instead
+  hereKm: 0.05,       // closer than this: I'm there
+  walkUnderKm: 0.5,   // closer than this I walk, also with a bike or a car
+  walkTripKm: 2,      // on a trip, until I say how I get around: walk under this, and a car above it
+  tripKm: 100,        // further than this from the trip's city, a place isn't part of the trip
 };
 
 // Postcodes to the area names in the app. Elsewhere, the town's name is used.
@@ -298,13 +297,15 @@ export const SEARCH = {
   positionDecimals: 2,  // about a kilometre: enough to put the nearest first
 };
 
-// The routes (routes.js), from openrouteservice. `profile` is its name for each way to go, `by` how the app says it. The sheet
-// has room for a fourth: "Metro and bus" can go here once there is a source for it.
+// How I get around (ways.js) and the routes (routes.js). `profile` is openrouteservice's name for it: without one there are no routes, only
+// the estimate (`isGuess`). `by` is how the app says it, `brief` on the small card. The estimate: `kmh`, from `nearKm` on `farKmh`, plus `wait` minutes, and null after
+// `maxMinutes`. `extra` minutes come off when I have to leave.
 export const ROUTES = {
   modes: {
-    bike: { label: 'Bike', icon: 'bike', profile: 'cycling-regular', by: 'by bike' },
-    car: { label: 'Car', icon: 'car', profile: 'driving-car', by: 'by car', note: 'without traffic' },
-    walk: { label: 'Walk', icon: 'walk', profile: 'foot-walking', by: 'on foot' },
+    bike: { label: 'Bike', icon: 'bike', profile: 'cycling-regular', by: 'by bike', kmh: 15, maxMinutes: 90 },
+    walk: { label: 'Walk', icon: 'walk', profile: 'foot-walking', by: 'on foot', kmh: 5, maxMinutes: 90 },
+    car: { label: 'Car', icon: 'car', profile: 'driving-car', by: 'by car', note: 'without traffic', kmh: 30, nearKm: 10, farKmh: 70, maxMinutes: 240, extra: 5, why: 'to park' },
+    transit: { label: 'Metro and bus', icon: 'train', by: 'by metro and bus', brief: 'by metro', isGuess: true, kmh: 25, wait: 10, maxMinutes: 90, extra: 10, why: 'to be sure' },
   },
   reuseMinutes: 5,  // the same route again within this time, if I'm still...
   reuseMeters: 60,  // ...this close to where it began

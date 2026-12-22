@@ -926,6 +926,7 @@ missions you make wait on your phone.
 ### Using it
 
 - **The round button** above the next mission searches a place.
+- **How you get around** is by bike at home. On a trip the app asks once. Tap the line under the time of a mission ("4 km · 12 min by car") to change it.
 - **Tap MAP** while you're on the map to see you and the next mission. Tap again to zoom in on you, and once more to go back.
 - **START GPS** on the next mission, or a place you searched: choose Bike, Car or Walk, and **START GPS** again.
 - **Set it before you ride, and don't tap while you're moving.** The app has to stay open with the screen on. It keeps the

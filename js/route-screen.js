@@ -1,11 +1,12 @@
-// The sheet to choose a route, over the bottom of the map: where it goes, three ways to get there, and what else I can do
+// The sheet to choose a route, over the bottom of the map: where it goes, four ways to get there, and what else I can do
 // with the place. The routes are in routes.js.
 import { ROUTES } from './config.js';
 import { distanceKm, distanceText } from './geo.js';
 import { html, raw, render } from './html.js';
 import { icon } from './icons.js';
-import { arrivalTime, getRoute, isDemoRoute, lastMode, mapsLink, minutesText, setLastMode } from './routes.js';
+import { arrivalTime, getRoute, hasRoutes, isDemoRoute, mapsLink, minutesText } from './routes.js';
 import { swipeDown } from './swipe.js';
+import { far, timeText } from './ways.js';
 
 const app = document.querySelector('#app');
 const sheet = document.querySelector('#route');
@@ -25,7 +26,7 @@ const PROBLEMS = {
   far: { title: 'Too far for one route', text: 'Try another way to go, or open it in Maps.', isOnlyThis: true },
 };
 
-let hooks = {};   // { from(), map(), make(place), locate(), settings(), start({ to, mode, route }), closed() }
+let hooks = {};   // { from(), way(place, mode), map(), make(place), locate(), settings(), start({ to, mode, route }), closed() }
 let place = null; // where it goes: { name, area, lat, lng, missionId, isMine, icon, color }
 let mode = 'bike';
 let found = {};   // mode -> { route } or { problem }
@@ -37,7 +38,7 @@ export function useRoutes(options) { hooks = options; }
 export function openRoute(to) {
   stop();
   place = to;
-  mode = lastMode();
+  mode = hooks.way(place)?.mode || 'walk'; // how I get around there
   found = {};
   app.classList.add('route-open');
   sheet.inert = false;
@@ -63,7 +64,7 @@ async function load() {
   stop();
   const mine = new AbortController();
   asking = mine;
-  const order = [mode, ...Object.keys(ROUTES.modes).filter((name) => name !== mode)];
+  const order = [mode, ...Object.keys(ROUTES.modes).filter((name) => name !== mode)].filter(hasRoutes);
   const from = hooks.from();
   for (const name of order) {
     if (found[name]?.route) continue;
@@ -83,9 +84,8 @@ async function load() {
 }
 
 function choose(name) {
-  setLastMode(name);
   mode = name;
-  if (!found[name]) load(); // it isn't its turn yet
+  if (hasRoutes(name) && !found[name]) load(); // it isn't its turn yet
   draw();
 }
 
@@ -93,14 +93,18 @@ function choose(name) {
 
 const option = ([name, { label, icon: sign }]) => {
   const { route, problem } = found[name] || {};
-  return html`<button type="button" class="route-option" data-mode="${name}" aria-pressed="${name === mode}" aria-label="${label}${route && `, ${minutesText(route.seconds)}`}">
-    ${svg(sign, 22, 2.2)}<span>${label}</span><b>${route ? minutesText(route.seconds) : problem ? '–' : '…'}</b></button>`;
+  const guess = !hasRoutes(name) && hooks.way(place, name);
+  const time = guess ? guess.minutes && timeText(guess) : route && minutesText(route.seconds);
+  return html`<button type="button" class="route-option" data-mode="${name}" aria-pressed="${name === mode}" aria-label="${label}${time && `, ${time}`}">
+    ${svg(sign, 22, 2.2)}<span>${label}</span><b>${time ? time.replace('about ', '') : problem || guess ? '–' : '…'}</b></button>`;
 };
 
 function draw() {
   if (!place) return;
-  const { route, problem } = found[mode] || {};
   const from = hooks.from();
+  const isGuess = !hasRoutes(mode);
+  const guess = isGuess && hooks.way(place, mode);
+  const { route, problem } = isGuess ? { problem: from ? null : 'no-location' } : found[mode] || {};
   const { note } = ROUTES.modes[mode];
   const trouble = PROBLEMS[problem];
   const focused = document.activeElement?.dataset?.mode;
@@ -115,10 +119,12 @@ function draw() {
         ${(trouble.action || trouble.link) && html`<p>
           ${trouble.link && html`<a href="${trouble.link[0]}" target="_blank" rel="noreferrer">${trouble.link[1]}</a>`}
           ${trouble.action && html`<button type="button" data-route="${trouble.action}">${trouble.label}</button>`}</p>`}</div>`
+      : isGuess ? html`<p class="route-line">${guess?.minutes ? html`<b>${far(guess.meters)}</b> · ${timeText(guess)}` : 'Too far for an estimate'}</p>`
       : html`<p class="route-line">${route ? html`<b>${distanceText(route.meters)}</b> · arrive <b>${arrivalTime(route.seconds)}</b>${note && ` · ${note}`}` : 'Finding a route…'}</p>`}
-    ${!trouble && html`<button type="button" class="next-go route-go" data-route="start" ${raw(route ? '' : 'disabled')}>${svg('navigate', 19, 2.4)}Start GPS</button>`}
+    ${isGuess && html`<a class="next-go route-go" href="${mapsLink(place, mode)}" target="_blank" rel="noreferrer">Times in Maps</a>`}
+    ${!trouble && !isGuess && html`<button type="button" class="next-go route-go" data-route="start" ${raw(route ? '' : 'disabled')}>${svg('navigate', 19, 2.4)}Start GPS</button>`}
     <div class="route-more">
-      <a href="${mapsLink(place)}" target="_blank" rel="noreferrer">Open in Maps</a>
+      ${!isGuess && html`<a href="${mapsLink(place)}" target="_blank" rel="noreferrer">Open in Maps</a>`}
       ${!place.missionId && !place.isMine && html`<button type="button" data-route="make">${svg('plus', 16, 2.8)}Make it a mission</button>`}
     </div>`);
   if (focused) sheet.querySelector(`[data-mode="${focused}"]`)?.focus({ preventScroll: true });

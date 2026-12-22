@@ -2,8 +2,7 @@
 // Only rules, so it's easy to test. next-card.js draws it.
 import { fold } from './abroad.js';
 import { NEXT } from './config.js';
-import { transitMinutes, travelMinutes } from './geo.js';
-import { byChapter, countdown, hasLocation, isDueToday, whenWhere } from './missions.js';
+import { byChapter, countdown, isDueToday, whenWhere } from './missions.js';
 import { isDone } from './store.js';
 
 // The time it's about. "Clock in" can only be finished when the working day is over, so until then it isn't next.
@@ -24,16 +23,14 @@ export function firstUpcoming(missions) {
 }
 
 // The minutes until I have to leave, or null: only for one of today with a time, until that time. A flight's time is
-// already when to leave home (leaveBy in missions.js); for the others the way there comes off, from `from` to `spot`.
-export function minutesToLeave(m, { from, spot, now = new Date() }) {
+// already when to leave home (leaveBy in missions.js); for the others the way there comes off: `way` is from wayTo in ways.js.
+export function minutesToLeave(m, { way, now = new Date() }) {
   if (!m.time || m.shift || m.overdue || !isDueToday(m)) return null;
   const [hours, minutes] = m.time.split(':').map(Number);
   const left = hours * 60 + minutes - (now.getHours() * 60 + now.getMinutes());
   if (left < 0) return null;
   if (m.leave?.fromHome) return left;
-  if (!from || !hasLocation(spot || {})) return null;
-  const way = m.leave ? transitMinutes(from, spot) : travelMinutes(from, spot);
-  return way ? left - way : null; // null is too far, and 0 is that I'm there already
+  return way?.leave ? left - way.leave : null; // null is too far, and 0 is that I'm there already
 }
 
 // More than half an hour before one with a time: too early for a big Done

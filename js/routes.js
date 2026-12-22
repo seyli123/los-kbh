@@ -4,16 +4,9 @@ import { ROUTES } from './config.js';
 import { DEMO_ROUTES } from './demo-route.js';
 import { distanceKm } from './geo.js';
 import { askRoute, RouteError } from './routing.js';
-import { read, write } from './storage.js';
 import { isLive } from './sync.js';
 
-const MODE_KEY = 'missions.routeMode.v1';
 const WALK_KMH = 4.8;
-
-/* ---------- The way I went the last time ---------- */
-
-export const lastMode = () => (Object.hasOwn(ROUTES.modes, read(MODE_KEY)) ? read(MODE_KEY) : 'bike');
-export const setLastMode = (mode) => write(MODE_KEY, mode);
 
 /* ---------- The demo's route ---------- */
 
@@ -37,6 +30,9 @@ function demoRoute(mode, via) {
 
 /* ---------- Asking, or not again ---------- */
 
+// Not for metro and bus: that is only an estimate
+export const hasRoutes = (mode) => Boolean(ROUTES.modes[mode]?.profile);
+
 const kept = new Map(); // only while the app is open
 const keyOf = (mode, to, via) => [mode, to, via].map((p) => (p?.lat ? `${p.lat},${p.lng}` : p || '')).join(' ');
 
@@ -57,12 +53,13 @@ export async function getRoute(mode, from, to, { via = null, isNew = false, sign
   return route;
 }
 export const forgetRoutes = () => kept.clear();
-// One that I have already, to draw before I leave, or null. It never asks for one.
-export function keptRoute(to, from) {
+// One that I have already for this way to go, for its time and to draw it, or null. It never asks for one.
+export function keptRoute(to, from, mode) {
   const isNear = (start) => Boolean(from) && distanceKm(start, from) * 1000 <= ROUTES.showMeters;
-  if (isDemoRoute(to)) return isNear(DEMO_START) ? demoRoute(lastMode()) : null;
-  const modes = [lastMode(), ...Object.keys(ROUTES.modes)];
-  return modes.map((mode) => kept.get(keyOf(mode, to))).find((old) => old && isNear(old.from))?.route || null;
+  if (!hasRoutes(mode)) return null;
+  if (isDemoRoute(to)) return isNear(DEMO_START) ? demoRoute(mode) : null;
+  const old = kept.get(keyOf(mode, to));
+  return old && isNear(old.from) ? old.route : null;
 }
 
 /* ---------- Words ---------- */
@@ -74,4 +71,4 @@ export function minutesText(seconds) {
 }
 export const arrivalTime = (seconds, now = Date.now()) => new Date(now + seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 // Apple Maps, with only where I'm going
-export const mapsLink = ({ lat, lng }) => `https://maps.apple.com/?daddr=${Number(lat)},${Number(lng)}`;
+export const mapsLink = ({ lat, lng }, mode) => `https://maps.apple.com/?daddr=${Number(lat)},${Number(lng)}${mode === 'transit' ? '&dirflg=r' : ''}`;

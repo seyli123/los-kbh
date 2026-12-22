@@ -6,6 +6,7 @@ import { stepMission } from './heist.js';
 import { forgetPlaces } from './places.js';
 import { read, remove, write } from './storage.js';
 import { liveDone, updateLiveGame } from './store.js';
+import { forgetWays } from './ways.js';
 
 const SETTINGS_KEY = 'missions.settings.v1';
 const CACHE_KEY = 'missions.cache.v1';
@@ -51,6 +52,7 @@ export function forget() {
   remove(HEIST_KEY);
   remove(MADE_KEYS.live);
   forgetPlaces();
+  forgetWays();
 }
 
 // Takes what I typed or pasted. The address may already have ?key=... on it.

@@ -6,8 +6,9 @@ import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js'
 import { SKIPPED, askAmount, askBills, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
-import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, LOOKUP, MAX_STARS, STATS, STAT_OF } from './config.js';
-import { transitText, travelText, watchPosition } from './geo.js';
+import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, LOOKUP, MAX_STARS, ROUTES, STATS, STAT_OF } from './config.js';
+import { fold } from './abroad.js';
+import { watchPosition } from './geo.js';
 import { hidePayday, isPaydayOpen } from './effects.js';
 import { every } from './every.js';
 import { heistBadge, closeBoard, closeMoment, isBoardOpen, isMomentOpen, nextMoment, openBoard, openMoment, refreshBoard } from './heist-screen.js';
@@ -21,7 +22,7 @@ import { unfinishedTrip, forgetTrip } from './gps.js';
 import { endGps, isRiding, redrawRide, rideFix, rideWasPanned, startGps, useGps } from './gps-screen.js';
 import { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions, shortTitle } from './next.js';
 import { frontId, hideUndo, nextHeight, offerUndo, renderNext, useNextCard } from './next-card.js';
-import { keptRoute, mapsLink } from './routes.js';
+import { keptRoute, mapsLink, minutesText } from './routes.js';
 import { isMakeOpen, askMission, closeMake } from './made-screen.js';
 import { closeRoute, isRouteOpen, openRoute, redrawRoute, retryRoute, useRoutes } from './route-screen.js';
 import { closeSearch, isSearchOpen, openSearch, placeOf, useSearch } from './search-screen.js';
@@ -37,7 +38,7 @@ import { openTapes } from './tapes-screen.js';
 import { isWheelOpen, renderRadio } from './radio-screen.js';
 import { finishLogin } from './spotify.js';
 import {
-  byChapter, canWait, countdown, countLeft, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadBoss, loadMissions, lookupOf, mapLine, mapTitle, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, opensAt, tripCities, tripOn, wantedLevel, whenWhere, whereIs,
+  byChapter, canWait, countdown, countLeft, currentTrip, dayLabel, hasLocation, homeLookup, homeSpot, iconOf, inOffice, inSafehouse, isLate, isLocked, leaveText, loadBoss, loadMissions, lookupOf, mapLine, mapTitle, moneyOf, nextShift, noticeOffice, officeLookup, officeSpot, opensAt, tripCities, tripAt, tripOn, wantedLevel, whenWhere, whereIs,
 } from './missions.js';
 import { choosePlace, findPlace, isLooking, lookUpMissing } from './places.js';
 import { openSettings, refreshPlaces, syncedText } from './settings-screen.js';
@@ -49,6 +50,7 @@ import { swipeDown } from './swipe.js';
 import { getCached, getSettings, isLive, noteChange, setSlept, sync } from './sync.js';
 import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './update.js';
 import { heat, isBustedDue } from './wanted.js';
+import { chooseWay, longWay, shortWay, timeText, wayForMission, wayForTrip, wayTo } from './ways.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
 import { addSalary, addToTake, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
 import { kr } from './money.js';
@@ -454,7 +456,7 @@ function renderBossSheet(boss) {
       <span class="card-category boss-category">${skull(16, '#ff3b47')}Boss</span>
       <button type="button" class="card-close" data-close aria-label="Close">${svg('close', 18, 2.4)}</button>
     </div>
-    ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || m.area, travel: gettingThere(m), way: wayPart(m, 'Take it down') } })}`);
+    ${bossCard({ ...boss, money: moneyOf(m), star: takesStar(m), sheet: { where: m.place || m.area, way: wayPart(m, 'Take it down') } })}`);
 }
 
 function showBossDefeated() {
@@ -526,7 +528,7 @@ function offerDetails(invite) {
   return {
     when: [day, invite.time, words && `“${words}”`].filter(Boolean).join(' · '),
     where: invite.place || 'No place yet',
-    travel: spot && from ? travelText(from, spot) : null,
+    travel: spot && from ? shortWay(wayTo({ from, spot, trip: tripAt(spot, invite.date) })) : null,
     clash: clashOf(invite, { missions: state.missions.filter((m) => !isDone(m.id)), trips: sent.trips || [], shifts: sent.shifts || null }),
   };
 }
@@ -755,40 +757,112 @@ function row(m) {
 
 /* ---------- Detail card ---------- */
 
-// Null when there is nothing to say: no address, and not something from home, the phone or online
+// The line about getting there: { text, canChange }, or null when there is nothing to say.
 function gettingThere(m) {
-  if (!hasLocation(m) && !m.atOffice) {
-    if (m.travel?.departs && !m.address) return m.place ? 'Not on the map' : 'Not known yet';
-    if (m.shift) return 'You’re home';
-    if (!m.address) return m.anywhere ? 'From anywhere' : null;
-    return isLooking(m.lookup) ? null : 'Not on the map'; // while looking, wayPart says so
+  const spot = spotOf(m);
+  if (!spot) {
+    if (m.travel?.departs && !m.address) return { text: m.place ? 'Not on the map' : 'Not known yet' };
+    if (m.shift) return { text: 'You’re home' };
+    return m.address && !isLooking(m.lookup) ? { text: 'Not on the map' } : null; // while looking, wayPart says so
   }
-  const spot = m.atOffice ? officeSpot() : m;
-  if (m.place === 'Online') return 'From anywhere';
-  if (state.locationOff) return 'Location is off';
-  if (!state.me) return 'Finding you…';
-  return m.travel?.departs ? transitText(state.me, m) : travelText(state.me, spot);
+  if (m.place === 'Online') return { text: 'From anywhere' };
+  const way = wayToMission(m, { from: state.locationOff ? null : state.me });
+  const words = longWay(way);
+  const { icon: sign, by } = ROUTES.modes[way.mode] || {};
+  if (words) return { text: words, sign, canChange: way.minutes !== 0 };
+  const missing = state.locationOff ? 'location is off' : 'finding you…';
+  return { text: by ? `${capital(by)} · ${missing}` : capital(missing), sign, canChange: true };
+}
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+// That line, and under it the four ways to go: when I tap the line, and once on a trip until I've said how I get around there.
+let choosing = null; // { id, isTrip }: the mission I opened it for, and if it's for the whole trip
+let shownTravel = '';
+function travelPart(m) {
+  const line = gettingThere(m);
+  const content = !line ? html`` : !line.canChange || isDone(m.id) ? html`<p class="card-travel">${line.text}</p>` : travelChoice(m, line);
+  shownTravel = content.value;
+  return content;
+}
+function travelChoice(m, { text, sign }) {
+  const isOpen = choosing?.id === m.id;
+  const trip = tripAt(spotOf(m), m.dueDate);
+  const isAsking = !isOpen && Boolean(trip) && isTripNow(trip) && !wayForTrip(trip) && !wayForMission(m.ids);
+  const { mode } = wayToMission(m);
+  const { extra, why } = ROUTES.modes[mode] || {};
+  const option = ([name, { label, icon: mark }]) => {
+    const way = wayToMission(m, { mode: name });
+    const time = way.minutes ? timeText(way) : null;
+    return html`<button type="button" class="route-option" data-way="${name}" ${raw(isAsking ? '' : `aria-pressed="${name === mode}"`)} aria-label="${label}${time && `, ${time}`}">
+      ${svg(mark, 20, 2.2)}<span>${label}</span>${startingFrom() && html`<b>${way.minutes ? minutesText(way.minutes * 60) : '–'}</b>`}</button>`;
+  };
+  return html`
+    <button type="button" class="card-travel" data-ways="${isOpen ? 'close' : 'open'}" aria-expanded="${isOpen}" aria-label="Getting there: ${text}. Change how">
+      ${sign && svg(sign, 17, 2.3)}<span>${text}</span>${svg('back', 15, 2.8)}</button>
+    ${(isOpen || isAsking) && html`<div class="card-ways" role="group" aria-label="How to get there">
+      ${isAsking && html`<p class="card-ask">How do you get around in ${trip.place}?</p>`}
+      ${isOpen && trip && html`<div class="ways-for">${[['mission', 'This mission', !choosing.isTrip], ['trip', 'Whole trip', choosing.isTrip]].map(([name, label, isOn]) => html`<button type="button" data-ways="${name}" aria-pressed="${isOn}">${label}</button>`)}</div>`}
+      <div class="route-options">${Object.entries(ROUTES.modes).map(option)}</div>
+      ${isOpen && extra && !m.leave && html`<p class="ways-note">You leave ${extra} min earlier ${why}.</p>`}
+    </div>`}`;
+}
+const isTripNow = (trip) => trip.from <= characterDay();
+// Only when something changed, so a tap isn't lost
+function refreshTravelPart(m) {
+  const box = $('#card-travel');
+  const before = shownTravel;
+  const content = box && travelPart(m);
+  if (!box || content.value === before) return;
+  const { way, ways } = box.contains(document.activeElement) ? document.activeElement.dataset : {};
+  render(box, content);
+  if (way || ways) (box.querySelector(way ? `[data-way="${way}"]` : `[data-ways="${ways}"]`) || box.querySelector('[data-ways]') || card).focus({ preventScroll: true });
+}
+function changeWays(what) {
+  const m = find(state.selectedId);
+  if (!m) return;
+  choosing = what === 'close' ? null : { id: m.id, isTrip: what === 'trip' };
+  refreshTravelPart(m);
+}
+// The answer to the question is for the whole trip
+function chooseMyWay(mode) {
+  const m = find(state.selectedId);
+  if (!m) return;
+  const isOpen = choosing?.id === m.id;
+  chooseWay(mode, { ids: m.ids, trip: !isOpen || choosing.isTrip ? tripAt(spotOf(m), m.dueDate) : null });
+  choosing = null;
+  showMissions(); // a flight's time depends on it
+  refreshTravel();
+  measureCard();
+  showRoute(); // the card is lower now
+  (card.querySelector('[data-ways]') || card).focus({ preventScroll: true });
 }
 
 const departure = (m) => [`Departs ${m.leave.departs}`, whereIs(m) || m.place].filter(Boolean).join(' · ');
 
-// The boxes on the card, next to "Getting there"
+// The place under the buttons has the city in it already: "Musikbox, 1 Rue Exemple, 69001 Lyon"
+const saysWhere = (m) => Boolean(m.place && m.area) && m.place !== m.area && ` ${fold(m.place)} `.includes(` ${fold(m.area)} `);
+
+// The boxes on the card
 function facts(m) {
   return [['Flight', m.travel?.departs && m.travel.number], ['Destination', m.travel?.departs && m.travel.to], ['Cost', m.cost]].filter(([, value]) => value);
 }
 
 function refreshTravel() {
   const selected = find(state.selectedId);
-  const box = $('#travel');
-  if (selected && box) box.textContent = gettingThere(selected) || '';
+  if (selected) refreshTravelPart(selected);
   const leave = selected && $('#leave-at');
   if (leave) { leave.textContent = leaveLine(selected); leave.hidden = !leave.textContent; }
   refreshWay(selected);
   refreshNext();
 }
 
+// How I get to a mission, see ways.js. With `mode`: what it would be that way.
+function wayToMission(m, { mode = null, from = startingFrom() } = {}) {
+  const spot = spotOf(m);
+  return wayTo({ from, spot, mode, ids: m.ids, trip: tripAt(spot, m.dueDate), isRide: Boolean(m.travel?.departs), isFlight: Boolean(m.leave) });
+}
 // "Leave at 17:48", or for a flight when to leave home
-const minutesOf = (m) => minutesToLeave(m, { from: startingFrom(), spot: spotOf(m) });
+const minutesOf = (m) => minutesToLeave(m, { way: wayToMission(m) });
 // Without a position I'm at home, but not on a trip: then nobody knows how far it is.
 const startingFrom = () => state.me || (state.trip?.isNow ? null : homeSpot());
 const leaveLine = (m) => (m.upcoming || isDone(m.id) ? '' : m.leave ? leaveText(m) : leaveAtText(minutesOf(m)) || '');
@@ -801,6 +875,7 @@ function wayPart(m, doneLabel = 'Done') {
   const leave = leaveLine(m);
   shownWay = buttons.value;
   return html`
+    <div id="card-travel">${travelPart(m)}</div>
     ${!isDone(m.id) && html`<p class="card-leave" id="leave-at" ${raw(leave ? '' : 'hidden')}>${leave}</p>`}
     <div id="card-way" data-done="${doneLabel}">${buttons}</div>`;
 }
@@ -824,10 +899,8 @@ function wayButtons(m, doneLabel) {
     ${spot && html`<button type="button" class="next-go card-go" data-go="${m.id}">${svg('navigate', 20, 2.4)}Start GPS</button>`}
     ${canFind(m) && (m.address && isLooking(m.lookup) ? html`<p class="card-finding" role="status">Finding the place…</p>`
     : html`<button type="button" class="${isEarly(m) ? 'next-go card-go' : 'card-action quiet card-find'}" data-find="${m.id}">${svg('search', 19, 2.4)}Find the place</button>`)}
-    ${(done || spot) && html`<div class="card-pair">${done}${spot && html`<a class="card-action quiet" href="${mapsLink(spot)}" target="_blank" rel="noreferrer">Open in Maps</a>`}</div>`}`;
+    ${(done || spot) && html`<div class="card-pair">${done}${spot && html`<a class="card-action quiet" href="${mapsLink(spot, wayToMission(m).mode)}" target="_blank" rel="noreferrer">Open in Maps</a>`}</div>`}`;
 }
-
-const travelBox = (text) => text && html`<div><span>Getting there</span><strong id="travel">${text}</strong></div>`;
 
 function openCard(id) {
   if (isRiding()) return;
@@ -841,6 +914,7 @@ function openCard(id) {
   state.from = isPlace(state.selectedId) ? state.selectedId : state.selectedId === id ? state.from : null;
   const swapped = state.selectedId !== null && state.selectedId !== id;
   state.selectedId = id;
+  if (swapped) choosing = null;
   const boss = activeBoss();
   if (boss?.mission === m) { renderBossSheet(boss); showCard(swapped); return; }
   const done = isDone(id);
@@ -856,15 +930,12 @@ function openCard(id) {
     <h2 class="card-title">${m.title}</h2>
     ${m.upcoming && html`<p class="card-countdown">${countdown(m)}</p>`}
     ${m.leave && (m.upcoming || done) && html`<p class="card-countdown">${leaveText(m)}</p>`}
-    <p class="card-when ${isLate(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(m)}</p>
+    <p class="card-when ${isLate(m) && 'overdue'}">${m.leave ? departure(m) : whenWhere(saysWhere(m) ? { ...m, area: null } : m)}</p>
     ${wayPart(m)}
     ${m.via && html`<p class="card-via">${m.via}</p>`}
     ${m.heist && html`<button type="button" class="card-heist" data-act="heist">${svg('mask', 15, 2.4)}Prep for ${m.heist}</button>`}
     ${canWait(m, state.trip) && html`<p class="card-wait">This can wait until after your trip.</p>`}
-    ${(facts(m).length > 0 || gettingThere(m)) && html`<div class="card-facts">
-      ${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}
-      ${travelBox(gettingThere(m))}
-    </div>`}
+    ${facts(m).length > 0 && html`<div class="card-facts">${facts(m).map(([name, value]) => html`<div><span>${name}</span><strong>${value}</strong></div>`)}</div>`}
     ${(m.place || m.tip) && html`<div class="card-info">
       ${m.place && m.place !== whereIs(m) && html`<p class="card-place">${m.place}</p>`}
       ${m.tip && html`<p class="card-tip">${m.tip}</p>`}
@@ -1046,6 +1117,7 @@ function closeCard() {
   const hadFocus = card.contains(document.activeElement);
   state.selectedId = null;
   state.from = null;
+  choosing = null;
   card.inert = true;
   app.classList.remove('card-open');
   if (hadFocus && state.tab === 'map') $('#next .next-open')?.focus({ preventScroll: true });
@@ -1145,14 +1217,13 @@ const spotOf = (m) => (m.atOffice ? officeSpot() : hasLocation(m) ? m : null);
 
 function refreshNext({ toFirst = false } = {}) {
   const boss = activeBoss()?.mission || null;
-  const from = startingFrom();
   const { list, leaving } = leavingFirst(nextMissions(state.missions, boss), minutesOf);
   const cards = list.map((m, i) => {
     const spot = spotOf(m);
     return {
       id: m.id, title: m.title, short: shortTitle(m.title, state.trip), icon: iconOf(m), color: CATEGORIES[m.category].color, isBoss: m === boss, isLate: isLate(m), isLocked: isLocked(m), canGo: Boolean(spot),
       kicker: kickerOf(m, { isFirst: i === 0, isBoss: m === boss }), leave: m === leaving && spot ? leaveInText(minutesOf(m)) : null,
-      where: placeName(m) || (spot ? '' : CATEGORIES[m.category].label), travel: spot && from ? (m.travel?.departs ? transitText(from, spot) : travelText(from, spot)) : null,
+      where: placeName(m) || (spot ? '' : CATEGORIES[m.category].label), travel: shortWay(wayToMission(m), { isBrief: true }),
     };
   });
   renderNext({ cards, low: firstUpcoming(state.missions), isKnown: Boolean(getSettings()) && hasList(), toFirst });
@@ -1166,7 +1237,7 @@ const placeName = (m) => (m.place || m.area || '').split(',')[0];
 // The way to the one I have to leave for, if I have a route already. Not while another one is in front.
 function showTrail(m) {
   const spot = m && (!state.nextId || state.nextId === m.id) && spotOf(m);
-  const route = spot && keptRoute(spot, startingFrom());
+  const route = spot && keptRoute(spot, startingFrom(), wayToMission(m).mode);
   map?.setTrail(route ? { id: blipOf(m).id, line: route.line } : null);
 }
 function leaveNext() {
@@ -1258,10 +1329,11 @@ async function makeMission(place) {
 }
 useRoutes({
   from: () => state.me, map: () => map, make: makeMission,
+  way: (place, mode) => { const m = place.missionId && find(place.missionId); return m ? wayToMission(m, { mode, from: state.me }) : wayTo({ from: state.me, spot: place, mode, trip: tripAt(place) }); },
   locate: () => { closeRoute(); openLocationCard(); },
   settings: () => changeSettings({ at: 'map-settings' }),
   start: startTrip,
-  closed: () => { map?.recenter(); goOn(); },
+  closed: () => { map?.recenter(); refreshNext(); goOn(); }, // with the times of the routes
 });
 
 /* ---------- The GPS, see gps.js and gps-screen.js ---------- */
@@ -1553,13 +1625,15 @@ function update(options) {
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-go], [data-find], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-unbill], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-go], [data-find], [data-way], [data-ways], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-unbill], [data-close], [data-settings], #scrim');
   if (!target) return;
   const { tabBtn, open, go, find: toFind, toggle: toggleId, drop: dropId, act: action, pay: payId, unclear: clearId, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
   else if (open) openCard(open);
   else if (go) goTo(go);
   else if (toFind) findPlaceOf(toFind);
+  else if (target.dataset.way) chooseMyWay(target.dataset.way);
+  else if (target.dataset.ways) changeWays(target.dataset.ways);
   // On the map, Undo stays there for a moment. An undo in the card itself doesn't need one.
   else if (toggleId) { if (state.tab === 'map' && target.closest('#card')) finishNext(toggleId); else toggle(toggleId); }
   else if (dropId) dropCase(dropId);

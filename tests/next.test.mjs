@@ -7,6 +7,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
 const { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions, shortTitle } = await import('../js/next.js');
+const { wayTo } = await import('../js/ways.js');
 const { complete, undo } = await import('../js/store.js');
 
 const now = new Date();
@@ -48,7 +49,7 @@ test('when to leave: only today, with a time and a way there', () => {
   const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 14, 0);
   const from = { lat: 55.68, lng: 12.57 };
   const spot = { lat: 55.68 + 1.5 / 111.195, lng: 12.57 }; // 1.5 km, × 1.3 at 15 km/h: 8 min
-  const left = (more, where = { from, spot }) => minutesToLeave(mission('m', { time: '14:20', ...more }), { ...where, now: at });
+  const left = (more, where = { from, spot }) => minutesToLeave(mission('m', { time: '14:20', ...more }), { way: wayTo(where), now: at });
   assert.equal(left(), 12);
   assert.equal(left({ time: '14:05' }), -3, 'late already, but it hasn’t begun');
   for (const more of [{ time: null }, { time: '13:59' }, { dueDate: day(1) }, { overdue: true }, { shift: { from: '14:20', to: '17:00' } }]) assert.equal(left(more), null, JSON.stringify(more));

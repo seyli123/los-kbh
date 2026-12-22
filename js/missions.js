@@ -1,7 +1,7 @@
 // Where missions come from, and everything we work out about them.
 import { addDays, dayOf } from './character.js';
-import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
-import { distanceKm, transitMinutes } from './geo.js';
+import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAP, MAX_STARS, OFFICE, RIDES, ROUTES, TRAVEL, WANTED } from './config.js';
+import { distanceKm, travelMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
 import { madeHere } from './made.js';
 import { areaOf, chosenPlace, findPlace, isMissing, partsOf, placeKey, tidyAddress } from './places.js';
@@ -9,6 +9,7 @@ import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped, isPayment } from './store.js';
 import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
 import { getCached, getHome, getMine, isLive } from './sync.js';
+import { wayForMission } from './ways.js';
 
 // What we have right now: the last sync, or the demo. sync() in sync.js fetches new ones.
 export function loadMissions() {
@@ -183,7 +184,7 @@ function leaveBy(m) {
   const home = hasLocation(m) && homeSpot();
   const fromHome = Boolean(home) && distanceKm(home, m) < FLIGHT.nearHomeKm;
   const [hours, minutes] = m.time.split(':').map(Number);
-  const early = FLIGHT.airportMinutes + (fromHome ? transitMinutes(home, m) : 0);
+  const early = FLIGHT.airportMinutes + (fromHome ? toAirport(home, m) : 0);
   const total = Math.floor((hours * 60 + minutes - early) / FLIGHT.roundTo) * FLIGHT.roundTo;
   const days = Math.floor(total / 1440);
   const pad = (n) => String(n).padStart(2, '0');
@@ -194,6 +195,13 @@ function leaveBy(m) {
   const dueDate = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
   const chapter = ['heat', 'cold'].includes(m.chapter) ? m.chapter : rest < 720 ? 'morning' : rest < 1020 ? 'afternoon' : 'evening';
   return { time, chapter, ...(!m.overdue && { dueDate }), leave: { fromHome, departs: `${m.time}${days ? ` ${shortDate(m.dueDate)}` : ''}` } };
+}
+
+// By metro or train, or the way I chose for this flight. The 2 hours at the airport are room enough for the metro, but not for parking.
+function toAirport(home, m) {
+  const mode = wayForMission(m.ids);
+  const minutes = mode && travelMinutes(home, m, mode);
+  return minutes ? minutes + (mode === 'car' ? ROUTES.modes.car.extra : 0) : travelMinutes(home, m, 'transit') || 0;
 }
 
 // "Leave home by 11:50", or "At the airport by 12:30"
@@ -207,6 +215,17 @@ const allTrips = () => (isLive() ? getCached() : sampleMissions())?.trips || [];
 // The trip of a day, or null. The day I go from one to the next has two: the one that begins.
 export function tripOn(day) {
   return (day && allTrips().filter((t) => t.from <= day && t.to >= day).sort((a, b) => b.from.localeCompare(a.from))[0]) || null;
+}
+
+// The trip a place is on, or null: on that day (or today, for what is older), and not a place at home on the day I leave.
+export function tripAt(spot, day) {
+  const today = dayOf(new Date());
+  const trip = tripOn(day > today ? day : today);
+  const city = trip && spot && findPlace(`\n${trip.place}`);
+  if (!city) return trip;
+  const [south, north, west, east] = city.box;
+  const isInside = spot.lat >= south && spot.lat <= north && spot.lng >= west && spot.lng <= east;
+  return isInside || distanceKm(city, spot) < TRAVEL.tripKm ? trip : null;
 }
 
 // What to look up for the trip I'm on and the ones to come, see lookUp in places.js: only the city, so the map can open there
