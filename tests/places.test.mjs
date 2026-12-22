@@ -114,7 +114,7 @@ test('leaves a failing service alone, and stops when both fail', async () => {
   answers = { photon: 503, nominatim: 429 };
   await lookUpMissing(() => ['Nowhere 1', 'Nowhere 2'], () => assert.fail('no answer, so nothing to show'));
   assert.equal(requests.length, 2);
-  assert.equal(saved.size, 0, 'a failure is not remembered as a miss');
+  assert.equal(saved.has('missions.places.v1'), false, 'a failure is not remembered as a miss');
   assert.equal(isLooking('Nowhere 1'), false);
 });
 
@@ -122,7 +122,7 @@ test('does not save an address that is gone by the time the answer comes', async
   answers.photon = () => { current = []; return [photon('Jægersborggade', '20', '2200')]; };
   let current = [ADDRESS];
   await lookUpMissing(() => current, () => assert.fail('it is gone'));
-  assert.equal(saved.size, 0);
+  assert.equal(saved.has('missions.places.v1'), false);
 });
 
 test('forgets the oldest addresses first', async () => {

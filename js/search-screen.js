@@ -11,6 +11,8 @@ const svg = (...args) => raw(icon(...args));
 
 let hooks = {};      // { mine(), near(), from(), choose(place) }, see useSearch
 let shown = [];      // the places in the list, by their number
+let asked = {};      // what openSearch was called with
+const nearest = () => asked.near || hooks.near();
 export const isSearchOpen = () => !screen.hidden;
 
 // `mine()`: the safehouse, the office and today's missions with a place: { name, type, icon, color, area, lat, lng, missionId }.
@@ -53,19 +55,22 @@ function show({ status, places }) {
 }
 const search = createSearch({ onChange: show });
 
-// In the tap itself, because iOS only shows the keyboard then.
-export function openSearch() {
+// In the tap itself, because iOS only shows the keyboard then. To find the place of a mission: `text` is filled in, `near` is
+// where to look first, `title` is the mission's, and `choose(place)` gets the one I pick. `back` has the focus afterwards.
+export function openSearch({ text = '', near = null, title = null, choose = null, back = button } = {}) {
   if (isSearchOpen()) return;
+  asked = { near, choose, back };
   render(screen, html`
     <div class="search-bar">
       ${svg('search', 19, 2.4)}
-      <input type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="Search a place" aria-label="Search a place">
+      <input type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="${title ? 'Where is it?' : 'Search a place'}" aria-label="${title ? `Find the place of ${title}` : 'Search a place'}" value="${text}">
       <button type="button" data-search="close" aria-label="Close">${svg('close', 20, 2.4)}</button>
     </div>
     <div class="search-results"></div>`);
   screen.hidden = false;
   show({ status: 'short' });
   screen.querySelector('input').focus({ preventScroll: true });
+  if (text) search.type(text, nearest());
   fit();
 }
 export function closeSearch() {
@@ -82,10 +87,10 @@ function fit() { if (isSearchOpen() && view) screen.style.setProperty('--seen', 
 view?.addEventListener('resize', fit);
 
 render(button, svg('search', 21, 2.4));
-button.addEventListener('click', openSearch);
-screen.addEventListener('input', ({ target }) => search.type(target.value, hooks.near()));
+button.addEventListener('click', () => openSearch());
+screen.addEventListener('input', ({ target }) => search.type(target.value, nearest()));
 screen.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); button.focus({ preventScroll: true }); }
+  if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); asked.back?.focus({ preventScroll: true }); }
   if (event.key === 'Enter' && event.target.matches('input')) event.target.blur(); // the results stay, the keyboard goes
 });
 screen.addEventListener('click', (event) => {
@@ -94,7 +99,7 @@ screen.addEventListener('click', (event) => {
     const chosen = shown[Number(place)];
     if (!chosen.isMine) rememberPlace(chosen);
     closeSearch();
-    hooks.choose(chosen);
+    (asked.choose || hooks.choose)(chosen);
   } else if (action === 'clear') { clearRecent(); show({ status: 'short' }); }
   else if (action === 'close' || event.target === screen) closeSearch();
 });

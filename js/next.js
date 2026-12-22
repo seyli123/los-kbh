@@ -35,6 +35,14 @@ export function minutesToLeave(m, { from, spot, now = new Date() }) {
   return way ? left - way : null; // null is too far, and 0 is that I'm there already
 }
 
+// More than half an hour before one with a time: too early for a big Done
+export function isEarly(m, now = new Date()) {
+  if (!m.time || m.overdue) return false;
+  if (!isDueToday(m)) return Boolean(m.upcoming);
+  const [hours, minutes] = m.time.split(':').map(Number);
+  return hours * 60 + minutes - (now.getHours() * 60 + now.getMinutes()) > NEXT.doneMinutes;
+}
+
 // The one I have to leave for within half an hour goes first, also when something from this morning is still open: { list, leaving }.
 // `minutesOf(m)` is minutesToLeave.
 export function leavingFirst(list, minutesOf) {

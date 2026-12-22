@@ -128,7 +128,7 @@ in your email.
 | An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: what it became, or why it was skipped, and which missions are left in the end. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
 | A reminder or calendar event is missing | Run `explainSync`. It logs everything from the last Missions Sync and every email from today: shown, upcoming, hidden, merged or skipped, and why. The log shows your titles and senders, so don't share it |
 | "Not all images are in your Google Drive yet" | Run `checkSetup` in the script editor and allow Google Drive. Then deploy a new version, and open the app again |
-| A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete. On a trip, it only looks in and around the city in the trip's title ("In Lisbon"), and a street or a full name helps |
+| A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete. On a trip, it only looks in and around the city in the trip's title ("In Lisbon"), and a street or a full name helps. Or tap **Find the place** on its card and choose it yourself |
 | "Too many requests" | The script takes 60 a minute. Wait a minute. If it stays, look for a shortcut that keeps running |
 | The key leaked | Run `newKey`, and then `removeOldKey`. The old key stops at once, so put the new one everywhere. See "Change the key" |
 

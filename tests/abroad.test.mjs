@@ -8,8 +8,8 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
 const { cityFrom, partsAbroad } = await import('../js/abroad.js');
-const { findPlace, isMissing, lookUp, lookUpMissing, placeKey } = await import('../js/places.js');
-const { loadMissions, mapLine, tripOn } = await import('../js/missions.js');
+const { choosePlace, findPlace, forgetOldMisses, isMissing, lookUp, lookUpMissing, placeKey } = await import('../js/places.js');
+const { loadMissions, mapLine, opensAt, tripCities, tripOn } = await import('../js/missions.js');
 
 /* ---------- Made-up places. Lyon and New York are real, what is in them here isn't ---------- */
 
@@ -74,7 +74,6 @@ test('France: a street, however it is written', async () => {
   }
   assert.equal(await find('12 av. Exemple, 69001 Lyon', 'Lyon', [lyon({ street: 'Avenue Exemple', housenumber: '12' })]), '45.761 Lyon');
   assert.equal(await find('12 rue Exemple, 69001 Lyon', 'Lyon', [lyon({ street: 'Avenue Exemple', housenumber: '12' })]), 'missed', 'a street isn’t an avenue');
-  assert.equal(await find('12 rue Exemple, 69009 Lyon', 'Lyon', [lyon({ street: 'Rue Exemple', housenumber: '12' })]), 'missed', 'another postcode');
 });
 
 test('France: the parts of an address', () => {
@@ -85,6 +84,36 @@ test('France: the parts of an address', () => {
   assert.deepEqual(parts('Palais Exemple, 2e étage'), ['Palais Exemple', null, null, null, null]);
   assert.deepEqual(parts('12 rue Exemple, 69201 Lyon Cedex 01'), ['12 rue Exemple', '12', 'rue Exemple', null, null], 'a cedex isn’t where it is');
   assert.deepEqual(parts('Lyon, France'), [null, null, null, null, null]);
+});
+
+// The map has 69001 for all of it, and a business can have a postcode of its own without the word cedex
+test('France: another postcode than the map has', async () => {
+  const hall = lyon({ name: 'Hôtel de Ville de Lyon', osm_value: 'townhall', street: 'Place Exemple', housenumber: '1' });
+  const full = 'Hôtel De ville, 1 Place Camille Exemple, 69214 Lyon, France';
+  assert.equal(await find(full, 'Lyon', [hall]), '45.761 Lyon', 'the exact name, and the city');
+  assert.ok(requests.some((r) => !r.isCity && r.params.q === '1 Place Camille Exemple, lyon'), 'also asked without the postcode');
+  assert.equal(await find('Chez Kim, 1 place Exemple, 69214 Lyon', 'Lyon', [hall]), '45.761 Lyon', 'the same house, and the city');
+  assert.equal(await find('Chez Kim, 1 Place Camille Exemple, 69214 Lyon', 'Lyon', [hall]), 'missed', 'the street is only almost the same');
+  assert.equal(await find('Chez Kim, 3 place Exemple, 69214 Lyon', 'Lyon', [hall]), 'missed', 'another house');
+  assert.equal(await find('Hôtel De ville, 1 Place Camille Exemple, 69214 Lyon', 'Lyon', [{ ...hall, properties: { ...hall.properties, city: 'Villeurbanne' } }]), 'missed', 'another city');
+  assert.equal(await find('Hôtel De ville, 69214 Lyon', 'Lyon', [lyon({ name: 'Hôtel de Ville', osm_key: 'railway', osm_value: 'station' })]), 'missed', 'a stop with its name');
+});
+
+test('the postcode still chooses between two, and without a city it has to be right', async () => {
+  const two = [lyon({ name: 'Musikbox', street: 'Rue Exemple', housenumber: '12' }), lyon({ name: 'Musikbox', street: 'Rue Exemple', housenumber: '12', postcode: '69009' }, 45.79)];
+  assert.equal(await find('12 rue Exemple, 69009 Lyon', 'Lyon', two), '45.79 Lyon');
+  assert.equal(await find('12 rue Exemple, 69001 Lyon', 'Lyon', two), '45.761 Lyon');
+  assert.equal(await find('12 rue Exemple, 69005 Lyon', 'Lyon', two), 'missed', 'neither, and far apart');
+  assert.equal(await find('12 rue Exemple, 69005 Lyon', 'Lyon', [two[0]]), '45.761 Lyon');
+  const street = [newYork({ street: 'West 34th Street', housenumber: '20' })];
+  assert.equal(await find('20 W 34th St, NY 10099', 'New York', street), 'missed', 'no city in it');
+  assert.equal(await find('20 W 34th St, New York, NY 10099', 'New York', street), '40.751 New York');
+});
+
+test('not found, only asked without the postcode: the services get both', async () => {
+  photon = ({ q }) => (/\d{5}/.test(q) ? [] : [lyon({ street: 'Rue Exemple', housenumber: '12' })]);
+  const spot = await lookUp(placeKey('12 rue Exemple, 69214 Lyon', 'Lyon'));
+  assert.equal(spot.lat, 45.761);
 });
 
 /* ---------- A trip in the US ---------- */
@@ -159,10 +188,22 @@ test('an old “not found” from Denmark is asked again on a trip, and each cit
   assert.equal(requests.filter((r) => r.isCity).length, 2, 'each city once');
 });
 
+test('old “not found” answers from trips are forgotten, once', () => {
+  const later = Date.now() + 10 * 86400000;
+  const hit = { lat: 45.7, lng: 4.8 };
+  saved.set('missions.places.v1', JSON.stringify({ 'musikbox': { retryAt: later }, 'musikbox\nlyon': { retryAt: later }, 'theatre\nlyon': hit, '\nlyon': { ...hit, box: [1, 2, 3, 4] } }));
+  forgetOldMisses();
+  const left = () => Object.keys(JSON.parse(saved.get('missions.places.v1')));
+  assert.deepEqual(left(), ['musikbox', 'theatre\nlyon', '\nlyon']);
+  saved.set('missions.places.v1', JSON.stringify({ 'new\nlyon': { retryAt: later } }));
+  forgetOldMisses();
+  assert.deepEqual(left(), ['new\nlyon'], 'only once');
+});
+
 test('nobody answers: not remembered as a miss', async () => {
   photon = nominatim = 503;
   await lookUpMissing(() => [placeKey('Théâtre', 'Lyon')], () => assert.fail('no answer'));
-  assert.equal(saved.size, 0);
+  assert.equal(saved.has('missions.places.v1'), false);
 });
 
 /* ---------- Which missions ---------- */
@@ -181,6 +222,37 @@ test('only a mission on a day of the trip, and not a flight, a train or a hotel'
   const lookups = Object.fromEntries(loadMissions().map((m) => [m.id, m.lookup]));
   assert.deepEqual(lookups, { today: 'Hôtel De ville\nLyon', hotel: 'Hôtel De ville', train: 'Hôtel De ville', undated: 'Hôtel De ville', change: 'Hôtel De ville\nNew York', later: 'Hôtel De ville' });
   assert.equal(tripOn(day(5)), null);
+});
+
+const onTrip = (trips, missions = []) => {
+  saved.set('missions.settings.v1', JSON.stringify({ mode: 'live', url: 'https://script.google.com/macros/s/made-up/exec', key: 'made-up' }));
+  saved.set('missions.cache.v1', JSON.stringify({ trips, missions, upcoming: [] }));
+};
+
+test('before there is a position, the map opens on the trip’s city, and never at home', async () => {
+  const home = { lat: 55.69, lng: 12.55 };
+  const there = { lat: 45.75, lng: 4.85 };
+  onTrip([{ place: 'Lyon', from: day(-1), to: day(1) }, { place: 'Rome', from: day(5), to: day(6) }, { place: 'Aarhus', from: day(-9), to: day(-8) }]);
+  assert.deepEqual(tripCities(), ['\nLyon', '\nRome'], 'also the next one, before I leave');
+  assert.equal(opensAt(home).zoom, 4, 'not known yet: Europe');
+  await lookUpMissing(() => ['\nLyon'], () => {});
+  assert.equal(requests.length, 1, 'only the city');
+  assert.deepEqual([opensAt(home).lat, opensAt(null).lat, opensAt(home).zoom], [45.76, 45.76, 13.4]);
+  assert.equal(opensAt(there), there, 'where I was in that city');
+  onTrip([{ place: 'Lyon', from: day(1), to: day(2) }]);
+  assert.equal(opensAt(home), home, 'not on a trip today');
+  assert.equal(opensAt(null), null);
+});
+
+test('the place I chose for a mission, also under its other id', () => {
+  const mission = (id, more) => ({ id, title: id, category: 'plans', chapter: 'evening', time: '18:00', dueDate: day(0), source: 'calendar', ...more });
+  onTrip([], [mission('a', { address: 'Nowhere 1', place: 'Nowhere' }), mission('b', { aliases: ['old'] }), mission('c')]);
+  choosePlace('a', { name: 'Musikbox', area: 'Eksempelvej 1, Lyon', lat: 45.7, lng: 4.8 });
+  choosePlace('old', { name: 'Musikbox', area: 'Eksempelvej 1, Lyon', lat: 45.7, lng: 4.8 });
+  const [a, b, c] = loadMissions();
+  assert.deepEqual([a.lat, a.place, a.isChosen], [45.7, 'Nowhere', true]);
+  assert.deepEqual([b.lng, b.place, b.atHome], [4.8, 'Musikbox, Eksempelvej 1, Lyon', false]);
+  assert.deepEqual([c.lat ?? null, c.isChosen], [null, undefined]);
 });
 
 test('the line under the title of the map', () => {

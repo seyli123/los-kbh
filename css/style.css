@@ -464,10 +464,13 @@ ul { list-style: none; padding: 0; }
 .card-leave { margin-top: 8px; color: #ffd23d; font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .card-leave[hidden] { display: none; }
 .card-go { width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; border-radius: 14px; font: 400 22px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.card-find { width: 100%; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; }
+.card-finding { min-height: 48px; display: grid; place-items: center; margin-top: 11px; border: 2px dashed #5a3a6b; border-radius: 14px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .card-pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 9px; margin-top: 10px; }
 .card-pair .card-action { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 0 8px; font-size: 14px; line-height: 1.2; text-align: center; text-decoration: none; }
 .card-action.quiet { min-height: 48px; border: 2px solid #5a3a6b; background: none; color: var(--text); }
 .card-action.quiet .icon { color: var(--money); }
+.card-find.quiet .icon { color: #ff5c9d; }
 .card-open.no-map #map-view .maplibregl-marker { visibility: hidden; } /* they would be behind the title */
 @media (max-width: 350px) { .card-pair .card-action { padding: 0 4px; font-size: 13px; letter-spacing: .02em; } }
 /* On a small phone it stays under the header, and scrolls when it has more to say */

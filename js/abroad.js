@@ -21,7 +21,7 @@ const SHORT = {
 };
 const streetWords = (street) => fold(street).replace(/(\p{L})strasse(?!\p{L})/gu, '$1str').split(' ').map((w) => (Object.hasOwn(SHORT, w) ? SHORT[w] : w));
 const isStreet = (a, b) => Boolean(a && b) && streetWords(a).join('') === streetWords(b).join('');
-// "Place Cornut-Gentille" can be "Place Bernard Cornut-Gentille". Only to check a place that has the right name already.
+// "Place Exemple" can be "Place Camille Exemple". Only to check a place that has the right name already.
 const PARTICLES = ['de', 'du', 'des', 'd', 'la', 'le', 'les', 'l', 'of', 'the'];
 const OTHER_STREET = ['n', 's', 'e', 'w', 'faubourg', 'petit', 'petite', 'grand', 'grande', 'vieux', 'vieille', 'nouveau', 'nouvelle', 'old', 'new', 'upper', 'lower', 'haut', 'bas'];
 function isAlmostStreet(a, b) {
@@ -93,13 +93,14 @@ function bare(name, { names, isArea }) {
   return text.replace(/^(the|le|la|les|l|el|il|der|die|das) (?=.)/, '');
 }
 
-// { name, number, street, postcode, town, isGuess }: `town` is one that isn't the trip's city. All of them can be null.
+// { name, number, street, postcode, town, isGuess, hasCity }: `town` is one that isn't the trip's city. All of them can be null.
+// `hasCity`: the text names a city, the trip's or that town.
 // `isGuess`: the street is the name too, because "21 Club" can be a bar and "12 Broadway" can't.
 export function partsAbroad(address, place) {
   const { country } = place;
   const isNumberFirst = NUMBER_FIRST.includes(country);
   const countries = countryNames(country);
-  const wanted = { name: null, number: null, street: null, postcode: null, town: null, isGuess: false };
+  const wanted = { name: null, number: null, street: null, postcode: null, town: null, isGuess: false, hasCity: false };
   let isHere = false; // it names the trip's city
   const setTown = (town) => { if (isCityName(town, place)) isHere = true; else wanted.town = town; };
   const setStreet = (number, street, isGuess = false) => Object.assign(wanted, { number: number.replace(/\s/g, ''), street, isGuess });
@@ -142,6 +143,7 @@ export function partsAbroad(address, place) {
   }
   if (!isHere && !wanted.town && unknown) wanted.town = unknown;
   if (wanted.name && !bare(wanted.name, place)) wanted.name = null; // only the city
+  wanted.hasCity = isHere || Boolean(wanted.town);
   return wanted;
 }
 
@@ -167,7 +169,8 @@ function numbered(text, isNumberFirst) {
 
 const TOWN_HALL = /^(hotel de ville|mairie|city hall|town hall|rathaus|radhus|radhuset|ayuntamiento|municipio|comune|camara municipal|stadhuis|gemeentehuis)(?= |$)/;
 
-// Where to look: { queries: [{ text, tag }], box: [south, north, west, east] }, or null when the text is too vague to be sure.
+// Where to look: { queries: [{ text, tag }], wider: [{ text }], box: [south, north, west, east] }, or null when the text is too vague
+// to be sure. `wider` is without the postcode, for when the map has another one.
 export function plan(wanted, place) {
   if (!wanted.street && !wanted.name) return null;
   if (place.isArea && !wanted.town && !wanted.postcode) return null; // "In Italy": which city?
@@ -175,7 +178,8 @@ export function plan(wanted, place) {
   const { aroundKm } = ABROAD;
   const [dLat, dLng] = [aroundKm / 111, aroundKm / (111 * Math.max(0.2, Math.cos((place.lat * Math.PI) / 180)))];
   const box = place.isArea ? place.box : wanted.town ? [place.lat - dLat, place.lat + dLat, place.lng - dLng, place.lng + dLng] : [south - 0.01, north + 0.01, west - 0.01, east + 0.01];
-  const where = [wanted.postcode, wanted.town || (place.isArea ? null : place.names[0])].filter(Boolean).join(' ');
+  const town = wanted.town || (place.isArea ? null : place.names[0]);
+  const where = [wanted.postcode, town].filter(Boolean).join(' ');
   const name = wanted.name && bare(wanted.name, place);
   return {
     box: box.map((n) => Math.round(n * 1000) / 1000),
@@ -184,6 +188,7 @@ export function plan(wanted, place) {
       wanted.name && { text: wanted.town ? `${wanted.name}, ${wanted.town}` : wanted.name },
       name && TOWN_HALL.test(name) && { text: wanted.town || place.names[0], tag: 'amenity:townhall' },
     ].filter(Boolean),
+    wider: wanted.street && wanted.postcode && town ? [{ text: `${wanted.number} ${wanted.street}, ${town}` }] : [],
   };
 }
 
@@ -193,13 +198,16 @@ const STOP = /^(railway|highway|public_transport|aeroway):|:(parking|bus_station
 const code = (postcode) => fold(postcode).replace(/ /g, '').slice(0, 7);
 
 // `hit` is { lat, lng, country, names, street, number, postcode, city, parts, kind }
+const isSameCode = (hit, wanted) => Boolean(wanted.postcode && hit.postcode) && code(hit.postcode).startsWith(code(wanted.postcode));
+// A business in France can have a postcode of its own (a cedex), which the map doesn't know. So another one is only wrong when the text
+// names no city, or the city is another one. bestAbroad then wants the very house or name.
+const isOtherCode = (hit, wanted) => Boolean(wanted.postcode && hit.postcode) && !isSameCode(hit, wanted);
 function isInTown(hit, wanted, place) {
   if (hit.country?.toUpperCase() !== place.country) return false;
-  const isSameCode = Boolean(wanted.postcode && hit.postcode) && code(hit.postcode).startsWith(code(wanted.postcode));
-  if (wanted.postcode && hit.postcode && !isSameCode) return false;
+  if (isOtherCode(hit, wanted) && !(wanted.hasCity && hit.city)) return false;
   const towns = [hit.city, ...(hit.parts || [])].filter(Boolean).map(fold);
   if (wanted.town) return towns.includes(fold(wanted.town)) && (place.isArea || distanceKm(place, hit) <= ABROAD.aroundKm);
-  if (place.isArea) return isSameCode;
+  if (place.isArea) return isSameCode(hit, wanted);
   if (hit.city) return place.names.includes(fold(hit.city));
   const [south, north, west, east] = place.box;
   return towns.some((t) => place.names.includes(t)) || (hit.lat >= south && hit.lat <= north && hit.lng >= west && hit.lng <= east);
@@ -216,25 +224,32 @@ function nameFit(hit, wanted, place) {
   return name.includes(' ') && !STOP.test(hit.kind || '') && names.some((n) => n.startsWith(`${name} `)) ? 1 : 0;
 }
 
-// { spot, exact }, or null. `exact` is the house or the place itself, and not only its street.
+// { spot, exact, isSure }, or null. `exact` is the house or the place itself, and not only its street. `isSure`: its postcode isn't
+// another one, so there's no need to look for a better one.
 export function bestAbroad(hits, wanted, place) {
   const right = hits.map((h) => ({ ...h, lat: Number(h.lat), lng: Number(h.lng) })).filter((h) => isInTown(h, wanted, place));
-  const onStreet = wanted.street ? right.filter((h) => isStreet(h.street, wanted.street)) : [];
+  const [other, own] = [right.filter((h) => isOtherCode(h, wanted)), right.filter((h) => !isOtherCode(h, wanted))];
+  const onStreet = (list) => (wanted.street ? list.filter((h) => isStreet(h.street, wanted.street)) : []);
   const number = fold(wanted.number).replace(/ /g, '');
-  const named = right.map((h) => ({ h, fit: nameFit(h, wanted, place) * 2 - (STOP.test(h.kind || '') ? 1 : 0) })).filter(({ fit }) => fit > 0);
+  const house = (list) => onStreet(list).filter((h) => fold(h.number).replace(/ /g, '') === number);
+  const named = own.map((h) => ({ h, fit: nameFit(h, wanted, place) * 2 - (STOP.test(h.kind || '') ? 1 : 0) })).filter(({ fit }) => fit > 0);
   const best = Math.max(0, ...named.map(({ fit }) => fit));
+  const sameName = other.filter((h) => nameFit(h, wanted, place) === 2 && !STOP.test(h.kind || ''));
   const groups = [
-    [onStreet.filter((h) => fold(h.number).replace(/ /g, '') === number), true],
-    [named.filter(({ fit }) => fit === best).map(({ h }) => h), true],
-    [onStreet, false],
+    [house(own), true, true],
+    [named.filter(({ fit }) => fit === best).map(({ h }) => h), true, true],
+    // With another postcode, only when none has the right one: so the postcode still chooses between two
+    [house(own).length ? [] : house(other), true, false],
+    [named.length ? [] : sameName, true, false],
+    [onStreet(own), false, false],
   ];
-  for (const [list, exact] of groups) {
+  for (const [list, exact, isSure] of groups) {
     if (!list.length) continue;
     // Two far apart, like two shops of a chain or both ends of a long street: nobody knows which one.
     if (list.some((h) => distanceKm(h, list[0]) > ABROAD.sameSpotKm)) continue;
     const [hit] = list;
     const round = (n) => Math.round(n * 1e5) / 1e5;
-    return { spot: { lat: round(hit.lat), lng: round(hit.lng), area: hit.area || hit.city || null }, exact };
+    return { spot: { lat: round(hit.lat), lng: round(hit.lng), area: hit.area || hit.city || null }, exact, isSure };
   }
   return null;
 }

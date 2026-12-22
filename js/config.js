@@ -217,12 +217,15 @@ export const ARRIVAL = {
 // The card of the next mission, see next.js
 export const NEXT = {
   leaveMinutes: 30, // this long before I have to leave, it grows
+  doneMinutes: 30,  // until this long before it starts, Done is a quiet button on its card
 };
 
 export const MAP = {
   // Where the map opens until the phone reports a position (Nørrebro).
   fallbackCenter: [12.5535, 55.6905],
   fallbackZoom: 13.4,
+  wide: { lat: 48, lng: 9, zoom: 4 }, // on a trip to a city that isn't known yet: Europe, and not home
+  countryZoom: 5.5, // on a trip to a country
   zoom: 15,         // my neighbourhood, with the names of the streets
   meZoom: 17,       // the second tap on the recentre button
   togetherKm: 15,   // the next mission is on the first view with me, up to this far

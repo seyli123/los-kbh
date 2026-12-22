@@ -168,10 +168,11 @@ flight, a train or a hotel, is looked up as at home.
 | Names | Without accents, capitals and small words. "Hôtel de ville" is also the town hall by another name |
 | Addresses | "12 rue Exemple, 69001 Lyon" and "20 W 34th St, New York, NY 10001". "av.", "bd", "St" and "Fifth" are understood |
 | Another town | Only when the address names it, and at most 40 km away |
+| Another postcode than the map's | Fine when the text names the city and it's the same street and number, or the exact name: a business in France can have its own. The postcode chooses between two. Without a city, or with a street that is only almost the same, it has to be right |
 | Two answers more than 1 km apart | None: nobody knows which one |
 | A whole Danish address, with a number and a postcode | Also looked up in Denmark, when the city doesn't have it |
 
-Each city has its own answers on the phone, so something that wasn't found from Copenhagen is asked again on the trip.
+When nothing is found, the services are asked once more without the postcode. Each city has its own answers on the phone, so something that wasn't found from Copenhagen is asked again on the trip.
 
 ## The character
 
@@ -324,6 +325,10 @@ others are queued in the order I made them, and one that is over stays in the ar
 - **Time to leave:** from 30 minutes before I have to leave (the time minus the way there) until it starts, that mission goes
   first and its card grows, with "LEAVE IN 12 MIN". Its route is drawn when I have one already. Nothing is asked for it.
 - **A tap** on the card, or on a blip, opens the mission's own card, the same as on the Missions tab.
+- **Find the place:** on the card of a mission that nobody can find, or that has no place. It opens the search with the name filled in, and what I choose
+  is that mission's place, on this phone. Not for what is done at home, on the phone or online.
+- **Done** is a quiet button until 30 minutes before a mission with a time.
+- **Before there is a position, on a trip:** the map opens where I was in the trip's city, or on the city. Never at home.
 - **The first view, and Recentre:** me and the next mission. When it's more than 15 km away or has no place, my neighbourhood.
   A second tap on Recentre zooms in on me.
 - **The line under the title:** the date, and how many missions are left, or until when the trip is.

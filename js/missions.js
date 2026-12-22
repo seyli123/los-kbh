@@ -1,10 +1,10 @@
 // Where missions come from, and everything we work out about them.
 import { addDays, dayOf } from './character.js';
-import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
+import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
 import { madeHere } from './made.js';
-import { areaOf, findPlace, isMissing, partsOf, placeKey, tidyAddress } from './places.js';
+import { areaOf, chosenPlace, findPlace, isMissing, partsOf, placeKey, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped, isPayment } from './store.js';
 import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
@@ -143,8 +143,14 @@ function located(m) {
 const REPLY = /^(?:reply|respond|rsvp|svar)(?!\p{L})/iu;
 const isDoneAtHome = (m, category) => DONE_AT_HOME.includes(category) || (isPayment(m) && !m.heist) || REPLY.test(m.title || '');
 
+// The place I picked for it with "Find the place"
+function chosen(m) {
+  const spot = chosenPlace([m.id, ...(m.aliases || [])]);
+  return spot && { lat: spot.lat, lng: spot.lng, place: m.place || spot.name, isChosen: true };
+}
+
 function normalise(original) {
-  const m = { ...original, ...workplace(original) };
+  const m = { ...original, ...workplace(original), ...chosen(original) };
   m.lookup = lookupOf(m);
   // The same errand can come back under another id, e.g. first from an email and
   // then from the calendar. Use the id it was finished under.
@@ -201,6 +207,22 @@ const allTrips = () => (isLive() ? getCached() : sampleMissions())?.trips || [];
 // The trip of a day, or null. The day I go from one to the next has two: the one that begins.
 export function tripOn(day) {
   return (day && allTrips().filter((t) => t.from <= day && t.to >= day).sort((a, b) => b.from.localeCompare(a.from))[0]) || null;
+}
+
+// What to look up for the trip I'm on and the ones to come, see lookUp in places.js: only the city, so the map can open there
+export const tripCities = (today = dayOf(new Date())) => (isLive() ? allTrips().filter((t) => t.to >= today).map((t) => `\n${t.place}`) : []);
+
+// Where the map opens before the iPhone says where I am: { lat, lng, zoom }, or null for Copenhagen. `last` is where I was. On a trip
+// that only counts when it was there: the map never opens at home then.
+export function opensAt(last, today = dayOf(new Date())) {
+  const trip = tripOn(today);
+  if (!trip) return last;
+  const city = findPlace(`\n${trip.place}`);
+  if (!city) return MAP.wide;
+  const [south, north, west, east] = city.box;
+  const home = homeSpot();
+  const isThere = last && last.lat >= south && last.lat <= north && last.lng >= west && last.lng <= east && !(home && distanceKm(home, last) < 1);
+  return isThere ? last : { lat: city.lat, lng: city.lng, zoom: city.isArea ? MAP.countryZoom : MAP.fallbackZoom };
 }
 
 // "In Lisbon", all day: { place, label, isNow }, for the strip at the top. The first one that

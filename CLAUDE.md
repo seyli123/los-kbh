@@ -38,6 +38,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the alarm on silent | Built (20 December 2026), the owner has to test it with the silent switch on. `Code.gs` didn't change |
 | Extra: heists, big savings goals | Built (21 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and plan a heist (`SETUP.md`, "Your heists")** |
 | Extra: the wanted level, police lights, WANTED and BUSTED | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| Three fixes for trips: another postcode, the map opening at home, "Find the place" | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | The clean-up: one queue for the screens on opening, battery, speed, tests of features together | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Polish of the Character tab: the slim header, the radio row, the safehouse card, the rings in one row | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Five fixes from a screen recording: settings too wide, the safehouse menu, cancelled nights, "At home", the map's title | Built (21 December 2026), the owner has to test it. `Code.gs` didn't change |
@@ -652,6 +653,19 @@ description in the request.
 - **A stop or a car park only counts when its name is exactly the one I wrote,** and after everything else: "Hôtel de Ville" is also a metro station.
 - **Times of events are still Copenhagen's,** because the script writes them so. In another time zone "Leave at" can be off.
 
+### Three fixes for trips (22 December 2026)
+
+- **The postcode was too strict** (`bestAbroad`): a French business postcode isn't on the map. Now another one is fine with the city, and the same house or
+  the exact name (not a stop). It's only taken after the question without the postcode (`wider`), so a better one goes first.
+- **`RULES` in `js/places.js`:** raise it when the rules for a trip find more. Then what wasn't found on trips is asked again, once.
+- **Where the map opens** is `opensAt` in `js/missions.js`. The cities of the coming trips are looked up before I leave (`tripCities`). Until one is known,
+  the map shows Europe. Back in the app after 30 minutes, a position outside the trip's city is forgotten until there is a new one (`forgetOldPosition`).
+- **On a trip without a position, nothing is counted from home:** no travel time and no "Leave at" (`startingFrom`).
+- **A mission without a place never moves the map,** opened or swiped to. Before, it went to the safehouse.
+- **"Find the place"** (`findPlaceOf`, `missions.chosen.v1`) is kept by mission id on the phone, because the script has no field for it. "Change the place" is
+  under it, for a wrong choice (my call).
+- **"Cost: Unknown" is gone.** The box is only there with a cost.
+
 ### The map's buttons and small phones
 
 - **"Done" on the map gives Undo** for a moment, also from the opened card. On the Missions tab it's in the list.
@@ -1177,6 +1191,7 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 **The new bottom of the map, and places abroad:** the owner tests it. Not tried on an iPhone: swiping and pulling the card, VoiceOver, the street names in
 daylight, and the battery. An address abroad that isn't found goes in `tests/abroad.test.mjs`, as a made-up one of the same shape.
+Also not tried there: "Find the place" with the iPhone's keyboard, and opening the app after a real flight.
 
 **Map 2.0:** the owner says the GPS works (22 December 2026). Not known yet: openrouteservice with a real key
 (its answers for a wrong key come from one try with a made-up key; how a used-up quota looks is a guess from the status codes), the Wake Lock in the home screen app, the iPhone's
@@ -1406,6 +1421,9 @@ The new bottom of the map was checked in WebKit at 390×797 and 320×568, with t
 boss, 3 and 5 stars, LAY LOW, a long title, a trip, at home, the location off and rough, Reduce Motion, all the buttons, the route from memory without a new request, and a ride with
 `setGeolocation` before and after END. A script measured the overlaps, the labels and the 44 px. The faked script has to remember `done`, or it undoes everything.
 Places abroad: `tests/abroad.test.mjs` with made-up places, and once with the real Photon and Nominatim for well-known places in Lyon, Rome and New York.
+
+The three fixes for trips were checked in WebKit at 390×797 and 320×568: opening without a position, a mission without a place, looking, not found, choosing and a reload,
+the 30 minutes, and coming back after a flight. Playwright's WebKit keeps sending the old position, so replace `watchPosition` for that one.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

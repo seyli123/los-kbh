@@ -6,7 +6,7 @@ const saved = new Map();
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
-const { firstUpcoming, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions } = await import('../js/next.js');
+const { firstUpcoming, isEarly, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions } = await import('../js/next.js');
 const { complete, undo } = await import('../js/store.js');
 
 const now = new Date();
@@ -85,4 +85,10 @@ test('the small line on the card', () => {
   assert.equal(of({ time: '12:00' }, { isFirst: true, isBoss: true }), '12:00 · Today’s boss');
   assert.equal(of({ overdue: true, dueDate: day(-3), time: '12:00' }, { isBoss: true }), 'Today’s boss');
   assert.equal(of({ time: '09:00', shift: { from: '09:00', to: '17:00' } }), '09:00–17:00');
+});
+
+test('Done is quiet until half an hour before', () => {
+  const early = (more, h = 17, min = 0) => isEarly(mission('m', { time: '18:00', ...more }), new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, min));
+  assert.deepEqual([early({}), early({}, 17, 29), early({}, 17, 30), early({}, 19)], [true, true, false, false]);
+  assert.deepEqual([early({ time: null }), early({ overdue: true, dueDate: day(-1) }), early({ upcoming: true, dueDate: day(1) }, 23)], [false, false, true]);
 });

@@ -6,6 +6,8 @@ import { AREAS, LOOKUP } from './config.js';
 import { read, remove, write } from './storage.js';
 
 const PLACES_KEY = 'missions.places.v1';
+const RULES_KEY = 'missions.placesRules.v1';
+const RULES = 2; // raise it when the rules for a trip find more: what wasn't found with the old ones is asked again
 const DAY = 86400000;
 
 /* ---------- Remembered places ---------- */
@@ -27,7 +29,32 @@ function remember(address, spot) {
   write(PLACES_KEY, Object.fromEntries(all.slice(-LOOKUP.keep)));
 }
 
-export const forgetPlaces = () => remove(PLACES_KEY);
+export const forgetPlaces = () => { remove(PLACES_KEY); remove(CHOSEN_KEY); };
+
+// Once after new rules: "not found" on a trip doesn't count any more. What was found stays, and so does everything from home.
+export function forgetOldMisses() {
+  if (read(RULES_KEY) === RULES) return;
+  const places = Object.entries(read(PLACES_KEY) || {});
+  const left = places.filter(([key, spot]) => !key.includes('\n') || Number.isFinite(spot?.lat));
+  if (left.length < places.length) write(PLACES_KEY, Object.fromEntries(left));
+  write(RULES_KEY, RULES);
+}
+
+/* ---------- The place I chose for a mission myself, with "Find the place" ---------- */
+
+const CHOSEN_KEY = 'missions.chosen.v1'; // { mission id: { lat, lng, name } }
+const KEEP_CHOSEN = 100;
+
+export function choosePlace(id, { lat, lng, name, area }) {
+  const { [id]: old, ...chosen } = read(CHOSEN_KEY) || {};
+  const all = [...Object.entries(chosen), [id, { lat, lng, name: [name, area].filter(Boolean).join(', ') }]]; // newest last
+  write(CHOSEN_KEY, Object.fromEntries(all.slice(-KEEP_CHOSEN)));
+}
+// Under any of its ids: { lat, lng, name }, or null
+export function chosenPlace(ids) {
+  const chosen = read(CHOSEN_KEY);
+  return (chosen && ids.map((id) => chosen[id]).find(Boolean)) || null;
+}
 
 /* ---------- Looking up ---------- */
 
@@ -42,6 +69,7 @@ export const isMissing = (address) => read(PLACES_KEY)?.[keyOf(address)]?.retryA
 // Looks up the addresses we don't know yet, one at a time, and calls onAnswer after each.
 // getAddresses is asked again every time, because a sync can change the missions meanwhile.
 export async function lookUpMissing(getAddresses, onAnswer) {
+  forgetOldMisses();
   if (busy || navigator.onLine === false) return;
   const next = () => getAddresses().find((a) => !isKnown(read(PLACES_KEY)?.[keyOf(a)]));
   const failed = new Set(); // services to leave alone for the rest of this round
@@ -89,26 +117,28 @@ export async function lookUp(address, failed = new Set(), services = [askPhoton,
 async function lookUpAbroad(key, failed) {
   const [address, name] = key.split('\n');
   const place = await findCity(name, failed);
-  if (!place) return null;
+  if (!place || !address) return place; // only the city, for where the map opens
   const wanted = Number.isFinite(place.lat) && partsAbroad(address, place);
   const what = wanted && plan(wanted, place);
   let street = null;
   for (const ask of what ? [photonAbroad, nominatimAbroad] : []) {
     const service = ask === photonAbroad ? askPhoton : askNominatim; // the same ones, so what failed at home is left alone too
     const hits = [];
-    for (const query of what.queries) {
+    let best = null;
+    for (const query of [...what.queries, ...what.wider]) {
       if (failed.has(service) || (query.tag && ask === nominatimAbroad)) continue;
       await new Promise((resolve) => { setTimeout(resolve, LOOKUP.gapMs); });
       try {
         hits.push(...await ask(query, what.box, place));
-        const best = bestAbroad(hits, wanted, place);
-        if (best?.exact) return best.spot;
-        street ||= best?.spot;
+        best = bestAbroad(hits, wanted, place);
+        if (best?.exact && best.isSure) return best.spot;
       } catch (error) {
         console.warn('An address lookup failed', error);
         failed.add(service);
       }
     }
+    if (best?.exact) return best.spot; // with another postcode, and nothing better
+    street ||= best?.spot;
   }
   if (street) return street;
   // All of a Danish address, with its postcode: something at home, on a day I'm away

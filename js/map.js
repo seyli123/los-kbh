@@ -18,6 +18,7 @@ const LOAD_TIMEOUT = 20000;
 // The strip of map between the header and the open card, in px.
 const HEADER_HEIGHT = 91;
 const CARD_GAP = 36;
+const MIN_ZOOM = 9;
 const MIN_ROUTE_HEIGHT = 70;
 const FAR_AWAY_KM = 30;
 const POP_GAP = 45;      // ms between two blips popping in
@@ -54,8 +55,8 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     container,
     style: mapStyle,
     center: start ? [start.lng, start.lat] : MAP.fallbackCenter,
-    zoom: start ? MAP.zoom : MAP.fallbackZoom,
-    minZoom: 9,
+    zoom: start ? start.zoom ?? MAP.zoom : MAP.fallbackZoom,
+    minZoom: Math.min(MIN_ZOOM, start?.zoom ?? MIN_ZOOM),
     maxZoom: 18,
     dragRotate: false,
     pitchWithRotate: false,
@@ -169,7 +170,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     if (isClose && me) map.easeTo({ center: lngLat(me), offset: middle(covered), zoom: MAP.meZoom, duration });
     else if (from && next && hasRoom && distanceKm(from, next) <= MAP.togetherKm) {
       map.fitBounds(new maplibregl.LngLatBounds(lngLat(from), lngLat(from)).extend(lngLat(next)), { padding, maxZoom: 16, duration });
-    } else map.easeTo({ center: opensOn(), offset: middle(covered), zoom: from ? MAP.zoom : MAP.fallbackZoom, duration });
+    } else map.easeTo({ center: opensOn(), offset: middle(covered), zoom: from ? from.zoom ?? MAP.zoom : MAP.fallbackZoom, duration });
   }
   const isFree = () => !hasMoved && !selected && !goal;
 
@@ -283,6 +284,15 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       if (isFree()) frameHome();
     },
 
+    // Where to open until there is a position. The trip's city can come a moment later.
+    setStart(spot) {
+      if (start?.lat === spot?.lat && start?.lng === spot?.lng && start?.zoom === spot?.zoom) return;
+      start = spot;
+      if (me) return;
+      map.setMinZoom(Math.min(MIN_ZOOM, start?.zoom ?? MIN_ZOOM));
+      if (isFree()) frameHome();
+    },
+
     setNext(mission) {
       const isSame = next?.id === mission?.id && next?.lat === mission?.lat && next?.lng === mission?.lng;
       next = mission;
@@ -352,12 +362,22 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       else if (firstFix && !hasMoved) { frameHome(); onOpen(me); }
     },
 
+    // A position from before a journey says nothing any more
+    forgetMe() {
+      meMarker?.remove();
+      meMarker = me = null;
+      beside = '0 0';
+      hasMoved = wasCentred = isClose = false;
+      drawWaypoint();
+      if (isFree()) frameHome();
+    },
+
     // Me and the next mission. With `canZoom`, the recentre button: a second tap zooms in on me, and a third one goes back.
     recenter({ canZoom = false } = {}) {
       hasMoved = false;
       isClose = canZoom && wasCentred && !isClose && Boolean(me);
       wasCentred = canZoom;
-      onOpen(me);
+      onOpen(me || start);
       frameHome(still.matches ? 0 : 600);
     },
   };
