@@ -249,7 +249,8 @@ There is no fake money any more: missions raise your stats, and your cash only c
    is only on this phone.
 2. Press **Set your cash** and type what is on your Revolut and Danske accounts together now. Spendable is
    always both balances combined. Later, **Correct it** does the same, for example after paying with MobilePay,
-   or when the rate of a purchase abroad was a bit off.
+   or when the rate of a purchase abroad was a bit off. When Missions Revolut has sent a balance, there is a button
+   that fills in what is on Revolut, kroner and other currencies together. Add what's on Danske to it.
 3. Press **Update** next to the vault and type your savings.
 4. Press **Add your monthly payments**, or go to **Missions → Settings → Cash**. Each has a name,
    an amount, and when:
@@ -277,7 +278,10 @@ before, the Cash screen has **Enter salary**.
   purchase took the money already, so nothing comes off twice. When two missions could fit, neither clears.
 - **By a receipt in your email:** a payment confirmation or receipt from the same sender, from after you updated
   the script. It takes the amount in the email off your cash once. When the same payment also comes through Apple
-  Pay within 3 days, it counts once.
+  Pay within 3 days, it counts once. A receipt from another address (such as Stripe's) counts when the store and the
+  amount are the same.
+- **Paid before the script saw the email?** It reads your email every 30 minutes. When you paid "Fix your … payment"
+  in the meantime, the mission clears at that scan.
 
 A payment that clears gives **+3 Respect**, or **+5** when it was overdue; then it stops giving a wanted star. The
 next time you open the app, a **Payments cleared** card shows what cleared while you were away. Each one has
@@ -644,10 +648,16 @@ Good to know:
 
 #### Missions Revolut, step by step
 
-Every notification of the Revolut app goes to the script. "Paid 12,50 kr. at Shop" is a purchase: it comes off your
-spendable cash and can clear a payment mission, like one from Wallet. Everything else (money in, top-ups, offers,
-card notices) is answered with `{"ok":true,"ignored":true}` and only counted. The script never keeps the text, only
-the store, the amount, the time, and the "DKK Balance" with its time. Nobody has tried this one on a real iPhone yet.
+Every notification of the Revolut app goes to the script. These count:
+
+| The notification | What happens |
+| --- | --- |
+| "Paid 12,50 kr. at Shop", or "You spent 18,40 €" with the store as its title | A purchase: it comes off your spendable cash and can clear a payment mission, like one from Wallet |
+| "Payment updated from 2 € to 5,20 €" | The purchase of 2 € at that store, from the last 3 days, becomes 5,20 €. Only the difference comes off, or goes back when it's lower. Without that purchase, it's a new one of 5,20 € |
+
+Everything else (money in, top-ups, exchanges, transfers, declined payments, offers) is answered with
+`{"ok":true,"ignored":true}` and only counted. The script never keeps the text, only the store, the amount, the time, and
+the latest balance of each currency with its time.
 
 1. In Revolut, turn on notifications for payments, if they're off.
 2. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose **Revolut**.
@@ -675,16 +685,17 @@ shortcut, because it has your key in it. With `Hello` as `body`, the answer is `
 
 Good to know:
 
-- **The Revolut balance** from the last notification is under the spendable card on the Cash screen, like "Revolut
-  balance 345.67 kr · 19:40". It's only there to compare: spendable is Revolut and Danske together, so nothing is
-  corrected by it.
-- **Another currency** ("Paid €12.50 at …") counts in kroner, like in Missions Purchase. Such a notification often has
-  no balance in kroner; then the balance on the Cash screen stays as it was.
+- **The Revolut balances** from the last notifications are under the spendable card on the Cash screen, a line for each
+  currency: "Revolut says 346 kr · 19:40" and "Revolut says 96 € (≈ 718 kr) · 20:15". They're only there to compare:
+  spendable is Revolut and Danske together, so nothing is corrected by it. **Correct it** can fill them in for you.
+- **Another currency** ("Paid €12.50 at …") counts in kroner, like in Missions Purchase.
 - The answer has `"merged":true` when Wallet sent the same purchase already, and `"cleared"` with the store when it
   finished a payment mission.
-- In `checkSetup`: "Revolut: 2 payments this week (1 also from Wallet), 3 notifications ignored, last at 19:40".
+- In `checkSetup`: "Revolut: 2 payments this week (1 also from Wallet), 3 notifications ignored (1 with an amount), last at
+  19:40". Money in and top-ups have an amount too, so a few are normal. When purchases are missing and that number
+  grows, Revolut has a new wording. Tell Claude what it says, with another store and amount.
 - The script reads Revolut's English notifications. If yours are in another language, nothing counts: every one is
-  ignored. Tell Claude what they say.
+  ignored.
 
 #### Missions Messages, step by step
 

@@ -7,7 +7,7 @@ const saved = new Map();
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
-const { amountFrom, changesBetween, kr, overview, plainPaydays, withChanges } = await import('../js/money.js');
+const { amountFrom, balanceText, changesBetween, kr, outgoingIn, overview, plainPaydays, withChanges } = await import('../js/money.js');
 const { addSalary, getLog, getWallet, notePaid, paymentOf, setBalance, setVault, undoEntry } = await import('../js/wallet.js');
 
 const TODAY = '2026-12-14';
@@ -40,6 +40,26 @@ test('what moves on the screen when a payment turns out to be a purchase, and wh
   const after = withChanges([fix, { ...buy, bill: fix.id }], {});
   assert.deepEqual([changesBetween(before, after).deltas, changesBetween(after, before).deltas], [[300], [-300]]);
   assert.deepEqual(changesBetween(withChanges([fix], {}), after).deltas, [-300.5, 300], 'both at once');
+});
+
+test('a purchase that Revolut changed takes off the new amount, and after a balance only the difference', () => {
+  const trip = { updates: [{ at: '2026-12-04T10:00Z', more: 24 }, { at: '2026-12-06T10:00Z', more: -9 }] };
+  const list = (balanceAt, more) => [entry('set', 1000, balanceAt), entry('buy', 30, '2026-12-03T10:00', { ...trip, ...more })];
+  assert.equal(look(list('2026-12-02T10:00')).spendable, 970);
+  assert.equal(look(list('2026-12-03T12:00')).spendable, 985, 'the first 15 kr were in the balance');
+  assert.equal(look(list('2026-12-05T10:00')).spendable, 1009, 'the last change gave 9 kr back');
+  assert.equal(look(list('2026-12-07T10:00')).spendable, 1000);
+  assert.equal(look(list('2026-12-03T12:00', { undone: true })).spendable, 1000);
+  assert.equal(look(list('2026-12-05T10:00', { amount: 0 })).spendable, 1009, 'also when nothing is left of it');
+  const [, buy] = list('2026-12-02T10:00');
+  assert.equal(outgoingIn(buy, (at) => at < '2026-12-04'), 30, 'the week of the purchase has all of it');
+  // What rises from the number is only the difference
+  assert.deepEqual(changesBetween([{ ...buy, amount: 15, updates: [] }], [buy]).deltas, [-15]);
+});
+
+test('writes a balance in its own currency', () => {
+  assert.deepEqual([{ currency: 'DKK', balance: 345.67, kr: 345.67 }, { currency: 'EUR', balance: 96.3, kr: 719 }, { currency: 'PLN', balance: 1010 }].map(balanceText),
+    ['346 kr', '96 € (≈ 719 kr)', '1,010 PLN']);
 });
 
 test('the salary counts from payday, also when I enter it later', () => {

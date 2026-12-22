@@ -279,6 +279,7 @@ and `js/money.js` adds it up.
   | Within 5 days of its day, and | Then |
   | --- | --- |
   | within 1 kr, and the store has the payment's name or was confirmed for it before | once, by itself |
+  | the same, up to 14 days after its day, when the purchase cleared a mission from an email: the first try had failed | once, by itself |
   | within 1 kr, at another store | the app asks: "Was this your Bike payment?" Yes remembers the store, no keeps both |
   | paid in another currency, up to 3% (or 2 kr) apart | the app asks, also with a known store |
 
@@ -286,9 +287,15 @@ and `js/money.js` adds it up.
 - **A payment that clears itself** (`clear-<mission id>`): a mission from an email about money, cleared by an Apple
   Pay purchase at the same store (`clearByPurchase_`) or a receipt (`recordClears_`). Only a receipt that no
   purchase paid has `charge`, and only then does it come off. The script makes these; the app can only undo them.
+  A receipt from another address than the bill's needs the same store and amount (`isFrom_`). For the missions of new
+  emails, the scan also looks at the purchases since that email (`clearPaidMail_`).
 - **A purchase** comes from Wallet (Missions Purchase) or a Revolut notification (Missions Revolut). When both tell
   about one, it's one entry with Revolut's name, `via: "both"` and the other's id in `twin` (`saveBuy_`).
-- **The Revolut balance** from its last notification is a line on the Cash screen, only to compare.
+- **"Payment updated from A to B"** (Revolut, `updateBuy_`) changes the purchase of A at that store from the last 3 days, and
+  otherwise adds one of B. `amount` is then B, and `updates` has when it changed and by how much. With a balance or a salary
+  in between, only that difference counts after it (`outgoingIn` in `js/money.js`).
+- **The Revolut balances** from its last notifications are lines on the Cash screen, one per currency, only to compare.
+  "Correct it" can fill in their sum in kroner (`revolutTotal`).
 - **Undo** marks an entry and doesn't delete it.
 
 ## Heists
@@ -454,7 +461,8 @@ last day.
     in `Code.gs` for the kinds. A `buy` can have `via` (`revolut` or `both`) and `twin`. A `buy` or `clear` in another
     currency has `original`, `currency` and `rate`; `amount` is always kroner. `needsRate` is one still without a rate. A `clear` also has `mission`,
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
-    `revolut` is `{ balance, at }` from the last Revolut notification, or null.
+    `revolut` is `[{ currency, balance, at, kr }]`, the latest balance of each currency, kroner first. `kr` is what that is in
+    kroner, and isn't there without a rate. A `buy` that Revolut changed has `updates`: `[{ at, from, to, more }]`, with `more` in kroner.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
     `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
@@ -500,11 +508,12 @@ last day.
     `original` and `currency` for another currency, with `needsRate: true` and `amount: 0` while it has no rate. `isNew` is false when the same
     store, amount and minute was there already. `cleared` is the store of the payment mission it finished, if any.
   - `{ "title": "Shop", "body": "⚒ Paid 12,50 kr. at Shop\n⚠️ DKK Balance: 345,67 kr.", "time": "2026-12-14T12:30" }` is a
-    Revolut notification, at most 2,000 characters. A line with "Paid <amount> at <store>" is a purchase, with the
-    title as the store when the line has none. It returns what a purchase does, and `merged: true` when it's the same
+    Revolut notification, at most 2,000 characters. A line with "Paid <amount> at <store>" or "You spent <amount>" (with
+    or without "at <store>") is a purchase, with the title as the store when the line has none. "Payment updated from
+    <amount> to <amount>" changes the earlier one, and the answer has `updated: true`. It returns what a purchase does, and `merged: true` when it's the same
     one as a Wallet purchase (the same amount within 15 minutes with a name that fits, or within 3 minutes). Anything
-    else returns `{ ok, ignored: true }`. Another currency counts, like a purchase. "DKK Balance" is kept with its time, and the
-    GET has it in `money.revolut` as `{ balance, at }`. The body is never kept.
+    else returns `{ ok, ignored: true }`. Another currency counts, like a purchase. The balance of each currency ("EUR balance: 96,30 €") is
+    kept with its time, and the GET has them in `money.revolut`. The body is never kept.
   - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30", "app": "WhatsApp" }` is a
     message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300, `app` 30 and optional).
     `verdict` is `MISSION | type | when | where | title` with type `plans`, `errand`, `payment` or `reply`, or `NONE`,

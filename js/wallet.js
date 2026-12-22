@@ -28,9 +28,18 @@ export function getWallet() {
   return { ...wallet, ...freeAfterBills({ wallet, entries, costs, heist: getHeist(), today: today() }) };
 }
 
-// Revolut's balance from its last notification: { balance, at }, or null. Only to compare: spendable is
-// Revolut and Danske together, so nothing is corrected by it.
-export const getRevolut = () => (isLive() ? getCached()?.money?.revolut : sampleMoney().revolut) || null;
+// Revolut's latest balance of each currency, from its notifications: [{ currency, balance, at, kr }]. `kr` is what it is in
+// kroner, and isn't there without a rate. Nothing is corrected by it, because spendable is Revolut and Danske together.
+export function getRevolut() {
+  const revolut = isLive() ? getCached()?.money?.revolut : sampleMoney().revolut;
+  // An older script only has the one in kroner: { balance, at }
+  return Array.isArray(revolut) ? revolut : typeof revolut?.balance === 'number' ? [{ ...revolut, currency: 'DKK', kr: revolut.balance }] : [];
+}
+// All of them together, in kroner, for "Correct it": { amount, parts }, or null
+export function revolutTotal(revolut = getRevolut()) {
+  const parts = revolut.filter((b) => typeof b.kr === 'number');
+  return parts.length ? { amount: Math.round(parts.reduce((sum, b) => sum + b.kr, 0) * 100) / 100, parts } : null;
+}
 
 // The script is from before all this, so nothing is saved there yet.
 export const needsNewScript = () => isLive() && Boolean(getCached()) && !getCached().money;

@@ -278,6 +278,9 @@ export function sampleMoney() {
     }
   }
   // Made up, like everything here. Spendable is Revolut and Danske together, so it's less.
-  const revolut = { balance: 2841.5, at: at(5.6) };
+  const revolut = [
+    { currency: 'DKK', balance: 2841.5, at: at(5.6), kr: 2841.5 },
+    { currency: 'EUR', balance: 64.2, at: at(2.4), kr: 479 },
+  ];
   return { entries: entries.sort((a, b) => a.at.localeCompare(b.at)), costs, paydays: plainPaydays(today), revolut };
 }

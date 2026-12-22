@@ -6,11 +6,11 @@ import { CASH } from './config.js';
 import { heistCard, paydayText } from './heist-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
-import { amountFrom, amountOf, changesBetween, isMinus, kr, nameOf, originalOf, outgoing } from './money.js';
+import { amountFrom, amountOf, balanceText, changesBetween, isMinus, kr, nameOf, originalOf, outgoingIn } from './money.js';
 import { isLive } from './sync.js';
 import { skipButton } from './queue.js';
 import { title } from './titles.js';
-import { getBillAsks, getLog, getRevolut, getWallet, needsNewScript } from './wallet.js';
+import { getBillAsks, getLog, getRevolut, getWallet, needsNewScript, revolutTotal } from './wallet.js';
 
 const svg = (...args) => raw(icon(...args));
 const app = document.querySelector('#app');
@@ -137,10 +137,8 @@ const HOW = { receipt: 'Receipt email', revolut: 'Revolut match' };
 export function howCleared(entry) {
   return `${entry.late ? 'Overdue · ' : ''}${HOW[entry.via] || 'Apple Pay match'} · ${shortly(entry.at)}`;
 }
-// "Revolut balance 345.67 kr · 19:40", from its last notification
-export function revolutLine(revolut) {
-  return revolut && typeof revolut.balance === 'number' ? `Revolut balance ${kr(revolut.balance, { exact: true })} · ${shortly(revolut.at)}` : '';
-}
+// "Revolut says 96 € (≈ 718 kr) · 19:40", a line for each currency, from its last notification
+const revolutLine = (b) => `Revolut says ${balanceText(b)} · ${shortly(b.at)}`;
 // A payment mission from an email that finished by itself, see clearByPurchase_ and recordClears_ in Code.gs
 const cleared = (entry) => html`
   <li class="move">
@@ -198,7 +196,7 @@ function renderScreen(w, synced) {
           <button type="button" class="button ${!isKnown && 'primary'}" data-act="cash-balance">${isKnown ? 'Correct it' : 'Set your cash'}</button>
         </div>
       </section>
-      ${revolutLine(getRevolut()) && html`<p class="cash-bank">${revolutLine(getRevolut())}</p>`}
+      ${getRevolut().map((b) => html`<p class="cash-bank">${revolutLine(b)}</p>`)}
       <section class="cash-card vault-card">
         <span class="vault-icon" aria-hidden="true">${raw(safe(40))}</span>
         <div><h2>${title('vault', 'Vault', 'title-s')}</h2><strong data-vault></strong></div>
@@ -274,6 +272,7 @@ export const SKIPPED = Symbol('skipped'); // SKIP ALL, so it can be asked again
 export function askAmount(kind, { focus = true, value = null, canSkip = false } = {}) {
   closePrompt();
   const { title, text, button, note } = QUESTIONS[kind];
+  const offer = kind === 'balance' ? revolutTotal() : null;
   const spent = kind === 'salary' && getWallet().salaryDue ? spentSince(getWallet().last) : 0;
   render(prompt, html`
     <form class="prompt-in" novalidate>
@@ -281,6 +280,8 @@ export function askAmount(kind, { focus = true, value = null, canSkip = false } 
       <p>${text}${spent > 0 && ` The ${kr(spent)} you spent since payday comes off it.`}</p>
       <label><span>Amount in kr</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0" value="${value ?? ''}" aria-describedby="prompt-problem"></label>
       ${note && html`<label class="prompt-note"><span>${note}</span><input name="note" type="text" autocomplete="off" autocapitalize="sentences" maxlength="70"></label>`}
+      ${offer && html`<button type="button" class="button" data-offer>Fill in Revolut’s ${kr(offer.amount, { exact: true })}</button>
+      <p>${offer.parts.map(balanceText).join(' + ')}. Add what’s on Danske to it.</p>`}
       <p class="settings-problem" id="prompt-problem" role="alert"></p>
       <button class="button primary">${button}</button>
       <button type="button" class="button quiet" data-act="prompt-close">Not now</button>
@@ -289,6 +290,7 @@ export function askAmount(kind, { focus = true, value = null, canSkip = false } 
   prompt.hidden = false;
   const form = prompt.querySelector('form');
   if (focus) form.amount.focus();
+  form.querySelector('[data-offer]')?.addEventListener('click', () => { form.amount.value = String(offer.amount); form.amount.focus(); });
   return new Promise((resolve) => {
     answer = resolve;
     form.addEventListener('submit', (event) => {
@@ -310,4 +312,4 @@ export function closePrompt(amount = null) {
   answer?.(amount);
   answer = null;
 }
-const spentSince = (day) => getLog().filter((entry) => dayOf(entry.at) >= day).reduce((sum, entry) => sum + outgoing(entry), 0);
+const spentSince = (day) => getLog().reduce((sum, entry) => sum + outgoingIn(entry, (at) => dayOf(at) >= day), 0);

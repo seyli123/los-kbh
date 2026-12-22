@@ -49,6 +49,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: a purchase that is a monthly payment counts once, "Was this your Bike payment?" | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: Map 2.0: the next mission, search, routes, missions of a place, and the GPS | Built (22 December 2026). The owner says the GPS works. "Make it a mission" needs the new `Code.gs` |
 | Extra: the new bottom of the map (a small card, time to leave, round buttons), and places abroad | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: more of Revolut's notifications ("You spent", "Payment updated"), a balance per currency, "Fix your … payment" that clears in more cases | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -213,7 +214,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   15 December 2026 the other tabs show spendable too. Tapping the number opens the Cash screen (`js/cash-screen.js`).
 - **The log** ("My cash" in `Code.gs`, `js/money.js`, `js/wallet.js`): salary, purchases, monthly payments,
   savings. Each can be undone, the last one first.
-- **`Missions Purchase`** posts `{ store, amount, time }` (`savePurchase_`, `kroner_`).
+- **`Missions Purchase`** posts `{ store, amount, time }` (`savePurchase_`, `priced_`).
 - **Monthly payments** in the settings (`COSTS`): by themselves on a day, or as a mission before payday.
 - **Effects** (`js/effects.js`): the counting number, "−86 kr", PAYDAY with `sounds/register.wav`, orange at
   `CASH.low`, the dial of the safe. Off with Reduce Motion, except the colour.
@@ -266,7 +267,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   <store>" is a purchase (`PAID_AT`); the store is the title when the line has none. Anything else is answered with
   `{ ok, ignored: true }` and counted for `checkSetup` ("Revolut: ..."). Since 21 December 2026 another currency counts,
   see "Other currencies".
-- **The Revolut balance** ("DKK Balance: ...", `balanceIn_`) is kept in `bank` with its time, from any notification, and
+- **The Revolut balance** ("DKK Balance: ...", `balancesIn_`, since 22 December 2026 one per currency) is kept in `bank` with its time, from any notification, and
   shown under the spendable card on the Cash screen (`revolutLine` in `js/cash-screen.js`). Nothing is corrected by it.
 - **One purchase from Wallet and Revolut** (`saveBuy_`, `twinOf_`, `sameMerchant_`): see "Revolut" under Decisions.
 - **A clear by a Revolut payment** has `via: "revolut"`, and the app says "Revolut match".
@@ -494,6 +495,23 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **More than 5 stars' worth:** WANTED and BUSTED say how much, because clearing one then may not show.
 - **No lights during a night in the safehouse.** They would flash next to the bed.
 - **There is no sound setting in the app.** The siren follows the silent switch, like the other effects.
+
+## More of Revolut's notifications (22 December 2026)
+
+Real purchases were missing from the owner's cash, because only "Paid X at Y" counted. `README.md` and `SETUP.md` have the rules.
+
+- **"You spent X"** has to end after the amount, or go on with "at Y", the balance or an emoji. "You spent 900 kr. this week" is a summary, not a
+  purchase. `NOT_A_PAYMENT` looks for "declined", "refund", "weekly" and the like in the title and the other lines, never in the line itself.
+- **"Payment updated from A to B"** (`updateBuy_`) keeps the entry's id and time, so a retry of the first notification is still known, and the clear or
+  prep step it made changes along. `updates` is there for my balance or a salary in between: then only `more` counts.
+- **The same update twice** within 15 minutes is one. Only looked at when no purchase of A is left, so two trips a day both count.
+- **Wallet can tell A, B, or both.** Nobody knows yet what iOS does with an updated amount, so every order gives one purchase (a test has eleven).
+- **The balances** are in `bank` as `{ DKK: { balance, at }, EUR: … }`. The app also reads the `{ balance, at }` of an older script.
+- **"Correct it" can only fill in Revolut,** because the script doesn't know Danske. Every currency with a rate is in that sum, not only euros (my call).
+- **"Fix your … payment" had three gaps** (my find, for the owner's sixth point): paid between the email and the next scan (`clearPaidMail_`, only for the missions
+  of new emails, or an old purchase could clear the wrong one), a receipt from another address (`isFrom_`), and a monthly payment that was
+  declined and paid 6 to 14 days later, which came off twice (`REPAID_DAYS`).
+- **The owner's own notifications don't belong in this repo,** also not their amounts.
 
 ## The clean-up (21 December 2026)
 
@@ -1000,9 +1018,10 @@ Where these differ from the original brief, these win.
 
 - **The owner asked for it on 16 December 2026,** with real notifications as examples. Those stores and amounts don't
   belong in this repo; the tests use made-up ones ("Musikbox", "Musik").
-- **The body is never kept or logged,** only the store, amount and time of a payment, and the balance and its time. Of
+- **The body is never kept or logged,** only the store, amount and time of a payment, and the balances and their times. Of
   an ignored one only the time, to count it. A test checks the keys of `bank`.
-- **Only English, "Paid … at".** A notification in another language is ignored, not guessed.
+- **Only English:** "Paid … at", "You spent …" and "Payment updated from … to …". Another language or wording is ignored, not guessed.
+  `checkSetup` counts how many of those had an amount.
 - **Wallet and Revolut about one purchase are one entry,** as the owner asked: the same amount (±1 øre), in either
   order, within 15 minutes (`SAME_BUY_MINUTES`) when the names fit (`sameMerchant_`: `sameStore_`, or one contains the
   other without "Eu" and the like), or within 3 minutes (`SAME_BUY_ANY_NAME`) with any name. The closest one wins.
@@ -1011,8 +1030,8 @@ Where these differ from the original brief, these win.
 - **A merge can still clear a payment mission** with Revolut's name, unless that purchase cleared one already.
 - **The user lock, not the script lock,** around a purchase: both come at the same moment, and the email scan holds
   the script lock for a while. Without the lock after 10 seconds, it goes on.
-- **The balance is only shown, never used.** Spendable is Revolut and Danske together. It's in the app's format
-  ("345.67 kr"), like every other amount, not in the notification's.
+- **The balance is only shown, never used.** Spendable is Revolut and Danske together. It's in whole
+  numbers since 22 December 2026, "Revolut says 96 € (≈ 718 kr)", as the owner wrote it.
 - **A negative balance is ignored,** and 0 is kept.
 
 ### Other currencies
@@ -1021,7 +1040,6 @@ The owner asked for it on 21 December 2026, for purchases abroad. The tests use 
 
 - **Every purchase source takes any currency in `FOREIGN`** (`amountIn_`, `priced_`): Wallet, Revolut ("Paid €12.50 at",
   "Paid 12,50 € at", "Paid $8.40 at") and receipt emails (`inKroner_`). "kr" is always Danish, and "$" US dollars.
-  `kroner_` is still only kroner, for what has to be: the Revolut balance.
 - **The rate is the day's,** from frankfurter.app (the European Central Bank's), kept as `rate:EUR` with "day rate", so it's
   asked once a day per currency (`rateOf_`). Without an answer: the last rate, then 7.46 for a euro (`EURO_PEG`, the peg).
   Another currency without any rate is kept with `needsRate` and `amount: 0`, and `settleRates_` gives it one at the next
@@ -1226,6 +1244,9 @@ Also not tried there: "Find the place" with the iPhone's keyboard, and opening t
 (its answers for a wrong key come from one try with a made-up key; how a used-up quota looks is a guess from the status codes), the Wake Lock in the home screen app, the iPhone's
 heading and accuracy on a bike, the battery, iOS closing the app on the way, the keyboard over the search, and reading it in daylight.
 Later: real times for "Metro and bus" when the owner has the Rejseplanen key. Now it's an estimate.
+
+**More of Revolut's notifications:** the owner pastes `Code.gs` and deploys a new version. Not tried for real: the new wordings from the iPhone, if Wallet
+tells about an updated amount, and a real "Fix your … payment" that clears.
 
 **The second screen recording:** the owner pastes `Code.gs`, deploys a new version, and looks at the Cash screen on payday (23
 December 2026): the cut, "Free after bills", and each bill later. Not tried for real: Spotify's answers after a pause and Play from

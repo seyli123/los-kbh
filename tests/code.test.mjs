@@ -1698,8 +1698,8 @@ test('a purchase is taken off once, with the store, the amount and the time', ()
 test('reads amounts in kroner, and refuses the rest', () => {
   const { context } = server();
   for (const [text, amount] of [['86', 86], [86.5, 86.5], ['-86.50', 86.5], ['1.249', 1249], ['1,249.00', 1249], ['1.249,5', 1249.5], ['kr 86,00', 86], ['86 kr.', 86], ['DKK 1,249.00', 1249],
-    ['1 249,00 kr', 1249], ['You paid kr. 45 at Café 22', 45], ['💳 Købt for 312,50 DKK', 312.5]]) assert.equal(context.kroner_(text), amount, String(text));
-  for (const text of ['', null, 'Netto', '0', '€12.50', 'Paid $9.99 at Shop. Balance 900 kr', 'SEK 100', '99999999 kr', { a: 1 }]) assert.throws(() => context.kroner_(text), /amount/i, String(text));
+    ['1 249,00 kr', 1249], ['You paid kr. 45 at Café 22', 45], ['💳 Købt for 312,50 DKK', 312.5]]) assert.deepEqual(plain(context.priced_(text)), { amount }, String(text));
+  for (const text of ['', null, 'Netto', '0', '€0', '99999999 kr', { a: 1 }]) assert.throws(() => context.priced_(text), /amount/i, String(text));
 });
 
 test('a time that makes no sense is now', () => {
@@ -2100,17 +2100,17 @@ test('a Revolut payment is a purchase, with Danish numbers, and its balance is k
   has(revolut(s, '⚒ Paid 1.234,56 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr.'), { ok: true, store: 'Musikbox', amount: 1234.56, isNew: true });
   has(revolut(s, '⚒ Paid 1.234,56 kr. at Musikbox\n⚠️ DKK Balance: 345,67 kr.'), { isNew: false }, 'sent twice');
   has(buysOf(s)[0], { kind: 'buy', amount: 1234.56, name: 'Musikbox', via: 'revolut', at: `${TODAY}T07:50:00.000Z` });
-  assert.deepEqual(s.get().money.revolut, { balance: 345.67, at: `${TODAY}T07:50:00.000Z` });
+  assert.deepEqual(s.get().money.revolut, [{ currency: 'DKK', balance: 345.67, at: `${TODAY}T07:50:00.000Z`, kr: 345.67 }]);
   // On one line, with the line break as text, and with the store only in the title
   has(revolut(s, '⚒ Paid 3,25 kr. at Kaffebar Nord ⚠️ DKK Balance: 343,17 kr.', at('08:52')), { store: 'Kaffebar Nord', amount: 3.25 });
   has(revolut(s, '⚒ Paid 8,15 kr. at Bager Syd\\n⚠️ DKK Balance: 335,21 kr.', at('08:53')), { store: 'Bager Syd', amount: 8.15 });
   has(revolut(s, 'Paid 1.000 kr. at', at('08:54'), 'Cykelsmed'), { store: 'Cykelsmed', amount: 1000 });
-  assert.deepEqual(s.get().money.revolut, { balance: 335.21, at: `${TODAY}T07:53:00.000Z` });
+  assert.deepEqual(s.get().money.revolut, [{ currency: 'DKK', balance: 335.21, at: `${TODAY}T07:53:00.000Z`, kr: 335.21 }]);
   // An older notification doesn't replace a newer balance
   revolut(s, 'Paid 5 kr. at Kiosk\nDKK Balance: 999,00 kr.', at('08:10'));
-  assert.equal(s.get().money.revolut.balance, 335.21);
+  assert.equal(s.get().money.revolut[0].balance, 335.21);
   // Only the balance and when are kept, never the text
-  assert.deepEqual(Object.keys(s.context.load_('bank', {})).sort(), ['at', 'balance', 'ignored']);
+  assert.deepEqual(Object.keys(s.context.load_('bank', {})).sort(), ['balances', 'ignored', 'withAmount']);
   assert.doesNotMatch(JSON.stringify([...s.props]), /⚒|Paid|Balance/);
 });
 
@@ -2119,11 +2119,11 @@ test('a Revolut notification that is not a payment is ignored and counted', () =
   for (const body of ['💸 You received 500,00 kr. from Alex\nDKK Balance: 800,00 kr.', 'Top-up of 200 kr. was successful', 'Get 3 months of Premium for free',
     'Your card ending in 1234 was frozen', '']) assert.deepEqual(revolut(s, body, at('08:30'), 'Revolut'), { ok: true, ignored: true }, body);
   assert.deepEqual(buysOf(s), []);
-  has(s.get().money.revolut, { balance: 800 }, 'a balance counts from any notification');
+  has(s.get().money.revolut[0], { balance: 800 }, 'a balance counts from any notification');
   revolut(s, 'Paid 4,75 kr. at Kiosk\nDKK Balance: 0,00 kr.', at('08:40'));
-  has(s.get().money.revolut, { balance: 0 });
+  has(s.get().money.revolut[0], { balance: 0 });
   s.context.checkSetup();
-  assert.match(s.logged(), /Revolut: 1 payment this week, 5 notifications ignored, last at 08:40\. The balance is from 08:40/);
+  assert.match(s.logged(), /Revolut: 1 payment this week, 5 notifications ignored \(2 with an amount\), last at 08:40\. The balance is from 08:40/);
   assert.doesNotMatch(s.logged(), /Kiosk|Alex|Premium|800|4[.,]75/);
 });
 
@@ -2217,6 +2217,249 @@ test('a Revolut payment clears a payment mission, like one from Wallet', () => {
   has(revolut(u, 'Paid 99,00 kr. at Musik', at('08:52')), { merged: true });
   assert.equal(clearsOf(u).length, 1);
   has(clearsOf(u)[0], { via: 'purchase' });
+});
+
+test('"You spent" is a purchase too, with the store in the title or in the line', () => {
+  const s = server();
+  has(revolut(s, '🛍️ You spent 18,40 €\nEUR balance: 96,30 €', at('08:10')), { ok: true, store: 'Musikbox', amount: 137, original: 18.4, currency: 'EUR', isNew: true });
+  has(buysOf(s)[0], { kind: 'buy', amount: 137, name: 'Musikbox', via: 'revolut', original: 18.4, currency: 'EUR', rate: 7.4612 });
+  has(revolut(s, '🛍️ You spent 18,40 €\nEUR balance: 96,30 €', at('08:10')), { isNew: false }, 'sent twice');
+  for (const [body, store, amount, original] of [
+    ['You spent 45,50 kr.', 'Musikbox', 45.5],
+    ['You spent kr 1.045,50\nDKK balance: 200 kr.', 'Musikbox', 1045.5],
+    ['🛍️ You spent DKK 12 at Kiosk\nDKK balance: 188 kr.', 'Kiosk', 12],
+    ['You spent €4.20 at Café Exemple', 'Café Exemple', 31, 4.2],
+    ['You spent 4,30 € at Café Exemple EUR balance: 92,00 €', 'Café Exemple', 32, 4.3],
+    ['You’ve spent 4,40 € EUR balance: 87,60 €', 'Musikbox', 33, 4.4],
+    ['You spent 1.234,50 €\\nEUR balance: 10,00 €', 'Musikbox', 9211, 1234.5],
+    ['You spent 2\u00a0000 kr.', 'Musikbox', 2000],
+    ['You spent 22,-', 'Musikbox', 22],
+  ]) has(revolut(s, body, at('08:20')), { store, amount, isNew: true, original }, body);
+  assert.doesNotMatch(JSON.stringify([...s.props]), /spent|balance:/i);
+});
+
+test('"You spent" and Wallet are one purchase, it can wait for a rate, and it clears a payment mission', () => {
+  for (const isWalletFirst of [true, false]) {
+    const s = server();
+    const both = [() => wallet(s, 'MUSIKBOX EU', '18,40 €', at('08:50')), () => revolut(s, 'You spent 18,40 €', at('08:52'))];
+    if (!isWalletFirst) both.reverse();
+    has(both[0](), { isNew: true });
+    has(both[1](), { merged: true, isNew: false });
+    assert.equal(buysOf(s).length, 1);
+    has(buysOf(s)[0], { name: 'Musikbox', via: 'both', amount: 137 });
+  }
+  const s = server();
+  has(revolut(s, 'You spent THB 500', at('08:10'), 'Market Example'), { needsRate: true });
+  s.rates.THB = 0.19;
+  has(buysOf(s)[0], { amount: 95 });
+  const m = server({ mails: [failedMail()] });
+  m.context.refresh();
+  has(revolut(m, 'You spent 99 kr.\nDKK balance: 10 kr.', at('08:55'), 'Musik'), { cleared: 'Musik' });
+  has(m.get(), { left: 0 });
+});
+
+test('what isn’t a payment never counts, whatever it says', () => {
+  const s = server();
+  const bodies = ['You received 500 kr. from Alex\nDKK balance: 800 kr.', 'You topped up 200 kr.', 'Top-up of 20 € was successful', 'You exchanged 100 kr. to 13,40 €',
+    'You sent 200 kr. to Alex', 'Transfer of 30 € to Robin', 'Your 18,40 € payment at Musikbox was declined', 'Payment of 18,40 € at Musikbox declined. Not enough money',
+    'You spent 900 kr. this week', 'You spent 900 kr. on groceries', 'You spent 900 kr.\n20% less than last month', 'You were paid 5.000 kr. at 09:00', 'You’ve been paid 5.000 kr. at work',
+    'You spent 18,40 €\nDeclined: not enough money', 'Refund of 18,40 € from Musikbox', 'Paid 200 kr. to Alex', 'You spent a lot', 'Payment updated'];
+  for (const body of bodies) assert.deepEqual(revolut(s, body, at('08:30'), 'Musikbox'), { ok: true, ignored: true }, body);
+  for (const title of ['Payment declined', 'Your weekly summary', 'Refund']) assert.deepEqual(revolut(s, 'You spent 18,40 €', at('08:30'), title), { ok: true, ignored: true }, title);
+  assert.deepEqual(buysOf(s), []);
+  // A store can be called almost anything
+  has(revolut(s, 'You spent 18,40 €', at('08:31'), 'Weekday'), { store: 'Weekday' });
+  has(revolut(s, 'You spent 18,50 € at New Balance', at('08:31'), 'New Balance'), { store: 'New Balance' });
+});
+
+test('checkSetup counts the ignored notifications with an amount, without their text', () => {
+  const s = server();
+  revolut(s, 'You blew 18,40 € on Musikbox', at('08:10')); // a new wording
+  revolut(s, 'Something about ₺120', at('08:12'));
+  revolut(s, 'Your card was frozen\nEUR balance: 96,30 €', at('08:14'));
+  revolut(s, 'Get Premium', at('08:16'));
+  revolut(s, 'You spent 5 kr.', at('08:18'));
+  s.context.checkSetup();
+  assert.match(s.logged(), /Revolut: 1 payment this week, 4 notifications ignored \(2 with an amount\), last at 08:18\. The balance is from 08:14/);
+  assert.doesNotMatch(s.logged(), /Musikbox|blew|18[.,]4|120|96[.,]3/);
+});
+
+test('the latest balance of each currency is kept', () => {
+  const s = server();
+  s.context.save_('bank', { balance: 345.67, at: `${TODAY}T06:00:00.000Z`, ignored: [] }); // from the version before
+  has(s.get().money.revolut[0], { currency: 'DKK', balance: 345.67 });
+  revolut(s, 'You spent 18,40 €\nEUR balance: 96,30 €', at('08:10'));
+  revolut(s, 'You received £5\nGBP balance: £20', at('08:20'));
+  assert.deepEqual(s.get().money.revolut.map((b) => [b.currency, b.balance, b.kr]), [['DKK', 345.67, 345.67], ['EUR', 96.3, 719], ['GBP', 20, 171]]);
+  revolut(s, 'You spent 1 €\nEUR balance: 500 €', at('08:05'));
+  assert.equal(s.get().money.revolut[1].balance, 96.3, 'an older one');
+  revolut(s, 'You exchanged 96,30 € DKK balance: 1.000,50 kr. EUR balance: 0,00 €', at('08:30'));
+  assert.deepEqual(s.get().money.revolut.map((b) => [b.currency, b.balance, b.kr]), [['DKK', 1000.5, 1000.5], ['EUR', 0, 0], ['GBP', 20, 171]]);
+  revolut(s, 'Hello\nEUR balance: -4 €', at('08:40'));
+  assert.equal(s.get().money.revolut[1].balance, 0, 'below 0 is left out');
+  // Without a rate there is no amount in kroner
+  revolut(s, 'You received 10 PLN\nPLN balance: 10', at('08:40'));
+  assert.deepEqual(s.get().money.revolut[3], { currency: 'PLN', balance: 10, at: `${TODAY}T07:40:00.000Z` });
+});
+
+const bus = (s, body, time) => revolut(s, body, time, 'City Bus');
+
+test('"Payment updated" changes the earlier purchase, and only once', () => {
+  const s = server();
+  bus(s, '🚌 You spent 2 €\nEUR balance: 98,00 €', at('08:10'));
+  const [first] = buysOf(s);
+  has(bus(s, '🚌 Payment updated from 2 € to 5,20 €\nEUR balance: 94,80 €', at('08:40')), { ok: true, store: 'City Bus', amount: 39, original: 5.2, currency: 'EUR', isNew: false, updated: true });
+  const [buy, ...more] = buysOf(s);
+  assert.equal(more.length, 0);
+  has(buy, { id: first.id, at: first.at, amount: 39, original: 5.2, rate: 7.4612 });
+  assert.deepEqual(buy.updates, [{ at: `${TODAY}T07:40:00.000Z`, from: 2, to: 5.2, more: 24 }]);
+  assert.equal(s.get().money.revolut[0].balance, 94.8);
+  // The same ones again
+  has(bus(s, '🚌 Payment updated from 2 € to 5,20 €\nEUR balance: 94,80 €', at('08:41')), { isNew: false, amount: 39 });
+  has(bus(s, '🚌 You spent 2 €\nEUR balance: 98,00 €', at('08:10')), { isNew: false });
+  assert.deepEqual(buysOf(s), [buy]);
+  // Lower, and then to nothing: the money comes back
+  has(bus(s, 'Payment updated from €5.20 to €4', at('08:45')), { amount: 30 });
+  has(bus(s, 'Payment updated from 4 € to 0 €', at('08:50')), { amount: 0 });
+  assert.deepEqual(buysOf(s).map((m) => [m.amount, m.updates.map((u) => u.more)]), [[0, [24, -9, -30]]]);
+  // In kroner, and another trip that day
+  bus(s, 'You spent 10 kr.', at('08:20'));
+  has(bus(s, 'Payment updated from 10 kr. to 24,50 kr. DKK balance: 100 kr.', at('08:52')), { amount: 24.5 });
+  assert.equal(buysOf(s).length, 2);
+});
+
+test('an update without its purchase is a purchase of the new amount', () => {
+  const s = server();
+  has(bus(s, 'Payment updated from 2 € to 5,20 €', at('08:40')), { store: 'City Bus', amount: 39, isNew: true });
+  has(bus(s, 'Payment updated from 2 € to 5,20 €', at('08:44')), { isNew: false }, 'sent twice, 4 minutes apart');
+  assert.equal(buysOf(s).length, 1);
+  // Another store, another amount, or more than 3 days ago
+  revolut(s, 'You spent 3 €', at('08:10'), 'Kiosk');
+  bus(s, 'You spent 4 €', at('08:12'));
+  has(bus(s, 'Payment updated from 3 € to 6 €', at('08:50')), { isNew: true });
+  s.later(4 * 86400000);
+  has(bus(s, 'Payment updated from 4 € to 7 €', new Date(NOW + 4 * 86400000).toISOString()), { isNew: true });
+  assert.equal(buysOf(s).length, 5);
+  assert.deepEqual(bus(s, 'Payment updated from 9 € to 0 €', at('08:55')), { ok: true, ignored: true }, 'nothing to add');
+});
+
+test('within 3 days, and one I undid stays undone', () => {
+  const s = server();
+  bus(s, 'You spent 2 €', at('08:10'));
+  const [buy] = buysOf(s);
+  s.get({ key: KEY, money: JSON.stringify([{ id: buy.id, undone: true }]) });
+  s.later(2.9 * 86400000);
+  has(bus(s, 'Payment updated from 2 € to 5,20 €', new Date(NOW + 2.9 * 86400000).toISOString()), { isNew: false });
+  assert.deepEqual(buysOf(s).map((m) => [m.undone, m.original]), [[true, 5.2]]);
+});
+
+test('an updated purchase that Wallet also saw is one, in every order', () => {
+  const told = {
+    spent: (s) => bus(s, 'You spent 2 €', at('08:10')),
+    first: (s) => wallet(s, 'CITY BUS EU', '2,00 €', at('08:11')),
+    updated: (s) => bus(s, 'Payment updated from 2 € to 5,20 €', at('08:40')),
+    second: (s) => wallet(s, 'CITY BUS EU', '5,20 €', at('08:41')),
+  };
+  for (const order of ['spent first updated', 'first spent updated', 'spent updated first', 'first updated', 'first updated spent', 'spent updated second', 'spent second updated',
+    'updated second', 'second updated', 'spent first updated second', 'spent first second updated']) {
+    const s = server();
+    for (const name of order.split(' ')) { told[name](s); told[name](s); }
+    const counted = buysOf(s).filter((m) => !m.undone);
+    assert.deepEqual(counted.map((m) => [m.name, m.original, m.amount]), [['City Bus', 5.2, 39]], order);
+  }
+});
+
+test('an update can clear a payment mission, and changes what the purchase cleared or paid for a heist', () => {
+  const s = server({ mails: [failedMail()] });
+  s.context.refresh();
+  revolut(s, 'You spent 10 kr.', at('08:10'), 'Musik');
+  has(s.get(), { left: 1 });
+  has(revolut(s, 'Payment updated from 10 kr. to 99 kr.', at('08:40'), 'Musik'), { cleared: 'Musik' });
+  has(s.get(), { left: 0 });
+  revolut(s, 'Payment updated from 99 kr. to 98 kr.', at('08:45'), 'Musik');
+  assert.deepEqual(clearsOf(s).map((m) => [m.amount, m.charge]), [[98, undefined]]);
+  const h = server();
+  plan(h);
+  revolut(h, 'You spent 3.000 kr.', at('08:10'), 'Hotel Bellavista');
+  revolut(h, 'Payment updated from 3.000 kr. to 3.100 kr.', at('08:40'), 'Hotel Bellavista');
+  assert.deepEqual([money(h, 'prep')[0].amount, clearsOf(h)[0].amount, buysOf(h)[0].amount], [3100, 3100, 3100]);
+});
+
+/* ---------- "Fix your ... payment" ---------- */
+
+test('paid before the script read that my card was declined: the mission clears at the scan', () => {
+  const mails = [];
+  const s = server({ mails });
+  s.context.refresh();
+  revolut(s, 'You spent 99 kr.', at('08:20'), 'Musik'); // before the email, so this didn't fix it
+  mails.push(failedMail({ day: TODAY, at: '08:05' })); // 09:05 in Copenhagen
+  s.later(20 * 60000);
+  revolut(s, 'You spent 99 kr.', at('09:15'), 'Musik');
+  has(s.get(), { left: 0 });
+  s.context.refresh();
+  has(s.get(), { left: 0 });
+  assert.deepEqual(clearsOf(s).map((m) => [m.mission, m.at, m.via, m.charge]), [['mail-f', `${TODAY}T08:15:00.000Z`, 'revolut', undefined]]);
+  assert.equal(s.get().done['mail-f'].kind, 'pay');
+  // One from before the email doesn't
+  const late = server({ mails: [failedMail({ day: TODAY, at: '07:55' })] });
+  revolut(late, 'You spent 99 kr.', at('08:20'), 'Musik');
+  late.context.refresh();
+  assert.equal(late.get().missions.length, 1);
+  assert.equal(clearsOf(late).length, 0);
+});
+
+test('a purchase that was not clear stays that way when one of the two missions is finished', () => {
+  const shop = failedMail({ from: 'Musik Shop <no-reply@musikshop.example>', id: 'g', thread: 'two' });
+  const mails = [failedMail(), shop];
+  const s = server({ mails });
+  s.context.refresh();
+  assert.equal(revolut(s, 'You spent 99 kr.', at('08:55'), 'Musik').cleared, undefined);
+  s.get({ key: KEY, done: `mail-f.150.${Math.floor(NOW / 1000)}` });
+  s.later(3600000);
+  // A third one from just before that purchase, for another amount
+  mails.push(failedMail({ from: 'Musik Club <no-reply@musikclub.example>', id: 'h', thread: 'three', day: TODAY, at: '07:50', body: 'We could not charge 149 kr.' }));
+  s.context.refresh();
+  assert.equal(clearsOf(s).length, 0);
+  has(s.get(), { left: 2 });
+});
+
+test('a receipt from Stripe or another address settles it too, with the same store and amount', () => {
+  const receipt = (more) => ({ id: 'p', thread: 'two', day: TODAY, at: '09:30', from: 'Musik <receipts@stripe.example>', subject: 'Your receipt from Musik', body: 'Amount paid: 99 kr.', ...more });
+  const run = (more, isBought) => {
+    const mails = [failedMail()];
+    const s = server({ mails });
+    s.context.refresh();
+    s.later(2 * 3600000);
+    if (isBought) revolut(s, 'You spent 99 kr.', at('10:20'), 'Musik');
+    mails.push(receipt(more));
+    s.context.refresh();
+    s.context.refresh();
+    return s;
+  };
+  const s = run();
+  assert.deepEqual(clearsOf(s).map((m) => [m.mission, m.amount, m.charge]), [['mail-f', 99, true]]);
+  has(s.get(), { left: 0 });
+  assert.equal(clearsOf(run({ body: 'Amount paid: 149 kr.' })).length, 0, 'another amount');
+  assert.equal(clearsOf(run({ from: 'Netto <receipts@stripe.example>', subject: 'Your receipt from Netto' })).length, 0, 'another store');
+  // With the purchase too, it still comes off once
+  const both = run({}, true);
+  assert.deepEqual([clearsOf(both).map((m) => m.charge), buysOf(both).length], [[undefined], 1]);
+});
+
+test('a monthly payment that failed and was paid 6 days later counts once', () => {
+  const s = server({ mails: [failedMail({ day: '2026-12-14', at: '07:00' })] });
+  s.get(withCosts([{ id: 'music001', name: 'Musik', amount: 99, day: 14 }]));
+  s.context.refresh();
+  s.later(6 * 86400000);
+  s.context.refresh();
+  has(revolut(s, 'You spent 99 kr.', new Date(NOW + 6 * 86400000).toISOString(), 'Musik'), { cleared: 'Musik' });
+  assert.equal(buysOf(s)[0].bill, 'fix-music001-2026-12');
+  // Without a mission, 6 days is still too far
+  const t = server();
+  t.get(withCosts([{ id: 'music001', name: 'Musik', amount: 99, day: 14 }]));
+  t.later(6 * 86400000);
+  revolut(t, 'You spent 99 kr.', new Date(NOW + 6 * 86400000).toISOString(), 'Musik');
+  assert.equal(buysOf(t)[0].bill, undefined);
 });
 
 /* ---------- Messages: WhatsApp and other apps ---------- */
@@ -2921,7 +3164,7 @@ test('a purchase in euros, dollars or pounds comes off in whole kroner, with the
   assert.deepEqual(buyOf(revolut(s, 'Paid £3.20 at Corner Shop', at('08:50'))), { amount: 27, original: 3.2, currency: 'GBP' });
   assert.deepEqual(buyOf(wallet(s, 'Kiosk Exempel', '100 SEK', at('09:00'))), { amount: 66, original: 100, currency: 'SEK' });
   has(buysOf(s)[0], { amount: 93, name: 'Boulangerie Exemple', original: 12.5, currency: 'EUR', rate: 7.4612 });
-  assert.equal(s.get().money.revolut, null, 'a balance in euros is not the Revolut balance in kroner');
+  assert.deepEqual(s.get().money.revolut, [{ currency: 'EUR', balance: 10, at: `${TODAY}T07:30:00.000Z`, kr: 75 }]);
   assert.doesNotMatch(s.logged(), /Exemple|Example|12[.,]5/);
 });
 
@@ -2931,7 +3174,6 @@ test('kroner purchases are as before, and never ask for a rate', () => {
   assert.deepEqual(revolut(s, 'Paid 12 kr. at Kiosk\nDKK Balance: 300 kr.', at('08:20')), { ok: true, store: 'Kiosk', amount: 12, isNew: true });
   assert.deepEqual(Object.keys(buysOf(s)[0]).sort(), ['amount', 'at', 'id', 'kind', 'name']);
   assert.deepEqual(s.fetched, []);
-  assert.throws(() => s.context.kroner_('€12.50'), /not in kroner/, 'kroner_ is still only kroner');
 });
 
 test('a rate is asked once a day for each currency, and kept', () => {

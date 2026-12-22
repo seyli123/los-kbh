@@ -12,7 +12,7 @@ const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Da
 export const kr = (n, { exact = false } = {}) => `${(exact ? n : Math.round(n)).toLocaleString('en-US', Number.isInteger(n) || !exact ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace('-', '−')} kr`;
 
 // What I typed: "12.500", "12,500 kr" or "86,50". 1 or 2 digits after the last sign are øre, 3 are
-// thousands. Null when it isn't an amount. kroner_ in Code.gs does the same.
+// thousands. Null when it isn't an amount. readAmount_ in Code.gs does the same.
 export function amountFrom(text) {
   const [, number] = String(text).replace(/\s|kr\.?|dkk/gi, '').match(/^(\d+(?:[.,]\d+)*)$/) || [];
   if (!number) return null;
@@ -82,6 +82,10 @@ const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry
   : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
 // What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
 export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
+// The same, only for the times that `isIn` says yes to. Revolut can change a purchase later (updateBuy_ in Code.gs): from
+// then on, only the difference went out. With my balance or salary in between, the first amount was in that already.
+export const outgoingIn = (entry, isIn) => (isIn(entry.at) ? outgoing(entry) : entry.undone || !isSpent(entry) ? 0
+  : (entry.updates || []).filter((update) => isIn(update.at)).reduce((sum, update) => sum + update.more, 0));
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show, except what is free after the bills: that's in coming.js. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
@@ -91,7 +95,7 @@ export function overview({ entries, costs = [], paydays }, today) {
   // One that came early has no `from`, and counts from when I enter it.
   const start = active.findLast(isReset);
   const since = start && (start.from ? startOf(start.from) : start.at);
-  const spendable = start ? active.filter((entry) => entry.at >= since).reduce((sum, entry) => sum + effect(entry), start.amount) : null;
+  const spendable = start ? active.reduce((sum, entry) => sum + (entry.at >= since ? effect(entry) : -outgoingIn(entry, (at) => at >= since)), start.amount) : null;
 
   const days = paydays?.some((day) => day > today) ? paydays : plainPaydays(today);
   const has = (payday) => active.some((entry) => entry.kind === 'salary' && (entry.from || dayOf(entry.at)) >= addDays(payday, -CASH.earlyDays));
@@ -153,8 +157,8 @@ export function changesBetween(before, now) {
   const [old, current] = [on(before), on(now)];
   const worth = (entry) => (entry.kind === 'salary' ? entry.amount : effect(entry));
   const added = [...current.values()].filter((entry) => !old.has(entry.id));
-  // A monthly payment that turned out to be a purchase, or not to be one after all
-  const changed = [...current.values()].filter((entry) => entry.kind === 'fix' && old.has(entry.id));
+  // A monthly payment that turned out to be a purchase, or not to be one after all, and a purchase with another amount
+  const changed = [...current.values()].filter((entry) => ['fix', 'buy'].includes(entry.kind) && old.has(entry.id));
   const removed = [...old.values()].filter((entry) => !current.has(entry.id) && entry.kind !== 'salary' && now.some((e) => e.id === entry.id));
   return {
     deltas: [...added.map(worth), ...removed.map((entry) => -worth(entry)), ...changed.map((entry) => worth(entry) - worth(old.get(entry.id)))].filter(Boolean),
@@ -178,5 +182,9 @@ export function originalOf(entry) {
   const n = entry.original.toLocaleString('en-US', Number.isInteger(entry.original) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return SIGNS[entry.currency] ? `${SIGNS[entry.currency]}${n}` : `${n} ${entry.currency}`;
 }
+// A balance there, in whole numbers: "96 €"
+const inCurrency = (n, currency) => (currency === 'DKK' ? kr(n) : `${Math.round(n).toLocaleString('en-US')} ${SIGNS[currency] || currency}`);
+// "346 kr", or "96 € (≈ 718 kr)". `kr` is what the script made of it, and isn't there without a rate
+export const balanceText = (b) => `${inCurrency(b.balance, b.currency)}${b.currency !== 'DKK' && typeof b.kr === 'number' ? ` (≈ ${kr(b.kr)})` : ''}`;
 // Whether it's money going out, for the red
 export const isMinus = (entry) => effect(entry) < 0 || entry.kind === 'clear';

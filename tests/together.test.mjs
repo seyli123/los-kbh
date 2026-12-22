@@ -17,7 +17,7 @@ const { bossDay, bossNow, pardonOf } = await import('../js/boss.js');
 const { loadBoss, loadLog, loadMissions, wantedLevel } = await import('../js/missions.js');
 const { heat } = await import('../js/wanted.js');
 const { lastWeek, mondayOf, recapOf, starsOf } = await import('../js/recap.js');
-const { addSalary, addToTake, correctTake, cutOnPayday, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, notePrep, needsCorrectionScript, notePaid, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
+const { addSalary, addToTake, correctTake, cutOnPayday, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getRevolut, getWallet, noteBill, notePrep, needsCorrectionScript, notePaid, revolutTotal, setBalance, stepOf, takeDifference, undoEntry } = await import('../js/wallet.js');
 const { prepId } = await import('../js/heist.js');
 const { allDone, complete, openGame, undo } = await import('../js/store.js');
 const { connect, getCached, getSlept, noteChange, noteHeist, setDecisions, setMine, getDecisions, sync } = await import('../js/sync.js');
@@ -382,6 +382,32 @@ test('two payments of the same amount are one question, and two purchases can’
   await w.sync();
   w.s.get({ key: KEY, money: JSON.stringify([{ ...kiosk, bill: 'fix-bike01-2026-12' }]) });
   assert.deepEqual(w.s.get().money.entries.filter((e) => e.bill).map((e) => e.name), ['Cykelhuset']);
+});
+
+test('a purchase that Revolut changes later comes off once, also with my balance in between', async () => {
+  const update = async (w, day, time, from, to) => { w.at(day, time); w.s.post({ title: 'City Bus', body: `🚌 Payment updated from ${from} to ${to}\nEUR balance: 90 €`, time: `${day}T${time}:00+01:00` }); await w.sync(); };
+  const w = await withBills({}, []);
+  await w.revolut('2026-12-15', '10:00', 'City Bus', '€2');
+  assert.equal(cash()[0], 4985);
+  await update(w, '2026-12-15', '12:00', '2 €', '5,20 €');
+  assert.equal(cash()[0], 4961);
+  assert.equal(spentThisWeek(), 39);
+  await w.revolut('2026-12-16', '10:00', 'City Bus', '€2');
+  w.at('2026-12-16', '11:00');
+  setBalance(3000); // the 2 € were gone already
+  await w.sync();
+  await update(w, '2026-12-17', '12:00', '2 €', '5,20 €');
+  assert.equal(cash()[0], 2976);
+  await update(w, '2026-12-17', '13:00', '5,20 €', '1 €');
+  assert.equal(cash()[0], 3008, '7 of the first 15 kr came back');
+  assert.deepEqual(getRevolut().map((b) => [b.currency, b.balance, b.kr]), [['EUR', 90, 672]]);
+  assert.equal(revolutTotal().amount, 672);
+});
+
+test('Revolut’s balances together, also from an older script', () => {
+  assert.equal(revolutTotal([]), null);
+  assert.equal(revolutTotal([{ currency: 'PLN', balance: 5 }]), null);
+  assert.equal(revolutTotal([{ currency: 'DKK', balance: 345.67, kr: 345.67 }, { currency: 'EUR', balance: 96.3, kr: 719 }, { currency: 'PLN', balance: 5 }]).amount, 1064.67);
 });
 
 test('Wallet and Revolut about one purchase, and one in euros, still count once', async () => {

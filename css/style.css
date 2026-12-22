@@ -731,6 +731,7 @@ button.spend:active { opacity: .75; }
 .payday-line { margin-top: 12px; font-weight: 600; }
 .cash-line { margin-top: 8px; color: var(--muted); font-size: 14px; }
 .cash-bank { margin: 8px 16px 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cash-bank + .cash-bank { margin-top: 2px; }
 .cash-bank + .cash-card { margin-top: 10px; }
 .cash-buttons { display: flex; gap: 8px; margin-top: 14px; }
 .cash-card .button { min-height: 44px; padding: 0 16px; font-size: 14px; }
