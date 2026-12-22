@@ -12,6 +12,7 @@ import { hasImages, imageOf, isAllSent, removeImage, setImage } from './images.j
 import { homeLookup, homeSpot, officeLookup, officeSpot } from './missions.js';
 import { amountFrom, kr } from './money.js';
 import { MOST_STATIONS, addStation, forgetRadio, getStations, moveUp, removeStation, renameStation, setStations, startRadio } from './radio.js';
+import { routeKey, setRouteKey } from './routing.js';
 import { clientId, getPlaylists, isClientId, isConnected, startLogin } from './spotify.js';
 import { isLooking, isMissing } from './places.js';
 import { ago } from './status.js';
@@ -231,6 +232,15 @@ function loadPlaylists(form) {
 /* ---------- The safehouse: the sleep recorder ---------- */
 
 const option = (value, label, now) => html`<option value="${value}" ${raw(String(value) === String(now) ? 'selected' : '')}>${label}</option>`;
+function mapSection() {
+  return html`<fieldset class="settings-costs map-settings" id="map-settings">
+    <legend>Map</legend>
+    <label>openrouteservice key
+      <input name="routeKey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="400" data-radio-input placeholder="For routes and the GPS">
+      <span class="settings-hint" data-route-says role="status">Free, from account.heigit.org, see SETUP.md. Saved on this phone only.</span>
+    </label>
+  </fieldset>`;
+}
 function safehouseSection() {
   const c = getChoices();
   return html`<fieldset class="settings-costs safehouse-settings" id="safehouse-settings">
@@ -364,6 +374,7 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
         <p class="settings-hint">Your name as lettering, on the Character tab instead of the text. A see-through PNG works best. You can also put it in the “Missions images” folder of your Google Drive as name.png.</p>
         <p class="settings-hint" data-images role="status">${driveStatus()}</p>
       </fieldset>`}
+      ${!firstRun && mapSection()}
       ${!firstRun && radioSection()}
       ${!firstRun && safehouseSection()}
       <p class="settings-problem" role="alert"></p>
@@ -375,6 +386,13 @@ export function openSettings({ firstRun = false, at = null, says = '' } = {}) {
 
   const form = screen.querySelector('form');
   form.key.value = saved?.key || ''; // not in the HTML above
+  if (form.routeKey) {
+    form.routeKey.value = routeKey();
+    form.routeKey.addEventListener('input', () => { // at once, also without Save
+      setRouteKey(form.routeKey.value);
+      form.querySelector('[data-route-says]').textContent = routeKey() ? 'Saved on this phone only.' : 'No key. Get a free one at account.heigit.org, see SETUP.md.';
+    });
+  }
   const problem = screen.querySelector('.settings-problem');
   screen.hidden = false;
   screen.scrollTop = 0;

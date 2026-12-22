@@ -20,7 +20,7 @@ import { createMap } from './map.js';
 import { firstUpcoming, leaveInText, minutesToLeave, nextMissions } from './next.js';
 import { hideUndo, offerUndo, renderNext, useNextCard } from './next-card.js';
 import { isMakeOpen, askMission, closeMake } from './made-screen.js';
-import { closeRoute, isRouteOpen, openRoute, redrawRoute, useRoutes } from './route-screen.js';
+import { closeRoute, isRouteOpen, openRoute, redrawRoute, retryRoute, useRoutes } from './route-screen.js';
 import { closeSearch, isSearchOpen, placeOf, useSearch } from './search-screen.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
@@ -912,7 +912,7 @@ function explainLocation() {
     </div>
     <h2 class="card-title">Finish missions by being there</h2>
     <p class="card-tip">With your location, the app shows you on the map. When you come within ${ARRIVAL.nearM} m of one of today’s missions, it completes by itself, and you can undo that.</p>
-    <p class="card-tip">Your location is only compared on this phone. It isn’t sent to your script.</p>
+    <p class="card-tip">Your script never gets your location. The place search only gets it to about a kilometre, and openrouteservice gets where a route begins.</p>
     <button type="button" class="card-action" data-act="locate">Use my location</button>
     <button type="button" class="card-drop" data-close>Not now</button>`);
   showCard();
@@ -1173,6 +1173,7 @@ async function makeMission(place) {
 useRoutes({
   from: () => state.me, map: () => map, make: makeMission,
   locate: () => { closeRoute(); openLocationCard(); },
+  settings: () => changeSettings({ at: 'map-settings' }),
   closed: () => { hideBanner(); map?.recenter(); goOn(); },
 });
 
@@ -1344,6 +1345,7 @@ async function syncNow() {
 async function changeSettings(options) {
   const changed = await openSettings(options);
   startRadio(); // Spotify, or its stations, may have changed
+  retryRoute(); // with the key for the routes
   if (!changed) return;
   closeCard();
   if (!getSettings()?.url) await forgetImages(); // I forgot the connection

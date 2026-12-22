@@ -1,6 +1,6 @@
-// The demo's ready-made route, so I can try the GPS without a key: from its safehouse to its haircut. `stop` is the same by bike, with the parcel on the way. Both places are made up, the
-// streets between them are real. Each step is [type, index in the line, street], with openrouteservice's types.
-// Data © OpenStreetMap contributors.
+// The demo's ready-made route, so I can try the GPS without a key: from its safehouse to its haircut. `stop` is the same by bike,
+// with the parcel on the way. Both places are made up, the streets between them are real. Each step is [type, index in the line,
+// street], with openrouteservice's types. Data © OpenStreetMap contributors.
 export const DEMO_ROUTES = {
   bike: {
     meters: 1115, seconds: 405,

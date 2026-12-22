@@ -46,7 +46,8 @@ test('the chip on the map', () => {
   assert.deepEqual([text(), text(mission('a', 340)), text(mission('a', 2149))], ['GPS on', 'GPS on · 340 m away', 'GPS on · 2.1 km away']);
 });
 
-test('my position stays on the phone: nothing that uses the internet knows it', () => {
+// The search and the routes are given a place by whoever calls them, and search.js rounds it: tests/search.test.mjs and routes.test.mjs
+test('nothing that uses the internet knows my position by itself', () => {
   const root = new URL('../js/', import.meta.url);
   for (const file of readdirSync(root)) {
     const code = readFileSync(new URL(file, root), 'utf8');

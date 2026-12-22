@@ -15,11 +15,17 @@ const svg = (...args) => raw(icon(...args));
 // use in asking for the others.
 const PROBLEMS = {
   'no-location': { title: 'Where are you?', text: 'A route starts where you are, so the app needs your location.', action: 'locate', label: 'Use my location' },
-  'no-key': { title: 'No route yet', text: 'Routes in the app are on their way. Maps can take you there.' },
+  'no-key': { title: 'Routes need a free key', text: 'Make an account at openrouteservice, copy the key, and paste it in Settings → Map.', link: ['https://account.heigit.org/signup', 'Get a key'], action: 'settings', label: 'Open settings' },
+  key: { title: 'The key doesn’t work', text: 'openrouteservice refused it. Copy it again from your account, and paste it in Settings → Map.', action: 'settings', label: 'Open settings' },
+  quota: { title: 'Today’s free routes are used up', text: 'You get new ones within a day. Until then, Maps can take you there.' },
+  busy: { title: 'Too many routes at once', text: 'Wait a minute, and try again.', action: 'retry', label: 'Try again' },
+  offline: { title: 'No connection', text: 'A new route needs the internet.', action: 'retry', label: 'Try again' },
+  server: { title: 'openrouteservice isn’t answering', text: 'Try again in a moment, or open it in Maps.', action: 'retry', label: 'Try again' },
   none: { title: 'No route found', text: 'Try another way to go, or open it in Maps.', isOnlyThis: true },
+  far: { title: 'Too far for one route', text: 'Try another way to go, or open it in Maps.', isOnlyThis: true },
 };
 
-let hooks = {};   // { from(), map, make(place), locate(), closed() }
+let hooks = {};   // { from(), map(), make(place), locate(), settings(), closed() }
 let place = null; // where it goes: { name, area, lat, lng, missionId, isMine, icon, color }
 let mode = 'bike';
 let found = {};   // mode -> { route } or { problem }
@@ -100,12 +106,14 @@ function draw() {
   render(sheet, html`
     <div class="route-top">
       <span class="disc" style="--color:${place.color}">${svg(place.icon, 17, 2.4)}</span>
-      <div class="route-where"><h2>${place.name}</h2><p>${[place.area, from && `${distanceText(distanceKm(from, place) * 1000)} away`].filter(Boolean).join(' · ')}</p></div>
+      <div class="route-where"><h2>${place.name}</h2><p>${[from && `${distanceText(distanceKm(from, place) * 1000)} away`, place.area].filter(Boolean).join(' · ')}</p></div>
       <button type="button" class="card-close" data-route="close" aria-label="Close">${svg('close', 19, 2.4)}</button>
     </div>
     <div class="route-options" role="group" aria-label="How to get there">${Object.entries(ROUTES.modes).map(option)}</div>
     ${trouble ? html`<div class="route-problem" role="status"><b>${trouble.title}</b><span>${trouble.text}</span>
-        ${trouble.action && html`<button type="button" data-route="${trouble.action}">${trouble.label}</button>`}</div>`
+        ${(trouble.action || trouble.link) && html`<p>
+          ${trouble.link && html`<a href="${trouble.link[0]}" target="_blank" rel="noreferrer">${trouble.link[1]}</a>`}
+          ${trouble.action && html`<button type="button" data-route="${trouble.action}">${trouble.label}</button>`}</p>`}</div>`
       : html`<p class="route-line">${route ? html`<b>${distanceText(route.meters)}</b> · arrive <b>${arrivalTime(route.seconds)}</b>${note && ` · ${note}`}` : 'Finding a route…'}</p>`}
     <div class="route-more">
       <a href="${mapsLink(place)}" target="_blank" rel="noreferrer">Open in Maps</a>
@@ -119,6 +127,13 @@ function drawMap() {
   hooks.map()?.showRoute({ line: route?.line || null, to: place, covered: sheet.offsetHeight + 10, from: hooks.from() });
   app.style.setProperty('--sheet', `${sheet.offsetHeight}px`);
 }
+// After what went wrong, or with a key
+export function retryRoute() {
+  if (!isRouteOpen()) return;
+  for (const name of Object.keys(found)) if (found[name].problem) delete found[name];
+  draw();
+  load();
+}
 // The map came later, or the sheet changed its height
 export const redrawRoute = () => { if (isRouteOpen()) drawMap(); };
 
@@ -128,5 +143,7 @@ sheet.addEventListener('click', (event) => {
   else if (action === 'close') closeRoute();
   else if (action === 'make') hooks.make(place);
   else if (action === 'locate') hooks.locate();
+  else if (action === 'settings') hooks.settings();
+  else if (action === 'retry') retryRoute();
 });
 swipeDown(sheet, closeRoute);

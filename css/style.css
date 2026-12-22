@@ -1958,6 +1958,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
 }
 .route-where p { overflow: hidden; color: var(--muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.route-problem p { display: flex; flex-wrap: wrap; gap: 0 22px; }
 /* As many columns as there are ways to go. A fourth fits on the smallest phone. */
 .route-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
 .route-option { min-height: 78px; display: grid; justify-items: center; align-content: center; gap: 1px; border: 2px solid #3b2450; border-radius: 14px; background: #1f1230; color: var(--muted); font-size: 12px; font-weight: 600; }
