@@ -7,7 +7,7 @@
 /* FILES */
 const FILES = {
   './': 'sha256-o21+d0Z1cVZqaJ6HGtzYf5i+kcd0T3DrUfayoFbQu4Q=',
-  'css/style.css': 'sha256-vOwCOVyNR22ZogJyI8YRg5H/sbPBmr5Eg0YFRUq4M00=',
+  'css/style.css': 'sha256-f1WJEAT4lHPoZJGPkOvjluADM/eflOqWhTZRkYFUuto=',
   'js/abroad.js': 'sha256-uWDegEGLduZ5T34Ol5TIMtvQdfFWo1qGbue+KR19G40=',
   'js/app.js': 'sha256-6rFiyodmfaZ10HfhWLFimmZIaL45sPYMcStBn/aTzpY=',
   'js/arrival.js': 'sha256-RLhuOAlWrWzhLiGXRvG2Ad3jrdkTlMJmMU8deImLvq4=',
@@ -67,7 +67,7 @@ const FILES = {
   'js/settings-me.js': 'sha256-WxCyFm3HI+PKg5WuvRjuKe9lfhkaSa4NQLiolsDhtSI=',
   'js/settings-menu.js': 'sha256-mDhdz1umejJ223HHZ8EC86N+fNf8aWdymDd59/dNKYo=',
   'js/settings-parts.js': 'sha256-UWmbVsKuU58zVvmjcH80swI1vL6xFcG4kwuHSG/eoaw=',
-  'js/settings-radio.js': 'sha256-fvovMnTg+l70AG5nZK4YjYEX4SoOUPZsci1d4hbUCJA=',
+  'js/settings-radio.js': 'sha256-AVCT6Reh3Hq7aqsjSieKvO+50md59XYwRA8ZrIYLV0o=',
   'js/settings-safehouse.js': 'sha256-zEFUOFEPkUQgpQbm5l2VoPtscN5yqCK21Wb42qEovjQ=',
   'js/settings-screen.js': 'sha256-ap4qf9PbRxjMlkxyOcmgN7G2HkspaY6iAzobb+r/KEU=',
   'js/silhouettes.js': 'sha256-jp4M943qFzXpceCeAeU5IKjhReIzwoKItQkQ9NzF+G0=',

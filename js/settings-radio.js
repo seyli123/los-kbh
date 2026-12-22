@@ -17,8 +17,9 @@ const stationRow = (station, i) => html`<li class="station-row" data-station="${
            aria-label="Station ${i + 1}, the name for ${station.playlist}" value="${station.name}">
     <button type="button" class="hear-only" data-move="up" aria-label="Move ${station.name} up">↑</button>
     <button type="button" class="hear-only" data-move="down" aria-label="Move ${station.name} down">↓</button>
-    <button type="button" data-station-remove aria-label="Remove ${station.name}">${svg('close', 16, 2.4)}</button>
+    <button type="button" class="hear-only" data-station-remove aria-label="Remove ${station.name}">Remove</button>
     <span class="station-grip" data-grip aria-hidden="true">${svg('grip', 22, 2.2)}</span>
+    <button type="button" class="station-remove" data-station-remove tabindex="-1" aria-hidden="true">Remove</button>
   </div>
 </li>`;
 const stationRows = () => { const list = getStations(); return list.length ? list.map(stationRow) : html`<li class="settings-hint">No stations yet. Pick one below.</li>`; };
@@ -46,7 +47,7 @@ export const radio = {
     </label>
     <button type="button" class="button primary" data-do="spotify-connect">Connect Spotify</button>` : html`
     <h2 class="set-sub">Your stations</h2>
-    <p class="settings-hint">Up to ${MOST_STATIONS}, in the order of the wheel. Tap a name to change it, drag ${svg('grip', 14, 2.4)} to move it, swipe left to remove it. RADIO OFF is always the last.</p>
+    <p class="settings-hint">Drag to move · tap to rename · swipe to remove</p>
     <ol class="station-list" data-stations>${stationRows()}</ol>
     <p class="hear-only" data-moved role="status"></p>
     <h2 class="set-sub">Swap one in</h2>
@@ -55,24 +56,34 @@ export const radio = {
     <button type="button" class="button quiet" data-do="spotify-disconnect">Disconnect Spotify</button>`),
   status: ({ spotify, stations }) => (spotify === 'connected' ? { text: `${stations} of ${MOST_STATIONS}` } : { text: spotify === 'reconnect' ? 'Connect again' : 'Not connected', isWrong: true }),
   drawn(form) {
+    fitNames(form);
+    document.fonts?.ready.then(() => fitNames(form));
     if (!isConnected() || playlists) return;
     playlists = null;
     getPlaylists().then((list) => { playlists = list; }, (error) => { console.warn('Playlists', error.code || error); playlists = false; })
       .then(() => { if (form.isConnected) drawPlaylists(form); });
   },
   start({ form, says, problem, refresh, ask }) {
-    const draw = () => { render(form.querySelector('[data-stations]'), html`${stationRows()}`); drawPlaylists(form); refresh(); };
+    const draw = () => { render(form.querySelector('[data-stations]'), html`${stationRows()}`); fitNames(form); drawPlaylists(form); refresh(); };
     const change = (work) => { setStations(work(getStations())); draw(); startRadio(); says('Saved'); };
+    const undo = undoBar(form, change);
+    const remove = (id) => {
+      const at = getStations().findIndex((s) => s.id === id);
+      const station = getStations()[at];
+      change((list) => removeStation(list, id));
+      undo.offer(station, at);
+    };
     const say = (id) => { const list = getStations(); const i = list.findIndex((s) => s.id === id); form.querySelector('[data-moved]').textContent = `${list[i].name} is number ${i + 1}`; };
 
-    form.addEventListener('click', async ({ target }) => {
+    form.addEventListener('click', async (event) => {
+      const { target } = event;
       const action = target.closest('[data-do]')?.dataset.do;
       if (action === 'spotify-connect') {
         const id = form.elements.spotifyClient.value;
         if (!isClientId(id)) { problem('That isn’t a Client ID. Copy it from your app at developer.spotify.com: 32 letters and numbers.'); return; }
         startLogin(id).catch(() => problem('This browser can’t connect to Spotify.'));
       }
-      if (action === 'spotify-disconnect') { forgetRadio(); playlists = null; render(form, radio.view()); refresh(); return; }
+      if (action === 'spotify-disconnect') { undo.forget(); forgetRadio(); playlists = null; render(form, radio.view()); refresh(); return; }
       const station = target.closest('[data-station]')?.dataset.station;
       const move = target.closest('[data-move]')?.dataset.move;
       if (move) { // for VoiceOver and a keyboard
@@ -80,32 +91,84 @@ export const radio = {
         form.querySelector(`[data-station="${CSS.escape(station)}"] [data-move="${move}"]`).focus({ preventScroll: true });
         say(station);
       }
-      if (target.closest('[data-station-remove]')) change((list) => removeStation(list, station));
+      if (target.closest('[data-station-remove]')) {
+        remove(station);
+        if (event.target.closest('.hear-only')) undo.focus(); // the button I was on is gone
+      }
       const picked = target.closest('[data-playlist]')?.dataset.playlist;
       const playlist = picked && playlists.find((p) => p.id === picked);
       if (!playlist) return;
       const stations = getStations();
-      if (stations.length < MOST_STATIONS) { change((list) => addStation(list, playlist)); return; }
+      if (stations.length < MOST_STATIONS) { undo.forget(); change((list) => addStation(list, playlist)); return; }
       const out = await ask({
         title: 'Which one goes?', text: `${playlist.name} takes its place.`,
         buttons: [...stations.map((s, i) => ({ value: s.id, view: html`<b>${i + 1}</b>${cover(s.image)}<span>${s.name}</span>` })), { label: 'Cancel', value: null, isQuiet: true }],
       });
-      if (out) change((list) => swapStation(list, out, playlist));
+      if (out) { undo.forget(); change((list) => swapStation(list, out, playlist)); }
     });
     form.addEventListener('input', ({ target }) => {
       if (target.dataset.stationName) { setStations(renameStation(getStations(), target.dataset.stationName, target.value)); says('Saved'); } // as I type
       if ('playlistSearch' in target.dataset) drawPlaylists(form);
     });
     // Emptied, it's the playlist's name again.
-    form.addEventListener('focusout', ({ target }) => { const id = target.dataset?.stationName; if (id) target.value = getStations().find((s) => s.id === id)?.name ?? target.value; });
+    form.addEventListener('focusout', ({ target }) => {
+      const id = target.dataset?.stationName;
+      if (!id) return;
+      target.value = getStations().find((s) => s.id === id)?.name ?? target.value;
+      fitNames(form);
+    });
+    // Full size before the field gets the focus, because iOS zooms in on one under 16px.
+    for (const type of ['mousedown', 'focusin']) form.addEventListener(type, ({ target }) => { if (target.dataset?.stationName) target.style.fontSize = ''; });
     form.addEventListener('submit', () => document.activeElement?.blur());
     dragStations(form, (id, to) => change((list) => moveTo(list, id, to)));
-    swipeStations(form, (id) => change((list) => removeStation(list, id)));
+    swipeStations(form);
+    return undo.forget;
   },
 };
 function drawPlaylists(form) {
   const list = form.querySelector('[data-playlists]');
   if (list) render(list, html`${playlistRows(form.querySelector('[data-playlist-search]').value)}`);
+}
+
+/* ---------- Names, and Undo ---------- */
+
+const NAME_SIZE = 17; // px, as in style.css
+const SMALLEST = 13;
+// A long name gets smaller before it's cut off.
+function fitNames(form) {
+  const ruler = document.createElement('canvas').getContext('2d');
+  for (const input of form.querySelectorAll('[data-station-name]')) {
+    if (input === document.activeElement) continue;
+    input.style.fontSize = '';
+    const style = getComputedStyle(input);
+    ruler.font = `${NAME_SIZE}px ${style.fontFamily}`;
+    const text = input.value.toUpperCase();
+    const wide = ruler.measureText(text).width + 0.04 * NAME_SIZE * text.length; // the letter-spacing
+    const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2;
+    if (room > 0 && wide > room) input.style.fontSize = `${Math.max(SMALLEST, Math.floor((NAME_SIZE * room * 2) / wide) / 2)}px`;
+  }
+}
+
+const UNDO_FOR = 5000; // ms
+// "Removed … Undo" at the bottom of the page: { offer(station, at), forget(), focus() }
+function undoBar(form, change) {
+  let bar = null;
+  let timer = 0;
+  const forget = () => { clearTimeout(timer); bar?.remove(); bar = null; };
+  const offer = (station, at) => {
+    forget();
+    bar = document.createElement('div');
+    bar.className = 'set-undo';
+    bar.setAttribute('role', 'status');
+    render(bar, html`<p>Removed ${station.name}</p><button type="button">Undo</button>`);
+    bar.querySelector('button').addEventListener('click', () => {
+      forget();
+      change((list) => (list.length < MOST_STATIONS && !list.some((s) => s.id === station.id) ? moveTo([...list, station], station.id, at) : list));
+    });
+    form.closest('.set-page').append(bar);
+    timer = setTimeout(forget, UNDO_FOR);
+  };
+  return { offer, forget, focus: () => bar?.querySelector('button').focus({ preventScroll: true }) };
 }
 
 /* ---------- Dragging one by its handle ---------- */
@@ -157,36 +220,43 @@ function dragStations(form, drop) {
   form.addEventListener('pointercancel', end);
 }
 
-/* ---------- Swiping one away, to the left ---------- */
+/* ---------- Swiping one to the left, which shows "Remove" ---------- */
 
 const SLOP = 10;
-const FAR = 110; // px
-function swipeStations(form, remove) {
+const REMOVE = 92; // px, the width of the button, as in style.css
+function swipeStations(form) {
   let from = null;
+  const shut = (except) => { for (const row of form.querySelectorAll('.station-row.open')) if (row !== except) row.classList.remove('open'); };
   form.addEventListener('touchstart', (event) => {
-    const row = event.target.closest('.station-in');
+    const row = event.target.closest('[data-station]');
+    shut(row);
     const { clientX: x, clientY: y } = event.touches[0];
-    from = !row || event.touches.length > 1 || event.target.closest('[data-grip]') ? null : { row, x, y, isMoving: false };
+    from = !row || event.touches.length > 1 || event.target.closest('[data-grip], .station-remove') ? null
+      : { row, x, y, at: row.classList.contains('open') ? -REMOVE : 0, to: 0, isMoving: false };
   }, { passive: true });
   form.addEventListener('touchmove', (event) => {
     if (!from) return;
     const { clientX, clientY } = event.touches[0];
-    const left = from.x - clientX;
+    const by = clientX - from.x;
     if (!from.isMoving) {
-      if (left < -SLOP || Math.abs(clientY - from.y) > Math.max(SLOP, left) || !event.cancelable) { from = null; return; }
-      if (left < SLOP) return;
+      const side = from.at ? Math.abs(by) : -by; // a closed one only goes left
+      if ((!from.at && by > SLOP) || Math.abs(clientY - from.y) > Math.max(SLOP, side) || !event.cancelable) { from = null; return; }
+      if (side < SLOP) return;
       from.isMoving = true;
+      from.row.classList.add('swiping');
     }
     if (event.cancelable) event.preventDefault(); // also: no tap
-    from.row.style.transform = `translateX(${-Math.max(0, left - SLOP)}px)`;
-    from.row.parentElement.classList.toggle('going', left > FAR);
+    from.to = Math.max(-REMOVE, Math.min(0, from.at + by));
+    from.row.firstElementChild.style.transform = `translateX(${from.to}px)`;
   }, { passive: false });
   const end = (event) => {
     if (from?.isMoving) {
-      const row = from.row.parentElement;
-      from.row.style.transform = '';
-      row.classList.remove('going');
-      if (event.type === 'touchend' && from.x - event.changedTouches[0].clientX > FAR) remove(row.dataset.station);
+      from.row.classList.remove('swiping');
+      from.row.firstElementChild.style.transform = '';
+      from.row.classList.toggle('open', from.to < -REMOVE / 2);
+    } else if (from?.at && event.type === 'touchend') { // a tap on an open one only closes it
+      event.preventDefault();
+      from.row.classList.remove('open');
     }
     from = null;
   };

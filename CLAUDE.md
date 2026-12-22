@@ -546,7 +546,9 @@ looks to it is at the top of `js/settings-parts.js`. The owner approved mockups,
   because that can move `#app`.
 - **In the demo** CASH and HEISTS show the demo's, without fields, and CONNECTION always has Connect. What I save on ME waits until I connect.
 - **"Forget this connection" asks once more.** Images still go to Drive when the settings close.
-- **RADIO:** the handle uses pointer events, swiping away touch events. The up and down buttons are only for VoiceOver and a keyboard (`.hear-only`).
+- **RADIO:** the handle uses pointer events, swiping touch events. A swipe only shows "Remove" (no ✕ since 22 December 2026), and removing has
+  Undo for 5 seconds. The up, down and remove buttons of a row are only for VoiceOver and a keyboard (`.hear-only`).
+- **A station's name shrinks to 13px** before it's cut off (`fitNames`), and is 17px again before it gets the focus, or iOS would zoom in.
 - **"Trip"** was in the owner's list of links into the settings, but nothing about a trip ever linked there.
 
 ## The clean-up (21 December 2026)

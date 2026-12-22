@@ -858,7 +858,7 @@ iPhone: no server, no secret, and nothing goes through the Apps Script.
    playlists. Tap **Agree**. You come back to the app, on that page.
 4. Under **Swap one in**, search your playlists and tap up to 7. They're the stations of the wheel, in that order. With 7, the
    next one you tap asks which station it replaces. Drag a station by its **≡** to move it, tap its name to change it, like
-   `NØRREBRO NIGHTS`, and swipe it to the left or tap **✕** to remove it. RADIO OFF is always the last.
+   `NØRREBRO NIGHTS`, and swipe it to the left and tap **Remove** to take it out (**Undo** is there for 5 seconds). RADIO OFF is always the last.
 
 The Client ID and Spotify's tokens are saved on this iPhone only, like the script's key. **Disconnect Spotify**
 removes the tokens. To take the app's access away completely, go to your Spotify account's

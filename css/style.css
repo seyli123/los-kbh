@@ -830,7 +830,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
   z-index: 7;
   overflow: hidden;
   overflow: clip; /* a page that slides in can't make it scroll */
-  background: linear-gradient(#3a1260, #8c2070 150px, #55154f 260px, #1b0a24 470px, #0d0a14 640px);
+  background: linear-gradient(#3a1260, #8c2070 150px, #83206a 300px, #641857 450px, #2c0d33 560px, #0d0a14 680px);
 }
 #settings.direct { background: none; } /* a page over where I came from */
 .set-menu, .set-first { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
@@ -849,7 +849,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .set-bar span { font-size: 13px; font-weight: 700; }
 .set-row {
   display: flex; align-items: center; gap: 14px; width: 100%; height: 64px; margin-top: 3px; padding: 0 var(--gutter);
-  background: rgb(10 5 18 / .8); color: #fff; text-align: left;
+  background: rgb(10 5 18 / .68); color: #fff; text-align: left;
 }
 .set-row > .icon { color: var(--pink); }
 .set-row > .icon:last-child { color: var(--muted); }
@@ -900,7 +900,7 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .set-pick { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 10px; text-align: left; }
 .set-pick b { width: 18px; font: 400 18px/1 var(--display); color: var(--pink); text-align: center; }
 .set-pick span:not(.cover-none) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-pick img { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+.set-pick img { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
 
 .settings-in {
   display: grid;
@@ -1344,15 +1344,23 @@ p.settings-hint { font-size: 13px; }
 .dragging .station-row { overflow: visible; transition: transform .16s; }
 .station-row.dragged { z-index: 1; transition: none !important; }
 .station-row.dragged .station-in { background: #3a1a4a; box-shadow: 0 6px 20px rgb(0 0 0 / .6); }
-.station-row:has(> .station-in[style*="translateX(-"]) { background: linear-gradient(90deg, transparent 40%, #5a1a2c); }
-.station-row.going { background: #b3203a !important; }
-.station-in { display: flex; align-items: center; gap: 9px; height: 58px; }
-.station-in[style*="translateX(-"] { background: #1b0a24; }
+.station-in { position: relative; display: flex; align-items: center; gap: 9px; height: 58px; touch-action: pan-y; transition: transform .2s var(--ease); }
+.swiping .station-in { transition: none; }
+.station-row.open .station-in { transform: translateX(-92px); }
 .station-number { flex: none; width: 16px; color: var(--pink); font: 400 20px/1 var(--display); text-align: center; }
-.station-in img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: #24152f; }
+.station-in img, .playlist-row img, .cover-none { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #24152f; }
 .settings-in .station-in input { flex: 1; min-width: 0; min-height: 44px; padding: 0 4px; border-color: transparent; background: none; font: 400 17px/1.2 var(--display); letter-spacing: .04em; text-overflow: ellipsis; text-transform: uppercase; }
 .settings-in .station-in input:focus { padding: 0 10px; border-color: var(--border); background: var(--card); }
 .station-in button { flex: none; display: grid; place-items: center; width: 40px; height: 44px; color: var(--muted); }
+/* Just past the right edge of its row, so it comes in with the swipe. Hidden until then, or it would show while dragging. */
+.station-in .station-remove { position: absolute; top: 0; bottom: 0; left: 100%; width: 92px; height: auto; visibility: hidden; transition: visibility 0s .2s; background: #c4213c; color: #fff; font-size: 14px; font-weight: 700; }
+.station-row:is(.open, .swiping) .station-remove { visibility: visible; transition: none; }
+.set-undo {
+  position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 1; display: flex; align-items: center; gap: 12px;
+  min-height: 52px; padding: 0 6px 0 16px; border: 2px solid #000; border-radius: 14px; background: #241030; box-shadow: 0 0 0 1px #ff2e88;
+}
+.set-undo p { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.set-undo button { flex: none; min-width: 64px; min-height: 44px; color: var(--pink); font-weight: 700; }
 .station-grip { flex: none; display: grid; place-items: center; width: 40px; height: 44px; margin-right: -8px; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* Not on the screen, but VoiceOver has them. A keyboard shows them. */
 .hear-only:not(:focus-visible) { position: absolute; width: 1px !important; height: 1px !important; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
