@@ -73,6 +73,13 @@ node tools/stamp.mjs
 | `js/sun.js` | Sunrise and sunset in Copenhagen, and which skyline that makes it |
 | `js/wanted.js`, `js/wanted-screen.js` | The wanted level in words; the police lights, the WANTED card and BUSTED |
 | `js/map.js`, `js/map-style.js` | The map, blips, waypoint line, and the map's look |
+| `js/next.js`, `js/next-card.js` | The next mission: which ones and in what order, and the card at the bottom of the map |
+| `js/search.js`, `js/search-screen.js` | Searching a place with Photon, my own places and the last 5 I chose |
+| `js/routes.js`, `js/route-screen.js` | A route by bike, car or on foot: the demo's own, a kept one or a new one, and the sheet to choose it |
+| `js/routing.js` | Asking openrouteservice for a route, with my key, and what went wrong |
+| `js/gps.js`, `js/gps-screen.js` | The GPS: where I am on the route, the next turn, off route, stops, arriving, going on after a restart; and its screen |
+| `js/made.js`, `js/made-screen.js` | "Make it a mission": a mission I make from a place |
+| `js/demo-route.js` | The demo's ready-made route |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
 | `js/geo.js` | My position and travel time estimates |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
@@ -90,7 +97,7 @@ node tools/stamp.mjs
 | `images/titles/` | The fixed headings and chapters as lettering: white letters with a black outline, made by the owner |
 | `js/titles.js` | The `<img>` for those headings, with their sizes |
 | `tools/stamp.mjs` | Writes the files' hashes into `sw.js` |
-| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages, the safehouse and its noise gate, the screens on opening, and `sw.js`. `together.test.mjs` runs the app and the script together, `server.mjs` is the stand-in for Google |
+| `tests/` | Tests for the Apps Script, the security, the character, my cash, arriving at a mission, the sun and the cut-out, syncing, the address lookup, the wanted level, the messages, the next mission, the search, the routes, the GPS, the missions I make, the safehouse and its noise gate, the screens on opening, and `sw.js`. `together.test.mjs` runs the app and the script together, `server.mjs` is the stand-in for Google |
 
 To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keywords to
 `CATEGORY_RULES` in `apps-script/Code.gs`. If it has `stars`, add those to `STARS` there too.
@@ -124,7 +131,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
 | `heist` | string or null | The name of the heist that this mission prepares |
-| `source` | string | `calendar` `email` `reminder` `work` `money` `chat` `heist`. Stored, never shown |
+| `source` | string | `calendar` `email` `reminder` `work` `money` `chat` `heist` `made` (from a place on the map). Stored, never shown |
 | `via` | string or null | "WhatsApp · Robin" for a mission from a message, the app and the sender ("Message · Robin" without the app), shown under the time on the card |
 
 `travel` is `{ mode, departs, number, to }`:
@@ -293,6 +300,28 @@ others are queued in the order I made them, and one that is over stays in the ar
 - **The end:** with the target in, complete on the deadline, or when a trip over that day begins. Without it, over the
   day after. Nothing is lost, and the money stays where it is.
 
+## The map: next mission, search and GPS
+
+- **Next mission:** today's open missions by time ("Clock in" by the end of work), then the
+  boss, then the rest. "Leave in" is the time minus the way there. Nothing left: LAY LOW, with the next upcoming one.
+- **Search:** Photon, from 3 letters and 300 ms after the last key. It gets the letters and my position in 2 decimals
+  (about a kilometre).
+- **Routes:** openrouteservice, only when I open the sheet, leave the route, or pass near a mission. The chosen way to go is asked first.
+  A route is used again for 5 minutes when I've moved less than 60 m.
+- **GPS** (`GPS` in `js/config.js`):
+
+  | What | When |
+  | --- | --- |
+  | A position counts | Exact to 35 m |
+  | Off route, so a new one | More than 40 m from the line, 3 good positions in a row, at most every 15 seconds |
+  | "Add stop" | A mission of today within 400 m of what is left of the route. One request each, at most 3 on a trip |
+  | A mission completes | Within 100 m, but only the one I'm going to or a stop I added |
+  | YOU'RE THERE, for another place | Within 40 m |
+  | "Go on with your trip?" | iOS closed the app less than 60 minutes ago |
+
+- **The demo** has one ready-made route, from the safehouse to the haircut. It rides by itself, 3 times as fast as I would.
+- **Metro and bus** can be a fourth line in `ROUTES.modes`; `getRoute` in `js/routes.js` is where it would ask Rejseplanen.
+
 ## Which emails become missions
 
 Only emails that need something done. Receipts, newsletters and plain notifications don't.
@@ -379,6 +408,8 @@ last day.
     `over`. The entries of a heist in `money` have `heist`, and a `prep` also `mission`, `pocket` and `back`. A `correction` with `cash` also moved spendable; `movesCash` in `money` says that this script keeps that.
     A `buy` can have `bill`, the `fix` it was, or `no`; `asks` in `money` is what the app has to ask: `[{ id, bills: [{ id, name }] }]`.
   - `&heist={...}` saves one heist, and `{ id, gone: true }` removes it. `started`, `autoSince` and `over` are the script's.
+  - `&make={...}` is one mission I made of a place: `{ id, title, date, time, name, address, area, category, lat, lng }`. The id
+    begins with `made-`, and sending one twice is fine. `made` in the answer has the ids the script knows, so the app stops sending them.
   - `costs` is a text with JSON: `[{ id, name, amount, day, since }]`, the monthly payments. `day` is null for
     one that I pay myself. `&costs=...` replaces them, and an empty one deletes them.
   - `shifts` is `{ from: "09:00", to: "17:00", days: ["2026-12-14", ...] }`: the next 10 working days, without
@@ -439,12 +470,15 @@ has to be added there too. `CLAUDE.md` has the rules, under "Security".
 This repo holds only code and made-up sample data. Never commit real missions, the
 Apps Script URL, the secret key, my employer's name, my monthly payments or the images.
 
+My position never goes to the script. Photon gets it rounded to about a kilometre, and openrouteservice gets where a route
+begins. My openrouteservice key stays in this browser's `localStorage`.
+
 Recordings of the night stay in IndexedDB on the phone. They are never sent to the script, never synced and never
 committed. Sharing a tape is something I do by hand, as a file.
 
 ## Credits
 
 Map: [MapLibre GL JS](https://maplibre.org), [OpenFreeMap](https://openfreemap.org),
-© [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io) and [Nominatim](https://nominatim.org), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+© [OpenMapTiles](https://openmaptiles.org), address search by [Photon](https://photon.komoot.io) and [Nominatim](https://nominatim.org), routes by [openrouteservice](https://openrouteservice.org) (HeiGIT), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 Icons: [Lucide](https://lucide.dev) (ISC). Fonts: Anton, Inter and VT323 (OFL).
 The wake-up tones and sleep sounds are made with Web Audio for this app.

@@ -44,6 +44,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
 | Fixes from a second screen recording: heist corrections, free after bills, the radio after a pause, the wheel, the recap | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** (only for corrections of a heist that move cash) |
 | Extra: a purchase that is a monthly payment counts once, "Was this your Bike payment?" | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| Extra: Map 2.0: the next mission, search, routes, missions of a place, and the GPS | Built (22 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and paste an openrouteservice key (`SETUP.md`, section 6)** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -597,6 +598,34 @@ A payment with a day came off as `fix` and again as the purchase. `README.md` ha
   pay myself is a bank transfer that I tick off.
 - **The stores are in Script Properties** (`billstores`), never in the repo or a log. A purchase without a store isn't remembered.
 
+## Map 2.0 (22 December 2026)
+
+`README.md` ("The map") has the rules and the numbers. The style is the heist board's: #170d22, a black border, #ff2e88 around it.
+
+- **The next mission** (`#next`, `js/next-card.js`) scrolls sideways, and swiping selects the blip. It's never there together with a
+  card, the route sheet or the search. LAY LOW replaced the "No missions. Lay low." pill on the map.
+- **Search** (`js/search.js`) gets a position rounded to 2 decimals. A new letter cancels the request before.
+- **The route sheet** (`#route`, `js/route-screen.js`): the options are a flexible row from `ROUTES.modes`, so a fourth only needs a line there.
+  `getRoute` in `js/routes.js` is the one place routes come from.
+- **"Make it a mission"** (`js/made.js`, "Missions I made on the map" in `Code.gs`): one property each, `made:<id>`, source `made`. They count
+  for the stars and the boss like a reminder, and always have "Drop it". They wait on the phone until the answer has `made`.
+- **The GPS** (`#ride`): `js/gps.js` has the trip without a screen or a map, `js/gps-screen.js` draws it. My arrow stands still in the page, and
+  `follow` in `js/map.js` moves the map under it. `isRiding()` is in `isClear`, so the queue, the job offers, an update and arriving all wait.
+
+### The map, routes and the GPS
+
+- **Built without mockups,** from the owner's description.
+- **The key is in `missions.routes.v1`,** next to the script's key, with the same risk. The script never gets it. Forgetting the connection leaves it.
+- **My position leaves the phone now, in two ways:** rounded to Photon, and exact to openrouteservice, because a route has to begin somewhere.
+  Never to the script. The words before the iPhone asks say so.
+- **Only the mission I'm going to completes on the way,** and a stop I added. Riding past another one isn't doing it.
+- **A stop that was offered is the route I get when I add it,** so it costs one request. At most 3 offers on a trip (my call).
+- **A searched place is reached at 40 m,** a mission at 100 m as before.
+- **The nearest piece of the line** prefers what is just ahead of where I was (`nearestOn`), for a street I use twice.
+- **The demo's route rides by itself** (`demoSpeed`), so it can be tried on the sofa. Its streets are real, its places aren't. By car it has no stop.
+- **`endGps` is the only way out:** the trip, the demo's timer, the Wake Lock and the map's bearing. The location goes on as before, for "GPS on".
+- **The numbers of openrouteservice's free quota aren't in here.** Their pages couldn't be read; the app only knows 429 and "Quota exceeded".
+
 Where these differ from the original brief, these win.
 
 ### The daily boss
@@ -1113,6 +1142,11 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Map 2.0:** the owner pastes `Code.gs`, deploys a new version, pastes a key and rides somewhere. Not tried for real: openrouteservice with a real key
+(its answers for a wrong key come from one try with a made-up key; how a used-up quota looks is a guess from the status codes), the Wake Lock in the home screen app, the iPhone's
+heading and accuracy on a bike, the battery, iOS closing the app on the way, the keyboard over the search, and reading it in daylight.
+Later: "Metro and bus" when the owner has the Rejseplanen key.
+
 **The second screen recording:** the owner pastes `Code.gs`, deploys a new version, and looks at the Cash screen on payday (23
 December 2026): the cut, "Free after bills", and each bill later. Not tried for real: Spotify's answers after a pause and Play from
 there, and the safehouse in the home screen app. The same version
@@ -1326,6 +1360,11 @@ MediaRecorder. Run Playwright from outside the repo: 1.66 fits the browsers in `
 The radio was checked in Chromium at 390×844 and 320×568 with Spotify faked by `page.route`: the card playing and with
 nothing on, the wheel (hold, slide, let go, RADIO OFF, a tap outside), and the settings (adding up to 7, renaming,
 Enter not submitting, disconnecting).
+
+Map 2.0 was checked in WebKit at 390×797, 390×844 and 320×568, with the real map and Photon and openrouteservice faked by `page.route`: the card and
+swiping, the search and its messages, every routing error, the key in the settings, making a mission, the demo's ride by bike, car and on foot (with
+Reduce Motion too) with two stops, and a ride with `setGeolocation`: off route, panning, a new page on the way, arriving, and the Wake Lock (a
+stand-in) and the location after END.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

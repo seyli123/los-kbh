@@ -29,8 +29,8 @@ doesn't complete by itself again that day.
 - The map says how far the nearest one is ("GPS on · 340 m away"), with a dashed circle of 100 m around it.
 - "GPS on · not precise" means that **Precise Location** is off for the app. Then nothing completes by itself.
 - It can't work while the app is closed. Open it when you're there.
-- Your position is only compared on the phone, and never goes to the script. The map does download the
-  streets around you from OpenFreeMap, like any map.
+- Your position never goes to the script. The map downloads the streets around you from OpenFreeMap, like any map. The
+  search gets it to about a kilometre, and openrouteservice gets where a route begins (section 6).
 
 ## 2. Connect Gmail with Google Apps Script
 
@@ -900,3 +900,52 @@ The alarm only rings while the app is open. Recordings stay on this phone, for 3
   a sound starts. If the room is above the line, choose a lower sensitivity; if a snore stays under it, a higher one.
 - **Missions Sleep:** you can keep it. A recorded night always wins from Apple Health, and Health from a tap, so on a
   night without the safehouse Health still counts.
+
+## 6. Routes and the GPS on the map
+
+Searching a place works right away. Routes need a free key of
+[openrouteservice](https://openrouteservice.org), made by the Heidelberg Institute for Geoinformation Technology. Try the demo first
+if you like: its haircut has a ready-made route that rides by itself.
+
+### Get the key (once)
+
+1. Go to [account.heigit.org/signup](https://account.heigit.org/signup), make a free account, and confirm your email address.
+2. Log in at [account.heigit.org](https://account.heigit.org). Your dashboard shows a key, or a button to make one: the
+   free Standard one.
+3. Copy the whole key. It's long, so use the copy button.
+4. In the app: **Missions → at the end, Settings → Map → openrouteservice key**. Paste it. It's saved at once, on this phone only.
+   Another phone or browser needs it again.
+
+Never put the key in this repo or in a message. If somebody else has it, make a new one on the dashboard and delete the old one.
+
+### Update the script
+
+"Make it a mission" needs the newest `Code.gs`: paste it and deploy a new version, as in "Update the script later". Until then the
+missions you make wait on your phone.
+
+### Using it
+
+- **START GPS** on the next mission, or a place you searched: choose Bike, Car or Walk, and **START GPS** again.
+- **Set it before you ride, and don't tap while you're moving.** The app has to stay open with the screen on. It keeps the
+  screen on itself, but an iPhone web app can't navigate while it's locked. For that, use **Open in Maps**.
+- **Recentre** comes when you move the map. **END** stops everything.
+- **Add stop** shows a mission of today near your route. Riding past a mission you didn't add doesn't finish it.
+- If iOS closed the app on the way, it asks to go on with the same trip when you open it within an hour.
+
+### What goes where
+
+- openrouteservice gets where you are, where you're going and your key, when you open a route, leave the route, or pass near a
+  mission. Not your name, or what the mission is.
+- Photon gets what you type in the search, and your position to about a kilometre.
+- The last 5 places you chose and the trip you're on stay on this phone. **Clear** in the search removes the places.
+
+### If something doesn't work
+
+| The app says | What to do |
+| --- | --- |
+| Routes need a free key | Paste it in Settings → Map |
+| The key doesn't work | Copy it again, all of it |
+| Today's free routes are used up | Wait until you get new ones, or use **Open in Maps** |
+| No route found | Openrouteservice knows no way there like that. Try another way to go |
+| Weak GPS signal | The position isn't exact enough, for example between high buildings. It goes on by itself. **Precise Location** has to be on |
+| The screen goes off | Low Power Mode can refuse to keep it on. Turn that off, or set Auto-Lock to Never for the ride |
