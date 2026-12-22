@@ -1216,6 +1216,14 @@ p.settings-hint { font-size: 13px; }
 .radio-button.play { background: var(--sunset); color: #1a0d26; box-shadow: 0 0 16px rgb(255 46 136 / .35); }
 .radio-open { grid-column: span 3; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--sunset); color: #1a0d26; font-size: 14px; font-weight: 700; text-decoration: none; }
 .radio-open:active { opacity: .7; }
+.radio-open.tuning { background: #24152f; }
+.radio-wake { margin-top: 26px; padding: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; }
+.radio-wake-top { display: flex; align-items: center; gap: 12px; }
+.radio-wake .radio-open { margin-top: 12px; }
+.radio-wake-words { min-width: 0; color: var(--text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.radio-card > .radio-wake-words { margin-top: 12px; }
+.radio-card > .radio-wake-words + .radio-buttons { margin-top: 8px; }
+.radio-device { margin-top: 3px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .radio-stations { height: 48px; border: 1.5px solid #ffa53a; border-radius: 12px; color: #ffa53a; font: 400 18px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
 
 /* The wheel */

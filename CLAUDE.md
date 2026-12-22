@@ -51,6 +51,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: the new bottom of the map (a small card, time to leave, round buttons), and places abroad | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: more of Revolut's notifications ("You spent", "Payment updated"), a balance per currency, "Fix your … payment" that clears in more cases | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | Extra: a failed payment under more than one name | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| The radio when Spotify is asleep on the iPhone | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -343,6 +344,18 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
   CORS; without it, pink.
 - **Accepted:** the tokens sit in `localStorage` next to the script's key, with the same risk (see "Security"). They
   can only play, pause and read playlists, and Spotify's Manage apps page takes them away.
+
+## Spotify asleep (22 December 2026)
+
+`js/radio.js` ("Waking Spotify up"). The tests are in `tests/radio-wake.test.mjs`.
+
+- **What couldn't start is kept 2 minutes** (`missions.radio.wanted.v1`): a station, or "go on playing" after Play or a skip. Kept on the phone,
+  because iOS can start the app again while I'm in Spotify. The 2 minutes count from my tap.
+- **Back in the app** (`comeBack`) it looks for 10 seconds (`LOOKS`) for an active device, else the phone. It tells Spotify to play once
+  (`sent`), except when Spotify said no, because then nothing started. Already playing from that station: left alone.
+- **A new tap replaces it,** also RADIO OFF and Pause.
+- **"Nothing began" counts as asleep,** for a station too: Spotify can say yes to a sleeping phone.
+- **A device that isn't a phone** has its name on the card.
 
 ## What came after that: the daily boss (19 December 2026)
 
@@ -1247,6 +1260,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
   free use in the EEA, but the pricing page doesn't mention that. Check both again first.
 
 ## What's left
+
+**Spotify asleep:** the owner tests it. Not tried for real: what Spotify answers for a sleeping iPhone, whether it's in the devices list
+within 10 seconds of coming back, the `spotify:playlist:` link from the home screen app, and Play there on a freshly opened Spotify.
 
 **How I get around:** the owner tests it on a trip. Not known yet: how good the estimates are for a car in a city and for the metro abroad (`ROUTES.modes`).
 

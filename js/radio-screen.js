@@ -26,7 +26,26 @@ const SLIM = {
   busy: ['Radio off', ''],
 };
 
+// Spotify sleeps: what to do, and one big button that opens it. While looking for the iPhone, only "Tuning in…".
+const wakeWords = ({ state, station }) => ({
+  tuning: 'Tuning in…',
+  failed: 'Press play in Spotify once',
+}[state] || (station ? `Wake up Spotify to play ${station}` : 'Wake up Spotify to keep playing'));
+const wakeButton = ({ state, link }) => (state === 'tuning'
+  ? html`<span class="radio-open tuning" aria-hidden="true"><span class="spinner"></span></span>`
+  : html`<a class="radio-open" href="${link}" data-radio-open>Open Spotify</a>`);
+
 function cardContent(view) {
+  const { wake } = view;
+  if (isRadioOff(view) && wake) {
+    return html`<div class="radio-wake">
+      <div class="radio-wake-top">
+        <span class="radio-slim-icon" aria-hidden="true">${svg('radio', 20, 2)}</span>
+        <p class="radio-wake-words" role="status">${wakeWords(wake)}</p>
+      </div>
+      ${wakeButton(wake)}
+    </div>`;
+  }
   if (isRadioOff(view)) {
     const [words, button] = SLIM[view.kind] || SLIM['no-device'];
     return html`<div class="radio-slim">
@@ -44,10 +63,12 @@ function cardContent(view) {
         <p class="radio-station">${view.title}</p>
         ${view.isUnknown && view.from && html`<p class="radio-from">${view.from}</p>`}
         <p class="radio-song">${line}</p>
+        ${view.device && html`<p class="radio-device">On ${view.device}</p>`}
       </div>
     </div>
+    ${wake && html`<p class="radio-wake-words" role="status">${wakeWords(wake)}</p>`}
     <div class="radio-buttons">
-      ${view.isStuck ? html`<a class="radio-open" href="${SPOTIFY_APP}" data-radio-open>Open Spotify</a>` : html`
+      ${wake ? wakeButton(wake) : view.isStuck ? html`<a class="radio-open" href="${SPOTIFY_APP}" data-radio-open>Open Spotify</a>` : html`
       <button type="button" class="radio-button" data-radio="back" aria-label="Previous song">${svg('skip-back', 20, 2.2)}</button>
       <button type="button" class="radio-button play" data-radio="play" aria-label="${view.isPlaying ? 'Pause' : 'Play'}">${svg(view.isPlaying ? 'pause' : 'play', 22, 2.4)}</button>
       <button type="button" class="radio-button" data-radio="next" aria-label="Next song">${svg('skip-next', 20, 2.2)}</button>`}

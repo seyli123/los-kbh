@@ -864,6 +864,10 @@ removes the tokens. To take the app's access away completely, go to your Spotify
   RADIO OFF pauses. Tap outside the wheel to close it without changing anything.
 - When nothing is playing, or it has been paused for 10 minutes, the card folds into one row: **Radio off**, with
   **Open Spotify**. That opens the Spotify app; when you come back, the card looks again. A station also starts on a device where Spotify is open but not playing.
+- **When Spotify is asleep,** Play, skip or a station can't start anything. The card says so, with a big **Open
+  Spotify** button (for a station, it opens that playlist). Come back within 2 minutes and the app starts it on your
+  iPhone by itself. If it says **Press play in Spotify once**, do that and come back.
+- When your laptop or TV is the one playing, the card controls that, and says its name.
 - A playlist that isn't one of your stations shows as **UNKNOWN FREQUENCY**, with its name, or the album's.
 - The card asks Spotify what's on every 10 seconds while the app is open, and stops while it's closed.
 

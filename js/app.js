@@ -30,7 +30,7 @@ import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
 import { closeRecap, isRecapOpen, openRecap } from './recap-screen.js';
 import { createQueue } from './queue.js';
-import { onRadio, pauseRadio, startRadio, watchRadio } from './radio.js';
+import { comeBack, onRadio, pauseRadio, startRadio, watchRadio } from './radio.js';
 import { isEvening } from './safehouse.js';
 import { isSafehouseOpen, openSaveGame, recoverNight, useSafehouse } from './safehouse-screen.js';
 import { isRecording } from './night.js';
@@ -1761,6 +1761,7 @@ async function start() {
   loadMap();
   const connected = await spotify;
   startRadio();
+  comeBack(); // iOS can restart the app while I'm in Spotify
   if (connected !== null && !firstRun) {
     setTab('character');
     changeSettings({ at: 'radio-settings', says: connected ? '' : 'Spotify didn’t connect. Check the Client ID and the Redirect URI, and try again.' });

@@ -183,25 +183,32 @@ export async function playlistName(id) {
   try { return (await api(`/playlists/${encodeURIComponent(id)}?fields=name`))?.name || null; } catch { return null; }
 }
 
-// Start a playlist on shuffle, at a random track, on the active device or else on any device of mine.
-export async function playPlaylist({ uri, total }) {
+// Start a playlist on shuffle, at a random track. On `device` when given, else on the active device, else on any of mine.
+export async function playPlaylist({ uri, total }, device = null) {
   const body = { context_uri: uri, ...(total > 0 && { offset: { position: Math.floor(Math.random() * total) } }) };
-  await onAnyDevice((device) => api(`/me/player/play${device}`, { method: 'PUT', body }));
-  await api('/me/player/shuffle?state=true', { method: 'PUT' }).catch(() => {});
+  await startOn(device, (query) => api(`/me/player/play${query}`, { method: 'PUT', body }));
+  await api(`/me/player/shuffle?state=true${device ? `&device_id=${encodeURIComponent(device)}` : ''}`, { method: 'PUT' }).catch(() => {});
 }
 export const pause = () => api('/me/player/pause', { method: 'PUT' });
-export const resume = () => onAnyDevice((device) => api(`/me/player/play${device}`, { method: 'PUT' }));
+export const resume = (device = null) => startOn(device, (query) => api(`/me/player/play${query}`, { method: 'PUT' }));
 export const next = () => api('/me/player/next', { method: 'POST' });
 export const previous = () => api('/me/player/previous', { method: 'POST' });
+
+// The devices where Spotify is open and takes commands
+export async function getDevices() {
+  const { devices = [] } = (await api('/me/player/devices')) || {};
+  return devices.filter((d) => d.id && !d.is_restricted);
+}
+const onDevice = (id) => `?device_id=${encodeURIComponent(id)}`;
+const startOn = (device, work) => (device ? work(onDevice(device)) : onAnyDevice(work));
 
 // Without an active device, the Spotify app that's open on one of my devices, the phone first.
 async function onAnyDevice(work) {
   try { return await work(''); } catch (error) {
     if (error.code !== 'no-device') throw error;
-    const { devices = [] } = (await api('/me/player/devices')) || {};
-    const usable = devices.filter((d) => d.id && !d.is_restricted);
+    const usable = await getDevices();
     const device = usable.find((d) => d.type === 'Smartphone') || usable[0];
     if (!device) throw error;
-    return work(`?device_id=${encodeURIComponent(device.id)}`);
+    return work(onDevice(device.id));
   }
 }
