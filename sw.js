@@ -6,7 +6,7 @@
 
 /* FILES */
 const FILES = {
-  './': 'sha256-ENpsRkrn9uHm6kh7eMCka/XdUHL211A+lNYs9cukYp4=',
+  './': 'sha256-o21+d0Z1cVZqaJ6HGtzYf5i+kcd0T3DrUfayoFbQu4Q=',
   'css/style.css': 'sha256-vcnyJtuj2wZXI3aNEz+p/qcw8UelNDvhDVJfS8yjvhk=',
   'js/abroad.js': 'sha256-uWDegEGLduZ5T34Ol5TIMtvQdfFWo1qGbue+KR19G40=',
   'js/app.js': 'sha256-5EHVcEh6HqjYxrwB9zK8HVngtQPFgvG5r1rWTq9GAjc=',

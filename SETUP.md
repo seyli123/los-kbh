@@ -103,7 +103,7 @@ The settings also have your **Office address**, **My job**, your **Character nam
 Your real game starts fresh. The demo keeps its own.
 
 Use the app from your home screen, where it opens full screen: open its address in Safari, press
-**Share → Add to Home Screen**, and leave **Open as Web App** on if you see it.
+**Share → Add to Home Screen**, and leave **Open as Web App** on if you see it. The icon is called **CPH Vice** under it, and the app's own name in the browser is CPH Vice too.
 
 Safari and the home screen app each need to be connected once. After that they show the same
 game, because your cash and finished missions are saved in the script.
