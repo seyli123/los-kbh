@@ -30,7 +30,7 @@ test('not when the iPhone is not sure where it is', () => {
   const places = placesToGo([mission('a', 10)], ME);
   assert.equal(arrivedAt(places, { ...ME, accuracy: 2000 }), null);
   assert.equal(arrivedAt(places, { ...ME, accuracy: null }).id, 'a');
-  assert.equal(gpsText(places, { ...ME, accuracy: 2000 }), 'GPS on · not precise');
+  assert.equal(gpsText(places, { ...ME, accuracy: 2000 }), 'GPS not precise');
 });
 
 test('not again after I undid it, also under another id', () => {
@@ -43,7 +43,11 @@ test('not again after I undid it, also under another id', () => {
 
 test('the chip on the map', () => {
   const text = (...list) => gpsText(placesToGo(list, ME), ME);
-  assert.deepEqual([text(), text(mission('a', 340)), text(mission('a', 2149))], ['GPS on', 'GPS on · 340 m away', 'GPS on · 2.1 km away']);
+  assert.deepEqual([text(), text(mission('a', 301)), text(mission('a', 240)), text(mission('a', 2149))], ['', '', '240 m away', ''], 'only when a mission is close');
+  const places = placesToGo([mission('a', 240)], ME);
+  assert.equal(gpsText(places, { ...ME, accuracy: 60 }), 'Weak GPS signal');
+  assert.equal(gpsText([], ME, { isOff: true }), 'GPS off');
+  assert.equal(gpsText([], null), '', 'still looking for me');
 });
 
 // The search and the routes are given a place by whoever calls them, and search.js rounds it: tests/search.test.mjs and routes.test.mjs

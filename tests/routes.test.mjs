@@ -10,7 +10,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 const online = { onLine: true };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: online });
 const { askRoute, routeFrom, routeKey, setRouteKey } = await import('../js/routing.js');
-const { arrivalTime, forgetRoutes, getRoute, isDemoRoute, lastMode, mapsLink, minutesText, setLastMode } = await import('../js/routes.js');
+const { arrivalTime, forgetRoutes, getRoute, isDemoRoute, keptRoute, lastMode, mapsLink, minutesText, setLastMode } = await import('../js/routes.js');
 const { DEMO_ROUTES } = await import('../js/demo-route.js');
 const { ROUTES } = await import('../js/config.js');
 
@@ -106,6 +106,22 @@ test('the same route again within 5 minutes, when I’ve hardly moved', async ()
   await problem(() => get({ lat: 50, lng: 10 }));
   assert.equal(asked.length, 2, 'an error isn’t kept');
   mock.timers.reset();
+});
+
+test('a route I have already, to draw before I leave: never a request', async () => {
+  setRouteKey(MADE_UP);
+  forgetRoutes();
+  answering();
+  assert.equal(keptRoute(B, A), null);
+  assert.equal(asked.length, 0);
+  const route = await getRoute('car', A, B);
+  assert.equal(keptRoute(B, A), route, 'also for another way of going than the last one');
+  assert.equal(keptRoute(B, { lat: A.lat + 0.001, lng: A.lng }), route, 'about 110 m from where it begins');
+  assert.equal(keptRoute(B, { lat: A.lat + 0.002, lng: A.lng }), null, 'it doesn’t begin here any more');
+  assert.equal(keptRoute(STOP, A), null);
+  assert.equal(keptRoute(B, null), null, 'nobody knows where I am');
+  assert.equal(asked.length, 1);
+  forgetRoutes();
 });
 
 test('the demo has one route without a key, and only the demo', async () => {

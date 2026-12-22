@@ -211,12 +211,21 @@ export const MESSAGE_APPS = {
 export const ARRIVAL = {
   nearM: 100,
   undoSeconds: 10,
+  chipM: 300,       // the GPS chip on the map shows from here
+};
+
+// The card of the next mission, see next.js
+export const NEXT = {
+  leaveMinutes: 30, // this long before I have to leave, it grows
 };
 
 export const MAP = {
   // Where the map opens until the phone reports a position (Nørrebro).
   fallbackCenter: [12.5535, 55.6905],
-  zoom: 13.4,
+  fallbackZoom: 13.4,
+  zoom: 15,         // my neighbourhood, with the names of the streets
+  meZoom: 17,       // the second tap on the recentre button
+  togetherKm: 15,   // the next mission is on the first view with me, up to this far
   colors: {
     land: '#0d0a14',
     building: '#15101f',
@@ -224,6 +233,7 @@ export const MAP = {
     park: '#17271f',
     road: '#2e2540',
     label: '#8d82a1',
+    street: '#d3c8e6',
     route: '#ff3d9a',
     routeEdge: '#000000',
     waypoint: '#b46bff',
@@ -269,6 +279,12 @@ export const LOOKUP = {
   keep: 400,            // addresses to remember
 };
 
+// The same on a trip, see abroad.js
+export const ABROAD = {
+  aroundKm: 40,         // another town than the trip's city, only when the address names it
+  sameSpotKm: 1,        // answers further apart than this aren't one place, and then nobody knows which one is meant
+};
+
 // The search on the map (search.js), with Photon: worldwide, the nearest first.
 export const SEARCH = {
   letters: 3,           // from this many
@@ -289,6 +305,7 @@ export const ROUTES = {
   },
   reuseMinutes: 5,  // the same route again within this time, if I'm still...
   reuseMeters: 60,  // ...this close to where it began
+  showMeters: 150,  // one I have already is drawn for a mission I have to leave for, this close to where it began
   timeoutMs: 15000,
 };
 

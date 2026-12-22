@@ -1,7 +1,7 @@
 // Finishing a mission by being there. My position is only compared here, on the phone. It never goes to
 // the script or anywhere else.
 import { dayOf } from './character.js';
-import { ARRIVAL } from './config.js';
+import { ARRIVAL, GPS } from './config.js';
 import { distanceKm, distanceText } from './geo.js';
 import { hasLocation, isDueToday, isLocked } from './missions.js';
 import { read, write } from './storage.js';
@@ -31,9 +31,12 @@ export function arrivedAt(places, me) {
   return places.find(({ mission, meters }) => meters <= ARRIVAL.nearM && !mission.ids.some((id) => not.includes(id)))?.mission || null;
 }
 
-export function gpsText(places, me) {
+// The chip on the map: only when something is wrong, or a mission is close. Without a position yet there is nothing to say.
+export function gpsText(places, me, { isOff = false } = {}) {
+  if (isOff) return 'GPS off';
+  if (!me) return '';
+  if (!isPrecise(me)) return 'GPS not precise';
+  if ((me.accuracy ?? 0) > GPS.accuracyM) return 'Weak GPS signal';
   const [nearest] = places;
-  if (!isPrecise(me)) return 'GPS on · not precise';
-  if (!nearest) return 'GPS on';
-  return `GPS on · ${distanceText(nearest.meters)} away`;
+  return nearest?.meters <= ARRIVAL.chipM ? `${distanceText(nearest.meters)} away` : '';
 }

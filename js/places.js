@@ -1,5 +1,7 @@
 // From an address to a spot on the map. The phone asks Photon first, then Nominatim;
-// both use OpenStreetMap data. Only the address is sent, and answers are remembered.
+// both use OpenStreetMap data. Only the address is sent, and answers are remembered. On a trip it's looked up around the
+// trip's city (abroad.js), and remembered for that city, so an old "not found" from Denmark doesn't count there.
+import { bestAbroad, cityFrom, cityFromPhoton, partsAbroad, plan } from './abroad.js';
 import { AREAS, LOOKUP } from './config.js';
 import { read, remove, write } from './storage.js';
 
@@ -8,6 +10,8 @@ const DAY = 86400000;
 
 /* ---------- Remembered places ---------- */
 
+// What everything here calls an address: the text itself, and on a trip with its city after it. No address has a new line in it.
+export const placeKey = (address, city = null) => (address && city ? `${address}\n${city}` : address || null);
 const keyOf = (address) => address.toLowerCase();
 const isKnown = (spot) => Boolean(spot) && (Number.isFinite(spot.lat) || spot.retryAt > Date.now());
 
@@ -58,6 +62,7 @@ export async function lookUpMissing(getAddresses, onAnswer) {
 
 // { lat, lng, area }, { retryAt } when nobody knows it, or null when both services fail.
 export async function lookUp(address, failed = new Set(), services = [askPhoton, askNominatim]) {
+  if (address.includes('\n')) return lookUpAbroad(address, failed);
   const wanted = partsOf(address);
   let street = null; // the right street, but not the house
   for (const ask of services) {
@@ -78,6 +83,86 @@ export async function lookUp(address, failed = new Set(), services = [askPhoton,
   // With one service down, ask again tomorrow instead of in two weeks.
   return { retryAt: Date.now() + (failed.size ? 1 : LOOKUP.retryMissAfterDays) * DAY };
 }
+
+/* ---------- On a trip ---------- */
+
+async function lookUpAbroad(key, failed) {
+  const [address, name] = key.split('\n');
+  const place = await findCity(name, failed);
+  if (!place) return null;
+  const wanted = Number.isFinite(place.lat) && partsAbroad(address, place);
+  const what = wanted && plan(wanted, place);
+  let street = null;
+  for (const ask of what ? [photonAbroad, nominatimAbroad] : []) {
+    const service = ask === photonAbroad ? askPhoton : askNominatim; // the same ones, so what failed at home is left alone too
+    const hits = [];
+    for (const query of what.queries) {
+      if (failed.has(service) || (query.tag && ask === nominatimAbroad)) continue;
+      await new Promise((resolve) => { setTimeout(resolve, LOOKUP.gapMs); });
+      try {
+        hits.push(...await ask(query, what.box, place));
+        const best = bestAbroad(hits, wanted, place);
+        if (best?.exact) return best.spot;
+        street ||= best?.spot;
+      } catch (error) {
+        console.warn('An address lookup failed', error);
+        failed.add(service);
+      }
+    }
+  }
+  if (street) return street;
+  // All of a Danish address, with its postcode: something at home, on a day I'm away
+  const { number, postcode } = partsOf(address);
+  if (number && postcode) return lookUp(address, failed);
+  if (what && failed.has(askPhoton) && failed.has(askNominatim)) return null;
+  return { retryAt: Date.now() + (failed.size ? 1 : LOOKUP.retryMissAfterDays) * DAY };
+}
+
+// The trip's city, remembered like an address: see cityFrom in abroad.js. Null when nobody answers.
+async function findCity(name, failed) {
+  const key = `\n${name}`;
+  const known = read(PLACES_KEY)?.[keyOf(key)];
+  if (isKnown(known)) return known;
+  // Nominatim first here: it knows the name in every language, and which Florence is the well-known one.
+  const services = [
+    [askNominatim, async () => cityFrom(await getJson('https://nominatim.openstreetmap.org/search', { q: name, format: 'jsonv2', limit: 10, addressdetails: 1, namedetails: 1, 'accept-language': 'en' }), name)],
+    [askPhoton, async () => cityFromPhoton((await getJson('https://photon.komoot.io/api/', { q: name, limit: 5, lang: 'en', layer: 'city' })).features, name)],
+  ];
+  let place = null;
+  for (const [service, ask] of services) {
+    if (place || failed.has(service)) continue;
+    await new Promise((resolve) => { setTimeout(resolve, LOOKUP.gapMs); });
+    try { place = await ask(); } catch (error) {
+      console.warn('A city lookup failed', error);
+      failed.add(service);
+    }
+  }
+  if (!place && failed.has(askPhoton) && failed.has(askNominatim)) return null;
+  place ||= { retryAt: Date.now() + (failed.size ? 1 : LOOKUP.retryMissAfterDays) * DAY };
+  remember(key, place);
+  return place;
+}
+
+async function photonAbroad({ text, tag }, [south, north, west, east], { lat, lng }) {
+  const { features } = await getJson('https://photon.komoot.io/api/', { q: text, limit: 15, lat, lon: lng, bbox: [west, south, east, north].join(','), ...(tag && { osm_tag: tag }) });
+  return features.map(({ geometry, properties: p }) => ({
+    lat: geometry.coordinates[1], lng: geometry.coordinates[0], country: p.countrycode, names: [p.name].filter(Boolean),
+    street: p.street || (p.type === 'street' ? p.name : null), number: p.housenumber, postcode: p.postcode,
+    city: p.city, parts: [p.district, p.locality, p.county], kind: `${p.osm_key}:${p.osm_value}`,
+  }));
+}
+async function nominatimAbroad({ text }, [south, north, west, east], { country }) {
+  const results = await getJson('https://nominatim.openstreetmap.org/search', {
+    q: text, format: 'jsonv2', limit: 15, addressdetails: 1, namedetails: 1, countrycodes: country.toLowerCase(), viewbox: [west, north, east, south].join(','), bounded: 1,
+  });
+  return results.map(({ lat, lon, name, address: a, category, type, namedetails }) => ({
+    lat, lng: lon, country: a.country_code, names: [...new Set([name, ...Object.values(namedetails || {})])].filter(Boolean),
+    street: a.road || (category === 'highway' ? name : null), number: a.house_number, postcode: a.postcode,
+    city: a.city || a.town || a.village || a.municipality, parts: [a.suburb, a.borough, a.city_district, a.quarter, a.neighbourhood, a.county], kind: `${category}:${type}`,
+  }));
+}
+
+/* ---------- Asking ---------- */
 
 async function getJson(url, params) {
   const response = await fetch(`${url}?${new URLSearchParams(params)}`, {

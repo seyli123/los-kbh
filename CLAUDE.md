@@ -44,7 +44,8 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: purchases in other currencies | Built (21 December 2026). **The owner has to paste `Code.gs`, run `checkSetup` and allow "Connect to an external service", and deploy a new version** |
 | Fixes from a second screen recording: heist corrections, free after bills, the radio after a pause, the wheel, the recap | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** (only for corrections of a heist that move cash) |
 | Extra: a purchase that is a monthly payment counts once, "Was this your Bike payment?" | Built (21 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
-| Extra: Map 2.0: the next mission, search, routes, missions of a place, and the GPS | Built (22 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and paste an openrouteservice key (`SETUP.md`, section 6)** |
+| Extra: Map 2.0: the next mission, search, routes, missions of a place, and the GPS | Built (22 December 2026). The owner says the GPS works. "Make it a mission" needs the new `Code.gs` |
+| Extra: the new bottom of the map (a small card, time to leave, round buttons), and places abroad | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -154,8 +155,8 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **Leave-by time** (`leaveBy` in `js/missions.js`, `FLIGHT` in `js/config.js`): a flight's time is
   2 hours before departure, minus the way from home. The card also has the departure, the flight
   number and the destination.
-- **Trips** (`tripFromEvent_`, `trips_`, `currentTrip`): an all-day "In Lisbon" is a grey strip on the
-  map and above the list, from 7 days before, and not a mission.
+- **Trips** (`tripFromEvent_`, `trips_`, `currentTrip`): an all-day "In Lisbon" is a grey strip above the list,
+  from 7 days before, and not a mission. On the map it's in the line under the title (`mapLine`), only while it's on.
 - **"After your trip"** (`canWait`): while away, on what is in Copenhagen and has no appointment or
   last day before the owner is back. On a reminder always, because its date is only a plan.
 - **Fewer stars:** calendar events go through the email rules too (`eventCategory_`), and
@@ -347,7 +348,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **The card** (N1, `bossCard` in `js/boss-screen.js`) is the first thing on the Missions tab, above the trip, and takes
   the place of the mission's row while it's the boss. Its button opens the sheet (N2), whose button finishes it.
 - **On the map** the mission's blip is a skull with the danger zone, or on the safehouse's other corner without a
-  place. "BOSS IN TOWN" is under the date, and the trip and the pill move down for it (`has-boss`). Every blip has a
+  place. The next mission's card says "Today's boss" ("BOSS IN TOWN" in the header is gone since 22 December 2026). Every blip has a
   black outline now.
 - **BOSS DEFEATED** (N3, `#boss-defeated`) instead of MISSION PASSED or the arrival card. After a sync, once a day per
   browser (`missions.bossSeen.v1`), and only when the queue is empty. Undoing the boss shows it again next
@@ -623,8 +624,40 @@ A payment with a day came off as `fix` and again as the purchase. `README.md` ha
 - **A searched place is reached at 40 m,** a mission at 100 m as before.
 - **The nearest piece of the line** prefers what is just ahead of where I was (`nearestOn`), for a street I use twice.
 - **The demo's route rides by itself** (`demoSpeed`), so it can be tried on the sofa. Its streets are real, its places aren't. By car it has no stop.
-- **`endGps` is the only way out:** the trip, the demo's timer, the Wake Lock and the map's bearing. The location goes on as before, for "GPS on".
+- **`endGps` is the only way out:** the trip, the demo's timer, the Wake Lock and the map's bearing. The location goes on as before, for the map.
 - **The numbers of openrouteservice's free quota aren't in here.** Their pages couldn't be read; the app only knows 429 and "Quota exceeded".
+
+## The new bottom of the map, and places abroad (22 December 2026)
+
+`README.md` ("The map" and "Trips") has the rules and the numbers. The owner approved mockups, but they weren't in the Codespace, only the
+description in the request.
+
+- **The small card** (`js/next-card.js`): `--next` is the height of the card in front with its space, and the round buttons, the chip, Undo and the (i)
+  all stand on it. With a card open that is `--card-height` (`measureCard` in `js/app.js`).
+- **Time to leave** (`leavingFirst` in `js/next.js`, `NEXT` in `js/config.js`): checked every 15 seconds. Only the text of the minutes changes then, so the
+  focus and a swipe stay. `keptRoute` in `js/routes.js` only gives a route from memory, and `setTrail` in `js/map.js` draws it.
+- **One card for a mission:** `openCard`, from the small card, a blip, the list and WANTED. `wayPart` is its new top part, also in the boss's sheet.
+- **The camera** (`frameHome` in `js/map.js`): the first view, Recentre and MAP on the map. It follows a new next mission until I move the map myself.
+- **The (i) is at the bottom left now,** because the round buttons are at the right. The chip waits until it has folded.
+- **Street names** are in `js/map-style.js` (`names`): big streets from zoom 12.8, small ones from 14.4.
+- **My arrow stands beside the home blip** (`standBesideHome`) when it would be under it. Not during a ride.
+
+### Places abroad
+
+- **Only the app changed.** The script already sent the address as it is, and the trips.
+- **The key of an answer is the address, and on a trip also the city** (`placeKey`), so an old "not found" from Denmark doesn't count there.
+- **The city comes from Nominatim,** because Photon's order is wrong for it: its first Florence is in Alabama. Photon is the fallback.
+- **On the day one trip ends and another begins,** the later one counts (`tripOn`).
+- **Two hits far apart are no hit,** like a chain with a shop in every quarter. A street in the address says which one.
+- **A stop or a car park only counts when its name is exactly the one I wrote,** and after everything else: "Hôtel de Ville" is also a metro station.
+- **Times of events are still Copenhagen's,** because the script writes them so. In another time zone "Leave at" can be off.
+
+### The map's buttons and small phones
+
+- **"Done" on the map gives Undo** for a moment, also from the opened card. On the Missions tab it's in the list.
+- **When there is no room** (320×568, or a very long card) the round buttons hide while a card is open (`cramped`), and the blips too when they would be
+  behind the title (`no-map`). The card stays under the header there and scrolls.
+- **There was no "call" on a mission's card,** so there is none now.
 
 Where these differ from the original brief, these win.
 
@@ -679,8 +712,8 @@ Where these differ from the original brief, these win.
 - **Three overdue samples** (internet bill, laundry, kitchen), so the demo starts at 3 stars.
 - **Completed missions** leave the map but stay in the list, crossed out, with undo.
   Undo takes the cash back.
-- **Tapping MAP while on the map** recentres on the owner. This replaces a locate button,
-  to keep the map clean.
+- **Tapping MAP while on the map** shows the owner and the next mission, like the Recentre button that the owner asked
+  for on 22 December 2026.
 - **Tapping a row** opens the card over the list. Switching to MAP then keeps the card
   open and shows the route.
 - **Other blips dim** while one is selected, because they bunch up on long routes.
@@ -1142,7 +1175,10 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
-**Map 2.0:** the owner pastes `Code.gs`, deploys a new version, pastes a key and rides somewhere. Not tried for real: openrouteservice with a real key
+**The new bottom of the map, and places abroad:** the owner tests it. Not tried on an iPhone: swiping and pulling the card, VoiceOver, the street names in
+daylight, and the battery. An address abroad that isn't found goes in `tests/abroad.test.mjs`, as a made-up one of the same shape.
+
+**Map 2.0:** the owner says the GPS works (22 December 2026). Not known yet: openrouteservice with a real key
 (its answers for a wrong key come from one try with a made-up key; how a used-up quota looks is a guess from the status codes), the Wake Lock in the home screen app, the iPhone's
 heading and accuracy on a bike, the battery, iOS closing the app on the way, the keyboard over the search, and reading it in daylight.
 Later: "Metro and bus" when the owner has the Rejseplanen key.
@@ -1365,6 +1401,11 @@ Map 2.0 was checked in WebKit at 390×797, 390×844 and 320×568, with the real 
 swiping, the search and its messages, every routing error, the key in the settings, making a mission, the demo's ride by bike, car and on foot (with
 Reduce Motion too) with two stops, and a ride with `setGeolocation`: off route, panning, a new page on the way, arriving, and the Wake Lock (a
 stand-in) and the location after END.
+
+The new bottom of the map was checked in WebKit at 390×797 and 320×568, with the real map and a faked script: small, growing at 30 minutes, tapped, no place, locked,
+boss, 3 and 5 stars, LAY LOW, a long title, a trip, at home, the location off and rough, Reduce Motion, all the buttons, the route from memory without a new request, and a ride with
+`setGeolocation` before and after END. A script measured the overlaps, the labels and the 44 px. The faked script has to remember `done`, or it undoes everything.
+Places abroad: `tests/abroad.test.mjs` with made-up places, and once with the real Photon and Nominatim for well-known places in Lyon, Rome and New York.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

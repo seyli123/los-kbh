@@ -81,6 +81,7 @@ node tools/stamp.mjs
 | `js/made.js`, `js/made-screen.js` | "Make it a mission": a mission I make from a place |
 | `js/demo-route.js` | The demo's ready-made route |
 | `js/places.js` | From an address to a spot on the map, with Photon and Nominatim |
+| `js/abroad.js` | The rules for a place on a trip: the city, French and American addresses, and which answer counts |
 | `js/geo.js` | My position and travel time estimates |
 | `js/sync.js` | The connection to the Apps Script: address, key, fetching, last result, and the shared game |
 | `js/settings-screen.js` | The screen for that connection, or the demo |
@@ -154,8 +155,23 @@ airport, København H, Nørreport, the bus terminal and Malmö C. Copy a line to
 ## Trips
 
 An all-day event like "In Lisbon", "Trip to Lisbon" or "Ferie i Lissabon" isn't a mission. It's a
-grey strip at the top: "TRIP · Lisbon · 4–7 Mar". During the trip, what can only be done in
+grey strip above the list: "TRIP · Lisbon · 4–7 Mar". On the map it's in the line under the title, while the trip is on:
+"TUE 4 MAR · TRIP TO THE 7TH". During the trip, what can only be done in
 Copenhagen and has no appointment or last day before you're back says "After your trip".
+
+A mission on a day of the trip is looked up in and around the trip's city, in that country. Every other day, and a
+flight, a train or a hotel, is looked up as at home.
+
+| On a trip | What counts |
+| --- | --- |
+| The city | The best known one with that name, in any language, from Nominatim |
+| Names | Without accents, capitals and small words. "Hôtel de ville" is also the town hall by another name |
+| Addresses | "12 rue Exemple, 69001 Lyon" and "20 W 34th St, New York, NY 10001". "av.", "bd", "St" and "Fifth" are understood |
+| Another town | Only when the address names it, and at most 40 km away |
+| Two answers more than 1 km apart | None: nobody knows which one |
+| A whole Danish address, with a number and a postcode | Also looked up in Denmark, when the city doesn't have it |
+
+Each city has its own answers on the phone, so something that wasn't found from Copenhagen is asked again on the trip.
 
 ## The character
 
@@ -303,7 +319,23 @@ others are queued in the order I made them, and one that is over stays in the ar
 ## The map: next mission, search and GPS
 
 - **Next mission:** today's open missions by time ("Clock in" by the end of work), then the
-  boss, then the rest. "Leave in" is the time minus the way there. Nothing left: LAY LOW, with the next upcoming one.
+  boss, then the rest. Nothing left: LAY LOW, with the next upcoming one. A small card of 88 px, with one round button:
+  START GPS when the place is known, a lock when it can't be done yet, and otherwise a check for Done.
+- **Time to leave:** from 30 minutes before I have to leave (the time minus the way there) until it starts, that mission goes
+  first and its card grows, with "LEAVE IN 12 MIN". Its route is drawn when I have one already. Nothing is asked for it.
+- **A tap** on the card, or on a blip, opens the mission's own card, the same as on the Missions tab.
+- **The first view, and Recentre:** me and the next mission. When it's more than 15 km away or has no place, my neighbourhood.
+  A second tap on Recentre zooms in on me.
+- **The line under the title:** the date, and how many missions are left, or until when the trip is.
+- **The GPS chip** only shows when something is wrong, or a mission is close:
+
+  | It says | When |
+  | --- | --- |
+  | GPS off | The location is off |
+  | GPS not precise | Worse than 100 m |
+  | Weak GPS signal | Worse than 35 m |
+  | 240 m away | A mission of today within 300 m |
+
 - **Search:** Photon, from 3 letters and 300 ms after the last key. It gets the letters and my position in 2 decimals
   (about a kilometre).
 - **Routes:** openrouteservice, only when I open the sheet, leave the route, or pass near a mission. The chosen way to go is asked first.

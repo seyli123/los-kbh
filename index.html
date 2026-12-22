@@ -74,15 +74,17 @@
       </div>
     </header>
 
-    <div id="trip"></div>
-    <button type="button" id="search-pill"></button>
     <div id="pill" role="status"></div>
     <p id="gps"></p>
     <section id="next" aria-label="Next mission"></section>
+    <div id="map-buttons" role="group" aria-label="The map">
+      <button type="button" id="search-button" aria-label="Search a place"></button>
+      <button type="button" id="centre-button" data-act="centre" aria-label="Show me and the next mission. Tap again to zoom in on me"></button>
+    </div>
     <div id="next-undo" role="status" aria-live="polite" inert></div>
 
     <div id="scrim"></div>
-    <div id="card" role="dialog" aria-label="Mission details" inert></div>
+    <div id="card" role="dialog" aria-label="Mission details" tabindex="-1" inert></div>
 
     <nav class="tabs" aria-label="Main">
       <button type="button" data-tab-btn="map"></button>

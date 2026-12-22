@@ -1,4 +1,4 @@
-// The search on the map: the pill under the title, and the field with the results over a dimmed map. See search.js.
+// The search on the map: the round button above the next mission, and the field with the results over a dimmed map. See search.js.
 import { CATEGORIES } from './config.js';
 import { distanceKm, distanceText } from './geo.js';
 import { html, raw, render } from './html.js';
@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { clearRecent, createSearch, recentPlaces, rememberPlace } from './search.js';
 
 const screen = document.querySelector('#search');
-const pill = document.querySelector('#search-pill');
+const button = document.querySelector('#search-button');
 const svg = (...args) => raw(icon(...args));
 
 let hooks = {};      // { mine(), near(), from(), choose(place) }, see useSearch
@@ -81,11 +81,11 @@ const view = window.visualViewport;
 function fit() { if (isSearchOpen() && view) screen.style.setProperty('--seen', `${Math.round(view.height)}px`); }
 view?.addEventListener('resize', fit);
 
-render(pill, html`${svg('search', 16, 2.4)}Search a place`);
-pill.addEventListener('click', openSearch);
+render(button, svg('search', 21, 2.4));
+button.addEventListener('click', openSearch);
 screen.addEventListener('input', ({ target }) => search.type(target.value, hooks.near()));
 screen.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); pill.focus({ preventScroll: true }); }
+  if (event.key === 'Escape') { event.stopPropagation(); closeSearch(); button.focus({ preventScroll: true }); }
   if (event.key === 'Enter' && event.target.matches('input')) event.target.blur(); // the results stay, the keyboard goes
 });
 screen.addEventListener('click', (event) => {

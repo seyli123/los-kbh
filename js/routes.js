@@ -57,6 +57,13 @@ export async function getRoute(mode, from, to, { via = null, isNew = false, sign
   return route;
 }
 export const forgetRoutes = () => kept.clear();
+// One that I have already, to draw before I leave, or null. It never asks for one.
+export function keptRoute(to, from) {
+  const isNear = (start) => Boolean(from) && distanceKm(start, from) * 1000 <= ROUTES.showMeters;
+  if (isDemoRoute(to)) return isNear(DEMO_START) ? demoRoute(lastMode()) : null;
+  const modes = [lastMode(), ...Object.keys(ROUTES.modes)];
+  return modes.map((mode) => kept.get(keyOf(mode, to))).find((old) => old && isNear(old.from))?.route || null;
+}
 
 /* ---------- Words ---------- */
 

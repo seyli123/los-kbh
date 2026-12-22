@@ -4,7 +4,7 @@ import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAX_STARS, OFFICE, 
 import { distanceKm, transitMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
 import { madeHere } from './made.js';
-import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
+import { areaOf, findPlace, isMissing, partsOf, placeKey, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped, isPayment } from './store.js';
 import { SAMPLE_HOME, sampleLog, sampleMissions } from './sample-data.js';
@@ -84,7 +84,7 @@ function workplace(m) {
 function isAtOffice(m, spot) {
   const office = officeSpot();
   if (!office || hasLocation(m)) return false;
-  return !m.address || isMissing(m.address) || (hasLocation(spot) && distanceKm(spot, office) < 0.05);
+  return !m.address || (!m.lookup.includes('\n') && isMissing(m.lookup)) || (hasLocation(spot) && distanceKm(spot, office) < 0.05);
 }
 
 // It only pays when the working day is over.
@@ -126,11 +126,16 @@ function isCurrent(m) {
   return m.overdue || !m.time || !m.dueDate || daysFromToday(m.dueDate) >= 0;
 }
 
+// What to look its place up with, see placeKey in places.js: on a day I'm on a trip, around that city. Flights, trains and hotels
+// have their own rules, so they are looked up like at home.
+export const lookupOf = (m, day = m.dueDate) => placeKey(m.address, !m.address || m.category === 'travel' || m.travel ? null : tripOn(day)?.place);
+
 // My real missions come with an address. The demo already has coordinates.
 function located(m) {
   if (!m.address || hasLocation(m)) return {};
-  const spot = findPlace(m.address);
-  const area = m.area || areaOf(partsOf(m.address).postcode) || spot?.area || null;
+  const spot = findPlace(m.lookup);
+  // A postcode abroad can be one of Copenhagen's too.
+  const area = m.area || (!m.lookup.includes('\n') && areaOf(partsOf(m.address).postcode)) || spot?.area || null;
   return { lat: spot?.lat ?? null, lng: spot?.lng ?? null, area };
 }
 
@@ -140,6 +145,7 @@ const isDoneAtHome = (m, category) => DONE_AT_HOME.includes(category) || (isPaym
 
 function normalise(original) {
   const m = { ...original, ...workplace(original) };
+  m.lookup = lookupOf(m);
   // The same errand can come back under another id, e.g. first from an email and
   // then from the calendar. Use the id it was finished under.
   const ids = [m.id, ...(m.aliases || [])];
@@ -191,12 +197,27 @@ export const iconOf = (m) => (Object.hasOwn(RIDES, m.travel?.mode ?? '') ? RIDES
 
 /* ---------- Trips ---------- */
 
+const allTrips = () => (isLive() ? getCached() : sampleMissions())?.trips || [];
+// The trip of a day, or null. The day I go from one to the next has two: the one that begins.
+export function tripOn(day) {
+  return (day && allTrips().filter((t) => t.from <= day && t.to >= day).sort((a, b) => b.from.localeCompare(a.from))[0]) || null;
+}
+
 // "In Lisbon", all day: { place, label, isNow }, for the strip at the top. The first one that
 // isn't over.
 export function currentTrip() {
-  const { trips = [] } = (isLive() ? getCached() : sampleMissions()) || {};
-  const trip = trips.find((t) => daysFromToday(t.to) >= 0);
+  const trip = allTrips().find((t) => daysFromToday(t.to) >= 0);
   return trip ? { ...trip, label: `${trip.place} · ${dayRange(trip.from, trip.to)}`, isNow: daysFromToday(trip.from) <= 0 } : null;
+}
+
+// The line under it: "Tue 22 Dec · Trip to the 28th", or how many missions are left
+export function mapLine(trip, left, now = new Date()) {
+  const date = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  if (!trip?.isNow) return `${date} · ${left} ${left === 1 ? 'mission' : 'missions'} left`;
+  const days = daysFromToday(trip.to);
+  const n = parseDay(trip.to).getDate();
+  const end = [11, 12, 13].includes(n) ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th';
+  return `${date} · ${days <= 0 ? 'Trip ends today' : days > 27 ? `Trip to ${dayRange(trip.to, trip.to)}` : `Trip to the ${n}${end}`}`;
 }
 
 // The title of the map, by the spot it opened on: null for Copenhagen, which has its image, and else the city of the

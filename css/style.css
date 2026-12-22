@@ -95,7 +95,9 @@ ul { list-style: none; padding: 0; }
 .hud-left { min-width: 0; min-height: 60px; }
 .hud-right { flex: none; text-align: right; }
 /* My real spendable cash, also on the map and the missions. It opens the Cash screen. */
+.cash::after { content: ""; position: absolute; inset: -5px -4px; } /* a touch of 44px */
 .cash {
+  position: relative;
   display: block;
   margin-left: auto;
   min-width: 44px;
@@ -123,16 +125,12 @@ ul { list-style: none; padding: 0; }
 }
 .stars .on .icon + .icon { opacity: 1; scale: 1; transition-timing-function: ease-out, var(--spring); }
 
+/* On the map it's one line, which can go on under the stars */
+#app[data-tab="map"] .hud-sub { margin-top: 9px; white-space: nowrap; }
+
 /* ---------- A trip, and what can wait until after it ---------- */
 .trip { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 26px; }
 .trip b { font-weight: 700; letter-spacing: .08em; }
-/* On the map, from top to bottom: the date, BOSS IN TOWN, the trip, the search, the pill */
-#app { --under-date: 85px; --search: var(--under-date); }
-#app.has-boss { --under-date: 103px; }
-#app.has-trip { --search: calc(var(--under-date) + 25px); }
-#trip { position: absolute; inset: calc(env(safe-area-inset-top) + var(--under-date) - 2px) var(--gutter) auto; z-index: 3; pointer-events: none; }
-#trip .trip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#app:not([data-tab="map"]) #trip { display: none; }
 #story .trip { margin-bottom: 16px; padding: 4px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
 .row-wait { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-style: italic; opacity: .8; }
 .card-wait { margin-top: 4px; color: var(--muted); font-size: 14px; font-style: italic; }
@@ -150,8 +148,7 @@ ul { list-style: none; padding: 0; }
   translate: 0 -8px;
   transition: opacity .25s, translate .35s var(--ease), visibility 0s .25s;
 }
-#app[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + var(--search) + 48px); }
-#app[data-tab="map"].card-open #pill { top: calc(env(safe-area-inset-top) + var(--search)); }
+#app[data-tab="map"] #pill { top: calc(env(safe-area-inset-top) + 86px); }
 #app[data-tab="missions"] #pill { top: calc(env(safe-area-inset-top) + 113px); }
 #pill.show { opacity: 1; visibility: visible; translate: none; transition-delay: 0s; }
 #pill button { pointer-events: auto; }
@@ -193,7 +190,7 @@ ul { list-style: none; padding: 0; }
   position: absolute;
   inset: 0 0 auto;
   z-index: 2;
-  height: calc(env(safe-area-inset-top) + 142px);
+  height: calc(env(safe-area-inset-top) + 118px);
   background: linear-gradient(rgb(13 10 20 / .85), rgb(13 10 20 / .6) 50%, rgb(13 10 20 / 0));
   pointer-events: none;
 }
@@ -255,10 +252,18 @@ ul { list-style: none; padding: 0; }
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
   transition: opacity .3s;
 }
+/* The place of the next mission */
+.blip-name {
+  position: absolute; top: 41px; left: 50%; translate: -50%; max-width: 132px; overflow: hidden; padding: 0 3px; color: #fff; font-size: 12px; font-weight: 700; line-height: 1.25;
+  text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000, 0 0 8px #000; transition: opacity .3s;
+}
 .blip:not(.faded) .blip-day { top: 40px; }
 .blip.selected:not(.faded) .blip-day { top: 46px; color: var(--text); }
 .blip.faded.selected .blip-day { top: 42px; color: var(--text); }
-.card-open .blip:not(.selected) :is(.blip-dot, .blip-day) { opacity: .4; }
+.blip:not(.faded) .blip-day ~ .blip-name { top: 53px; }
+.blip.selected .blip-name { top: 48px; }
+.blip.boss .blip-name { top: 58px; }
+.card-open .blip:not(.selected) :is(.blip-dot, .blip-day, .blip-name) { opacity: .4; }
 @keyframes pulse {
   from { transform: scale(1); opacity: .75; }
   to { transform: scale(2.1); opacity: 0; }
@@ -268,8 +273,9 @@ ul { list-style: none; padding: 0; }
 .me svg { animation: blip-in .45s var(--spring); display: block; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .7)); }
 
 /* The map credit OpenStreetMap asks for, kept quiet */
-.maplibregl-ctrl-bottom-right { bottom: calc(var(--tabs) + var(--next, 0px)); }
-.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+.maplibregl-ctrl-bottom-left { bottom: calc(var(--tabs) + var(--next, 0px)); max-width: calc(100% - 68px); transition: bottom .3s var(--ease); } /* the round buttons are next to it */
+.card-open:not(.no-map) .maplibregl-ctrl-bottom-left { bottom: calc(var(--tabs) + var(--card-height, 0px) + 16px); }
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib.maplibregl-compact {
   margin: 0 8px 8px;
   background: rgb(24 18 31 / .7);
   color: var(--muted);
@@ -379,25 +385,30 @@ ul { list-style: none; padding: 0; }
 
 #card {
   position: absolute;
-  inset: auto 10px calc(var(--tabs) + 10px);
+  inset: auto 12px calc(var(--tabs) + 12px);
   z-index: 5;
   /* On a small phone the boss is taller than the screen. Then it scrolls, or its close button is out of reach. */
-  max-height: calc(100% - var(--tabs) - 20px - env(safe-area-inset-top));
+  max-height: calc(100% - var(--tabs) - 22px - env(safe-area-inset-top));
   overflow: hidden auto;
   overscroll-behavior: contain;
   padding: 16px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  box-shadow: 0 16px 48px rgb(0 0 0 / .6);
+  background: #170d22;
+  border: 1.5px solid #000;
+  border-radius: 20px;
+  box-shadow: 0 0 0 1.5px #ff2e88, 0 12px 40px rgb(0 0 0 / .6);
+  outline: 0;
   transform: translateY(calc(100% + var(--tabs) + 30px));
   visibility: hidden;
   transition: transform .3s cubic-bezier(.4, 0, .7, .4), visibility 0s .3s;
 }
 .card-open #card { transform: none; visibility: visible; transition: transform .45s var(--ease); }
 #card.pulling { transition: none; }
+/* On the map it opens from the small card: its top is there, and goes up */
+#app[data-tab="map"] #card { transform: translateY(calc(100% - 90px)); opacity: 0; transition: transform .25s ease-in, opacity .2s .05s, visibility 0s .25s; }
+#app[data-tab="map"].card-open #card { transform: none; opacity: 1; transition: transform .4s var(--ease), opacity .12s; }
+#app[data-tab="map"].card-open #card.pulling { transition: none; }
 /* A grip: pull it down to close */
-#card::before { content: ""; position: absolute; top: 6px; left: calc(50% - 16px); width: 32px; height: 4px; border-radius: 2px; background: var(--border); }
+#card::before { content: ""; position: absolute; top: 6px; left: calc(50% - 16px); width: 32px; height: 4px; border-radius: 2px; background: #5a3a6b; }
 .card-top { display: flex; align-items: center; gap: 10px; }
 .card-top .disc { width: 32px; height: 32px; }
 .card-category {
@@ -449,6 +460,23 @@ ul { list-style: none; padding: 0; }
 .card-action:active { transform: scale(.98); }
 .card-action.locked { background: none; border: 1px solid var(--border); color: var(--muted); cursor: default; }
 .card-drop { width: 100%; min-height: 48px; margin-top: 8px; border: 1px solid var(--border); border-radius: 14px; color: var(--muted); font-weight: 600; }
+/* When to leave, START GPS, and under it Done and Open in Maps */
+.card-leave { margin-top: 8px; color: #ffd23d; font: 400 24px/1.2 var(--display); letter-spacing: .03em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.card-leave[hidden] { display: none; }
+.card-go { width: 100%; min-height: 54px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 11px; border-radius: 14px; font: 400 22px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.card-pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 9px; margin-top: 10px; }
+.card-pair .card-action { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 0 8px; font-size: 14px; line-height: 1.2; text-align: center; text-decoration: none; }
+.card-action.quiet { min-height: 48px; border: 2px solid #5a3a6b; background: none; color: var(--text); }
+.card-action.quiet .icon { color: var(--money); }
+.card-open.no-map #map-view .maplibregl-marker { visibility: hidden; } /* they would be behind the title */
+@media (max-width: 350px) { .card-pair .card-action { padding: 0 4px; font-size: 13px; letter-spacing: .02em; } }
+/* On a small phone it stays under the header, and scrolls when it has more to say */
+@media (max-height: 600px) {
+  #app[data-tab="map"] #card { max-height: calc(100% - var(--tabs) - 104px - env(safe-area-inset-top)); overflow-y: auto; }
+  .card-leave { margin-top: 4px; font-size: 21px; }
+  .card-go { min-height: 48px; margin-top: 7px; }
+  .card-pair { margin-top: 8px; }
+}
 .card-steps { display: grid; gap: 10px; margin-top: 12px; padding-left: 20px; color: var(--muted); font-size: 14px; }
 .card-steps li::marker { color: var(--pink); font-weight: 700; }
 .card-action.undo { background: none; border: 1px solid var(--border); color: var(--text); }
@@ -715,8 +743,9 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 
 /* ---------- Being there ---------- */
 /* Above the map credit, which is as wide as the screen at first */
-#gps { position: absolute; left: 10px; bottom: calc(var(--tabs) + var(--next, 0px) + 38px); z-index: 3; padding: 0 12px; border: 1px solid var(--border); border-radius: 15px; background: rgb(24 18 31 / .9); color: var(--money); font-size: 12px; font-weight: 600; line-height: 28px; pointer-events: none; transition: opacity .25s; }
+#gps { position: absolute; left: 10px; bottom: calc(var(--tabs) + var(--next, 0px) + 38px); z-index: 3; padding: 0 12px; border: 1px solid var(--border); border-radius: 15px; background: rgb(24 18 31 / .9); color: var(--money); font-size: 12px; font-weight: 600; line-height: 28px; pointer-events: none; transition: opacity .25s, bottom .3s var(--ease); animation: fade-in .3s 2s backwards; } /* the first positions are often rough */
 #gps:empty, #app:not([data-tab="map"]) #gps { display: none; }
+#app:has(.maplibregl-compact-show) #gps { visibility: hidden; } /* the names of who made the map unfold there */
 .card-open #gps { opacity: 0; }
 #arrival { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; padding: 0 18px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
 #arrival.show { opacity: 1; visibility: visible; transition-delay: 0s; }
@@ -1249,13 +1278,11 @@ p.settings-hint { font-size: 13px; }
 }
 .boss-go:active { translate: 2px 2px; box-shadow: 1px 1px 0 #000; }
 .boss-category { display: inline-flex; align-items: center; gap: 8px; color: #ff3b47; }
+.boss-body .card-action:not(.quiet, .locked) { border: 2px solid #000; background: var(--hot); color: #1a0610; }
 
 /* No boss today */
 .quiet-streets { margin-bottom: 18px; color: #6f6580; font: 400 17px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; }
 .quiet-streets span { color: #574e66; }
-
-/* Under COPENHAGEN on the map. The trip and the pill move down for it. */
-.boss-in-town { display: inline-flex; align-items: center; gap: 6px; color: #ff3b47; text-shadow: 0 0 10px rgb(255 59 71 / .6); }
 
 /* The map: every blip has a black outline, like a radar icon, and the boss is a skull */
 .blip-dot { border: 2px solid #000; }
@@ -1852,61 +1879,67 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
   --sunset-button: linear-gradient(90deg, #ffd23d, #ff8a3c 38%, #ff2e88 72%, #b07cff);
 }
 /* Out of the way of an open card: never two at once. Swiping sideways scrolls the list, one card at a time. */
-#next { position: absolute; inset: auto 0 var(--tabs); z-index: 4; transition: transform .3s var(--ease), opacity .2s, visibility 0s; }
-#app:not([data-tab="map"]) #next, #app:not([data-tab="map"]) #next-undo { visibility: hidden; transition: none; }
-.card-open #next { transform: translateY(40px); opacity: 0; visibility: hidden; transition: transform .25s, opacity .2s, visibility 0s .25s; }
-.next-list { display: flex; gap: 11px; overflow: auto hidden; overscroll-behavior: contain; padding: 4px 34px 12px 12px; scroll-padding-left: 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+#next { position: absolute; inset: auto 0 var(--tabs); z-index: 4; transition: opacity .2s, visibility 0s; }
+#app:not([data-tab="map"]) :is(#next, #next-undo, #map-buttons) { visibility: hidden; transition: none; }
+.card-open #next { opacity: 0; visibility: hidden; transition: opacity .15s, visibility 0s .15s; }
+.next-list { display: flex; align-items: flex-end; gap: 11px; overflow: auto hidden; overscroll-behavior: contain; padding: 4px 34px 12px 12px; scroll-padding-left: 12px; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .next-list::-webkit-scrollbar { display: none; }
 .next-card {
-  flex: 0 0 calc(100% - 2px); min-width: 0; display: flex; flex-direction: column; padding: 13px 15px 14px; scroll-snap-align: start; scroll-snap-stop: always;
+  position: relative; flex: 0 0 calc(100% - 2px); min-width: 0; min-height: 88px; display: flex; flex-wrap: wrap; align-items: center; padding-right: 13px; scroll-snap-align: start; scroll-snap-stop: always;
   border: 1.5px solid #000; border-radius: 20px; background: #170d22; box-shadow: 0 0 0 1.5px #ff2e88, 0 6px 16px rgb(0 0 0 / .5);
 }
 .next-card:only-child { flex-basis: calc(100% + 22px); }
-.next-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.next-top span { color: #ff5c9d; }
-.next-top b { flex: none; color: #ffd23d; font-weight: 800; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-.next-card.boss .next-top span { color: #ff5a66; }
-.next-title {
-  margin: 1px 0 0 -2px; padding: 2px 0 3px 2px; overflow: hidden; color: #fff; font: 400 31px/1.2 var(--display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap;
-  -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
-}
-.next-title.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-.next-line { display: flex; min-height: 21px; color: var(--muted); font-size: 14px; white-space: pre; }
+/* All of the card but its button opens it */
+.next-open { flex: 1; min-width: 0; min-height: 85px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 13px; text-align: left; }
+.next-open:focus-visible { outline-offset: -4px; border-radius: 18px; }
+.next-open:active { opacity: .75; }
+.next-text { flex: 1; min-width: 0; display: block; }
+.next-top { display: block; overflow: hidden; color: #ff5c9d; font-size: 11.5px; font-weight: 800; line-height: 15px; letter-spacing: .11em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.next-card.late .next-top { color: var(--red); }
+.next-card.boss .next-top { color: #ff5a66; }
+.next-title { display: block; overflow: hidden; margin-left: -2px; height: 32px; color: #fff; font: 400 23px/32px var(--display); letter-spacing: .01em; text-transform: uppercase; white-space: nowrap; }
+.next-title > span { display: block; overflow: hidden; padding: 0 4px 0 2px; text-overflow: ellipsis; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 2px 2px 0 #000; }
+.next-line { display: flex; color: var(--muted); font-size: 13.5px; line-height: 18px; white-space: pre; }
 .next-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .next-line b { flex: none; font-weight: 500; }
-.next-buttons { display: flex; gap: 9px; margin-top: auto; padding-top: 11px; }
-.next-buttons button { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; font: 400 19px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
-.next-go { flex: 1.7; border: 2px solid #000; background: var(--sunset-button); color: #1a0610; box-shadow: 2px 2px 0 #000; }
+.next-go { border: 2px solid #000; background: var(--sunset-button); color: #1a0610; box-shadow: 2px 2px 0 #000; }
 .next-go:active { translate: 2px 2px; box-shadow: none; }
-.next-done { flex: 1; border: 2px solid #5a3a6b; color: var(--text); }
-.next-done .icon { color: var(--money); }
-.next-done:active { opacity: .7; }
-.next-done:disabled { opacity: .5; cursor: default; }
-.next-card.low { margin: 4px 12px 12px; padding: 0 15px 14px; overflow: hidden; }
-.low-top { position: relative; height: 78px; margin: 0 -15px 6px; border-bottom: 1.5px solid #000; }
+.next-round { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; }
+.next-done { border: 2px solid #000; background: #35d073; color: #04150b; box-shadow: 2px 2px 0 #000; }
+.next-done:active { translate: 2px 2px; box-shadow: none; }
+.next-round.lock { border: 2px solid #5a3a6b; color: var(--muted); cursor: default; }
+@media (max-width: 350px) {
+  .next-card { padding-right: 11px; }
+  .next-open { gap: 9px; padding: 0 8px 0 11px; }
+  .next-open .disc { width: 34px; height: 34px; }
+}
+/* Time to leave: it grows */
+.next-card.soon { padding: 6px 13px 13px 0; }
+.next-card.soon .next-open { flex-basis: 100%; padding-block: 4px; }
+.next-leave { display: block; color: #ffd23d; font: 400 27px/34px var(--display); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.next-go.wide { flex: 1; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 9px; margin: 6px 0 0 13px; border-radius: 14px; font: 400 21px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+/* Nothing left today */
+.next-card.low { flex-wrap: nowrap; align-items: stretch; margin: 4px 12px 12px; padding: 0; overflow: hidden; }
+.low-top { flex: none; width: 98px; border-right: 1.5px solid #000; }
 .low-sky { display: block; width: 100%; height: 100%; }
-.low-line { font-size: 15px; font-weight: 600; }
-.low .next-line { margin-top: 1px; }
+.low .next-text { align-self: center; padding: 5px 13px 6px 14px; }
+.low-line { font-size: 13.5px; font-weight: 600; line-height: 18px; }
+
+/* The search and the recentre button, 12px above the card, whatever its height is */
+#map-buttons { position: absolute; right: 12px; bottom: calc(var(--tabs) + var(--next, 0px) + 8px); z-index: 4; display: grid; gap: 10px; transition: bottom .3s var(--ease), opacity .2s, visibility 0s; }
+#map-buttons button { width: 48px; height: 48px; display: grid; place-items: center; border: 1.5px solid #000; border-radius: 50%; background: rgb(23 13 34 / .94); box-shadow: 0 0 0 1px #5a3a6b, 0 4px 12px rgb(0 0 0 / .4); color: #ff5c9d; }
+#map-buttons button:active { background: #2a1638; }
+#map-buttons #centre-button { color: var(--text); }
+.card-open #map-buttons { bottom: calc(var(--tabs) + 12px + var(--card-height, 0px) + 12px); }
+.card-open.cramped #map-buttons { bottom: calc(var(--tabs) + var(--next, 0px) + 8px); opacity: 0; visibility: hidden; }
+
 /* Undo, for a moment, above the card */
-#next-undo { position: absolute; inset: auto 12px calc(var(--tabs) + var(--next, 0px) + 6px); z-index: 5; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility 0s .2s; }
+#next-undo { position: absolute; inset: auto 72px calc(var(--tabs) + var(--next, 0px) + 6px) 12px; z-index: 5; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility 0s .2s; }
 #next-undo.show { opacity: 1; visibility: visible; transform: none; transition: opacity .2s, transform .2s; }
 #next-undo.show .offer-undo-time { animation: shrink var(--time) linear forwards; }
-@media (max-height: 600px) {
-  .low-top { height: 58px; }
-  .next-card { padding-block: 10px 11px; }
-  .next-buttons { padding-top: 7px; }
-}
 
 /* ---------- Searching a place (search-screen.js) ---------- */
 
-#search-pill {
-  position: absolute; top: calc(env(safe-area-inset-top) + var(--search)); left: var(--gutter); z-index: 3; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 17px 0 14px;
-  border: 1.5px solid #000; border-radius: 22px; background: rgb(23 13 34 / .94); box-shadow: 0 0 0 1px #5a3a6b, 0 4px 12px rgb(0 0 0 / .4); color: #d9cfe8; font-size: 14px; font-weight: 600; transition: opacity .2s, visibility 0s;
-}
-#search-pill .icon { color: #ff5c9d; }
-#search-pill:active { background: #2a1638; }
-#app:not([data-tab="map"]) #search-pill { visibility: hidden; transition: none; }
-.card-open #search-pill { opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s; }
 #search { position: absolute; inset: 0; z-index: 7; background: rgb(8 5 14 / .72); }
 #search[hidden] { display: none; }
 .search-bar {
@@ -1948,8 +1981,8 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 /* The sheet is in their place */
 .tabs { transition: translate .3s var(--ease); }
 .route-open .tabs { translate: 0 110%; }
-.route-open :is(#next, #next-undo, #search-pill, #trip, #pill, #gps) { visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
-.route-open .maplibregl-ctrl-bottom-right { bottom: calc(var(--sheet, 0px) + env(safe-area-inset-bottom) * .6 + 10px); }
+.route-open :is(#next, #next-undo, #map-buttons, #pill, #gps) { visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
+.route-open .maplibregl-ctrl-bottom-left { bottom: calc(var(--sheet, 0px) + env(safe-area-inset-bottom) * .6 + 10px); }
 .route-top { display: flex; align-items: flex-start; gap: 11px; }
 .route-top .disc { width: 38px; height: 38px; margin-top: 2px; }
 .route-where { flex: 1; min-width: 0; }
@@ -1995,7 +2028,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 #ride { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
 #ride[hidden] { display: none; }
 /* Full screen: only the map and the trip. What wants to open waits (isClear in app.js). */
-.gps-on :is(.hud, .tabs, #trip, #pill, #gps, #next, #next-undo, #search-pill, #police), .gps-on .map-shade { display: none; }
+.gps-on :is(.hud, .tabs, #pill, #gps, #next, #next-undo, #map-buttons, #police), .gps-on .map-shade { display: none; }
 .gps-on .blip:not(.selected) { opacity: .55; pointer-events: none; }
 .gps-on .blip.selected { pointer-events: none; }
 .gps-on .blip:is(.faded, .invite, .landmark) { visibility: hidden; }
@@ -2007,7 +2040,7 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .gps-on .arrival-in strong { font-size: 21px; }
 
 .gps-on:not(.gps-panned) .me { visibility: hidden; } /* .ride-me is me, so the arrow stands still and the map moves */
-.gps-on .maplibregl-ctrl-bottom-right { bottom: calc(env(safe-area-inset-bottom) + 172px); }
+.gps-on .maplibregl-ctrl-bottom-left { bottom: calc(env(safe-area-inset-bottom) + 172px); }
 .ride-top { position: absolute; inset: calc(env(safe-area-inset-top) + 8px) 10px auto; display: grid; gap: 8px; justify-items: center; }
 .ride-turn { width: 100%; min-height: 104px; display: flex; align-items: center; gap: 14px; padding: 12px; border: 1.5px solid #000; border-radius: 20px; background: #0b0612; box-shadow: 0 0 0 1.5px #ff2e88, 0 6px 22px rgb(0 0 0 / .6); pointer-events: auto; }
 .ride-arrow { flex: none; width: 78px; height: 78px; display: grid; place-items: center; border-radius: 15px; background: #ff2e88; color: #fff; }

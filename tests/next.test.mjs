@@ -6,7 +6,7 @@ const saved = new Map();
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k),
 } });
-const { firstUpcoming, leaveInText, minutesToLeave, nextMissions } = await import('../js/next.js');
+const { firstUpcoming, kickerOf, leaveAtText, leaveInText, leavingFirst, minutesToLeave, nextMissions } = await import('../js/next.js');
 const { complete, undo } = await import('../js/store.js');
 
 const now = new Date();
@@ -55,6 +55,34 @@ test('when to leave: only today, with a time and a way there', () => {
   assert.equal(left({}, { from: null, spot }), null);
   assert.equal(left({}, { from, spot: null }), null);
   assert.equal(left({}, { from, spot: { lat: 57, lng: 10 } }), null, 'too far for the bike');
+  assert.equal(left({}, { from: spot, spot }), null, 'I’m there already');
   assert.equal(left({ leave: { fromHome: true } }, { from: null, spot: null }), 20, 'a flight’s time is when to leave home already');
   assert.deepEqual([12, 0, -4, 60, 125, null].map(leaveInText), ['Leave in 12 min', 'Leave now', 'Leave now', 'Leave in 1 h', 'Leave in 2 h 05', null]);
+});
+
+test('the one I have to leave for goes first, from half an hour before', () => {
+  const list = [mission('dentist', { time: '09:15' }), mission('haircut', { time: '14:20' }), mission('gym', { time: '19:00' })];
+  const minutes = { dentist: null, haircut: 30, gym: 200 };
+  const first = () => { const { list: sorted, leaving } = leavingFirst(list, (m) => minutes[m.id]); return [sorted.map((m) => m.id).join(' '), leaving?.id]; };
+  assert.deepEqual(first(), ['haircut dentist gym', 'haircut']);
+  minutes.haircut = -4;
+  assert.deepEqual(first(), ['haircut dentist gym', 'haircut'], 'late, but it hasn’t begun');
+  minutes.haircut = 31;
+  assert.deepEqual(first(), ['dentist haircut gym', undefined]);
+});
+
+test('when to leave, as a time', () => {
+  const at = new Date(2026, 2, 4, 17, 30);
+  assert.deepEqual([18, 0, -3, null].map((n) => leaveAtText(n, at)), ['Leave at 17:48', 'Leave now', 'Leave now', null]);
+});
+
+test('the small line on the card', () => {
+  const of = (more, options) => kickerOf(mission('m', { area: 'Nørrebro', place: 'A shop', ...more }), options);
+  assert.equal(of({ time: '18:00' }, { isFirst: true }), '18:00 · Next');
+  assert.equal(of({ time: '19:00' }), '19:00');
+  assert.equal(of({}, { isFirst: true }), 'Anytime');
+  assert.equal(of({ overdue: true, dueDate: day(-3) }, { isFirst: true }), '3 days overdue');
+  assert.equal(of({ time: '12:00' }, { isFirst: true, isBoss: true }), '12:00 · Today’s boss');
+  assert.equal(of({ overdue: true, dueDate: day(-3), time: '12:00' }, { isBoss: true }), 'Today’s boss');
+  assert.equal(of({ time: '09:00', shift: { from: '09:00', to: '17:00' } }), '09:00–17:00');
 });

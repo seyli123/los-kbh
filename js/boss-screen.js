@@ -16,7 +16,7 @@ const sky = (n, height, sun) => sunset(n, { className: 'boss-sky', height, sun, 
 const bigSun = () => sunset('defeated', { className: 'boss-sky', height: 300, sun: 150, ground: '#12040c', palette: 'danger', clear: true });
 
 // The card (N1). `money` is the amount of a payment ("642 kr"), `star` whether beating it takes a star off now.
-// As a sheet (`sheet`: { where, travel }), it has the place and the way there, and its button finishes it;
+// As a sheet (`sheet`: { where, travel, way }), it has the place and the way there, and `way` with its buttons, which finish it;
 // in the list, the button opens the sheet, like tapping a row.
 export function bossCard({ boss, mission: m, money = null, star = false, sheet = null, now = Date.now() }) {
   const { gone, left } = clock(now, boss.date);
@@ -30,6 +30,7 @@ export function bossCard({ boss, mission: m, money = null, star = false, sheet =
       <div class="boss-body">
         <h3 class="boss-title">${m.title}</h3>
         <p class="boss-why">${whyText(boss, m)}</p>
+        ${sheet?.way}
         ${(sheet?.where || sheet?.travel) && html`<div class="card-facts boss-facts">
           ${sheet.where && html`<div><span>Where</span><strong>${sheet.where}</strong></div>`}
           ${sheet.travel && html`<div><span>Getting there</span><strong id="travel">${sheet.travel}</strong></div>`}
@@ -43,17 +44,13 @@ export function bossCard({ boss, mission: m, money = null, star = false, sheet =
         <div class="boss-bar" role="progressbar" aria-label="Time gone until ${BOSS.until}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(gone * 100)}">
           <i data-boss-bar style="--gone:${gone.toFixed(3)}"></i>
         </div>
-        ${sheet ? html`<button type="button" class="boss-go" data-toggle="${m.id}">Take it down</button>`
-    : html`<button type="button" class="boss-go" data-open="${m.id}">Take it down</button>`}
+        ${!sheet && html`<button type="button" class="boss-go" data-open="${m.id}">Take it down</button>`}
       </div>
     </article>`;
 }
 
 // "QUIET STREETS · no boss today", at the top of the list
 export const quietStreets = () => html`<p class="quiet-streets">Quiet streets · <span>no boss today</span></p>`;
-
-// "BOSS IN TOWN", under COPENHAGEN on the map
-export const bossInTown = () => html`<span class="boss-in-town">${skull(13, '#ff3b47')}Boss in town</span>`;
 
 // The bar and the time left go on while the card is open
 export function tickBoss(root, boss, now = Date.now()) {

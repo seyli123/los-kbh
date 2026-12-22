@@ -1,10 +1,20 @@
 // A small MapLibre style on OpenFreeMap's OpenMapTiles data: only water, parks,
-// buildings, rails, roads and district names. No shops, no street names.
+// buildings, rails, roads, and the names of streets and districts. No shops.
 import { MAP } from './config.js';
 
 const c = MAP.colors;
 const classIn = (...names) => ['match', ['get', 'class'], names, true, false];
 const width = (z11, z14, z18) => ['interpolate', ['exponential', 1.5], ['zoom'], 11, z11, 14, z14, 18, z18];
+
+// The names along the streets: light, with a dark edge, so they can be read on the dark roads
+const names = (id, classes, minzoom, size) => ({
+  id, type: 'symbol', source: 'osm', 'source-layer': 'transportation_name', minzoom, filter: classIn(...classes),
+  layout: {
+    'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'],
+    'text-size': ['interpolate', ['linear'], ['zoom'], 13, size, 17, size + 3], 'text-letter-spacing': 0.02, 'text-padding': 6, 'text-max-angle': 35,
+  },
+  paint: { 'text-color': c.street, 'text-halo-color': c.land, 'text-halo-width': 1.8 },
+});
 
 const fill = (id, layer, color, filter, extra = {}) => ({
   id, type: 'fill', source: 'osm', 'source-layer': layer,
@@ -54,6 +64,8 @@ export const mapStyle = {
       paint: { 'line-color': c.waypoint, 'line-width': 12, 'line-opacity': 0.22, 'line-blur': 8 } },
     { id: 'waypoint', type: 'line', source: 'waypoint',
       paint: { 'line-color': c.waypoint, 'line-width': 4, 'line-dasharray': [2, 1.4] } },
+    names('minor-names', ['minor', 'service', 'pedestrian', 'path', 'track'], 14.4, 11),
+    names('major-names', ['tertiary', 'secondary', 'primary', 'trunk', 'motorway'], 12.8, 12),
     { id: 'district', type: 'symbol', source: 'osm', 'source-layer': 'place',
       minzoom: 10, maxzoom: 16, filter: classIn('suburb', 'quarter', 'borough'),
       layout: {

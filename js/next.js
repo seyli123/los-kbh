@@ -1,7 +1,8 @@
 // The next mission, for the card at the bottom of the map: the order, when to leave, and what comes after today.
 // Only rules, so it's easy to test. next-card.js draws it.
+import { NEXT } from './config.js';
 import { transitMinutes, travelMinutes } from './geo.js';
-import { byChapter, countdown, hasLocation, isDueToday } from './missions.js';
+import { byChapter, countdown, hasLocation, isDueToday, whenWhere } from './missions.js';
 import { isDone } from './store.js';
 
 // The time it's about. "Clock in" can only be finished when the working day is over, so until then it isn't next.
@@ -31,7 +32,28 @@ export function minutesToLeave(m, { from, spot, now = new Date() }) {
   if (m.leave?.fromHome) return left;
   if (!from || !hasLocation(spot || {})) return null;
   const way = m.leave ? transitMinutes(from, spot) : travelMinutes(from, spot);
-  return way === null ? null : left - way;
+  return way ? left - way : null; // null is too far, and 0 is that I'm there already
+}
+
+// The one I have to leave for within half an hour goes first, also when something from this morning is still open: { list, leaving }.
+// `minutesOf(m)` is minutesToLeave.
+export function leavingFirst(list, minutesOf) {
+  const leaving = list.find((m) => { const minutes = minutesOf(m); return minutes !== null && minutes <= NEXT.leaveMinutes; }) || null;
+  return { list: leaving ? [leaving, ...list.filter((m) => m !== leaving)] : list, leaving };
+}
+
+// The small line on the card: "18:00 · Next", "Anytime", "3 days overdue", "Today's boss"
+export function kickerOf(m, { isFirst = false, isBoss = false } = {}) {
+  if (isBoss) return [m.overdue ? null : m.time, 'Today’s boss'].filter(Boolean).join(' · ');
+  const when = whenWhere({ ...m, area: null, place: null, atHome: false, atOffice: false });
+  return when === 'Any time today' ? 'Anytime' : [when, isFirst && !m.overdue && isDueToday(m) && 'Next'].filter(Boolean).join(' · ');
+}
+
+// "17:48", or "now" when it has passed
+export function leaveAtText(minutes, now = new Date()) {
+  if (minutes === null) return null;
+  if (minutes <= 0) return 'Leave now';
+  return `Leave at ${new Date(now.getTime() + minutes * 60000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 // "Leave in 12 min", "Leave in 3 h 20", "Leave now"

@@ -26,8 +26,8 @@ While the app is open, a mission of today completes by itself once you're within
 shows has **Undo** for 10 seconds, and after that you can still undo it in the list. One that you undid
 doesn't complete by itself again that day.
 
-- The map says how far the nearest one is ("GPS on · 340 m away"), with a dashed circle of 100 m around it.
-- "GPS on · not precise" means that **Precise Location** is off for the app. Then nothing completes by itself.
+- Within 300 m, the map says how far it is ("240 m away"), with a dashed circle of 100 m around it.
+- "GPS not precise" means that **Precise Location** is off for the app. Then nothing completes by itself.
 - It can't work while the app is closed. Open it when you're there.
 - Your position never goes to the script. The map downloads the streets around you from OpenFreeMap, like any map. The
   search gets it to about a kilometre, and openrouteservice gets where a route begins (section 6).
@@ -128,7 +128,7 @@ in your email.
 | An email is missing, or isn't an errand | Run `explainEmails`. It logs every email from the last 14 days: what it became, or why it was skipped, and which missions are left in the end. Then adjust the rules at the top of the script, and raise `RULES_VERSION` by one |
 | A reminder or calendar event is missing | Run `explainSync`. It logs everything from the last Missions Sync and every email from today: shown, upcoming, hidden, merged or skipped, and why. The log shows your titles and senders, so don't share it |
 | "Not all images are in your Google Drive yet" | Run `checkSetup` in the script editor and allow Google Drive. Then deploy a new version, and open the app again |
-| A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete |
+| A mission has no blip | The app looks new addresses up about one a second. "Not on the map" means it couldn't find the place, or the mission's address is incomplete. On a trip, it only looks in and around the city in the trip's title ("In Lisbon"), and a street or a full name helps |
 | "Too many requests" | The script takes 60 a minute. Wait a minute. If it stays, look for a shortcut that keeps running |
 | The key leaked | Run `newKey`, and then `removeOldKey`. The old key stops at once, so put the new one everywhere. See "Change the key" |
 
@@ -181,7 +181,7 @@ old version of the script at its own address.
 - To find a place on the map, also your home, your phone sends its address to
   [Photon](https://photon.komoot.io), or to [Nominatim](https://nominatim.org) if Photon
   can't help. Both are free and use OpenStreetMap data. Nothing else about the errand is
-  sent, and for your home not the floor or the door.
+  sent, and for your home not the floor or the door. For a mission on a day of a trip they also get the trip's city.
 - The script also keeps your game: which missions you finished, by id, when, and for how
   much. That makes it the same in every browser, and the 7:00 notification leaves them out.
 - Your office address (`OFFICE`), your character's name (`NAME`) and your hours of sleep
@@ -925,6 +925,7 @@ missions you make wait on your phone.
 
 ### Using it
 
+- **The two round buttons** above the next mission search a place, and show you and the next mission. Tap the second one again to zoom in on you.
 - **START GPS** on the next mission, or a place you searched: choose Bike, Car or Walk, and **START GPS** again.
 - **Set it before you ride, and don't tap while you're moving.** The app has to stay open with the screen on. It keeps the
   screen on itself, but an iPhone web app can't navigate while it's locked. For that, use **Open in Maps**.

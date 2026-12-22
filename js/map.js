@@ -54,7 +54,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     container,
     style: mapStyle,
     center: start ? [start.lng, start.lat] : MAP.fallbackCenter,
-    zoom: MAP.zoom,
+    zoom: start ? MAP.zoom : MAP.fallbackZoom,
     minZoom: 9,
     maxZoom: 18,
     dragRotate: false,
@@ -66,7 +66,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   map.keyboard.disableRotation();
 
   // OpenStreetMap's licence asks for a credit; fold it into the small (i) after a moment.
-  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ROUTE_CREDIT }), 'bottom-right');
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ROUTE_CREDIT }), 'bottom-left');
   setTimeout(() => {
     const credit = container.querySelector('.maplibregl-ctrl-attrib');
     credit?.classList.remove('maplibregl-compact-show');
@@ -84,16 +84,22 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let pin = null;          // its marker, when it's a place without a blip
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let hasMoved = false;    // once I pan the map, stop recentring it for me
+  let next = null;         // the next mission: { id, lat, lng, name }, its blip and the place under it. Null without a place
+  let trail = null;        // a route I have already, to the mission I have to leave for: { id, line }
+  let isClose = false;     // the second tap on the recentre button: zoomed in on me
+  let wasCentred = false;  // the first tap, and I haven't moved the map since
+  let isRiding = false;
 
-  map.on('dragstart', () => { hasMoved = true; onPan(); });
-  map.on('zoomstart', ({ originalEvent }) => { if (originalEvent) onPan(); });
+  map.on('dragstart', () => { hasMoved = true; wasCentred = isClose = false; onPan(); });
+  map.on('zoomstart', ({ originalEvent }) => { if (originalEvent) { hasMoved = true; wasCentred = isClose = false; onPan(); } });
+  map.on('move', standBesideHome);
   map.on('click', onBackground);
 
   const lngLat = (p) => [p.lng, p.lat];
   const opensOn = () => (me || start ? lngLat(me || start) : MAP.fallbackCenter);
 
   function drawWaypoint() {
-    const features = me && selected && !goal ? [{
+    const features = me && selected && !goal && selected.id !== trail?.id ? [{
       type: 'Feature', properties: {},
       geometry: { type: 'LineString', coordinates: [lngLat(me), lngLat(selected)] },
     }] : [];
@@ -102,7 +108,8 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   map.on('style.load', drawWaypoint); // 'load' waits for the streets, which never come offline
 
   function drawRoute() {
-    const features = goal?.line ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: goal.line } }] : [];
+    const line = goal ? goal.line : trail?.line;
+    const features = line ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } }] : [];
     map.getSource('route')?.setData({ type: 'FeatureCollection', features });
   }
   map.on('style.load', drawRoute);
@@ -153,6 +160,42 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   // The middle of what I can see of the map, between the header and `bottom`, from the middle of the whole map
   const middle = (bottom) => [0, (top - bottom) / 2];
 
+  // The first view, and the first tap on the recentre button: me and the next mission together. When that is far away or has no
+  // place, my neighbourhood.
+  function frameHome(duration = 0) {
+    const from = me || start;
+    const padding = { top: top + 30, bottom: covered + 40, left: 74, right: 82 }; // the place under the blip, and the round buttons
+    const hasRoom = container.clientHeight - padding.top - padding.bottom >= MIN_ROUTE_HEIGHT;
+    if (isClose && me) map.easeTo({ center: lngLat(me), offset: middle(covered), zoom: MAP.meZoom, duration });
+    else if (from && next && hasRoom && distanceKm(from, next) <= MAP.togetherKm) {
+      map.fitBounds(new maplibregl.LngLatBounds(lngLat(from), lngLat(from)).extend(lngLat(next)), { padding, maxZoom: 16, duration });
+    } else map.easeTo({ center: opensOn(), offset: middle(covered), zoom: from ? MAP.zoom : MAP.fallbackZoom, duration });
+  }
+  const isFree = () => !hasMoved && !selected && !goal;
+
+  // The next mission's place, under its blip
+  function drawName() {
+    for (const [id, { element }] of blips) {
+      const old = element.querySelector('.blip-name');
+      const name = id === next?.id ? next.name : '';
+      if ((old?.textContent || '') === name) continue;
+      old?.remove();
+      if (name) element.append(Object.assign(document.createElement('span'), { className: 'blip-name', textContent: name }));
+    }
+  }
+
+  // At home my arrow would be under the blip of my home, so it stands next to it.
+  let beside = '0 0';
+  function standBesideHome() {
+    if (!meMarker) return;
+    const home = isRiding ? null : [...blips.values()].find((blip) => blip.home)?.home;
+    const [a, b] = home ? [map.project(lngLat(me)), map.project(lngLat(home))] : [];
+    const offset = home && Math.hypot(a.x - b.x, a.y - b.y) < 34 ? [Math.round(b.x - a.x + 37), Math.round(b.y - a.y + 9)] : [0, 0];
+    if (offset.join(' ') === beside) return;
+    beside = offset.join(' ');
+    meMarker.setOffset(offset);
+  }
+
   // Show me and the blip together in the free strip above the card. On a very
   // short screen, or when I'm far away, just centre the blip in that strip.
   function frameSelected() {
@@ -161,7 +204,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
     const free = height - top - bottom;
     if (me && free >= MIN_ROUTE_HEIGHT && distanceKm(me, selected) < FAR_AWAY_KM) {
       const bounds = new maplibregl.LngLatBounds(lngLat(me), lngLat(me)).extend(lngLat(selected));
-      map.fitBounds(bounds, { padding: { top: top + 24, bottom, left: 56, right: 56 }, maxZoom: 15, duration: 700 });
+      map.fitBounds(bounds, { padding: { top: top + 34, bottom, left: 56, right: 94 }, maxZoom: 15, duration: 700 });
     } else {
       map.easeTo({ center: lngLat(selected), offset: middle(bottom), duration: 600 });
     }
@@ -226,8 +269,10 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
         }
         element.addEventListener('click', (event) => { event.stopPropagation(); onBlip(m.id); });
         const marker = new maplibregl.Marker({ element }).setLngLat(lngLat(m)).addTo(map);
-        blips.set(m.id, { marker, element, look: look(m) });
+        blips.set(m.id, { marker, element, look: look(m), home: m.isHome ? { lat: m.lat, lng: m.lng } : null });
       }
+      drawName();
+      standBesideHome();
     },
 
     // The next mission's card came, went or changed its height. The map stays where I moved it.
@@ -235,11 +280,25 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       if (height === covered && header === top) return;
       covered = height;
       top = header;
-      if (!hasMoved && !selected) map.easeTo({ center: opensOn(), offset: middle(covered), duration: 0 });
+      if (isFree()) frameHome();
+    },
+
+    setNext(mission) {
+      const isSame = next?.id === mission?.id && next?.lat === mission?.lat && next?.lng === mission?.lng;
+      next = mission;
+      drawName();
+      if (!isSame && isFree()) frameHome(me ? 600 : 0);
+    },
+    setTrail(route) {
+      if (trail?.line === route?.line && trail?.id === route?.id) return;
+      trail = route;
+      drawRoute();
+      drawWaypoint();
     },
 
     select(mission, coveredHeight = 0) {
       selected = mission;
+      if (mission) wasCentred = isClose = false;
       cardHeight = coveredHeight;
       for (const [id, { element }] of blips) element.classList.toggle('selected', id === mission?.id);
       drawWaypoint();
@@ -251,17 +310,18 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       const isSame = goal && next && goal.to === next.to && goal.line === next.line && goal.covered === next.covered;
       if (isSame || (!goal && !next)) return;
       show(next);
-      if (goal) { hasMoved = true; frameRoute(); }
+      if (goal) { hasMoved = true; wasCentred = false; frameRoute(); }
     },
 
     // The GPS: its line, without moving the map
-    ride({ line, to }) { hasMoved = true; show({ line, to, covered: 0 }); },
+    ride({ line, to }) { hasMoved = true; isRiding = true; standBesideHome(); show({ line, to, covered: 0 }); },
     // Me at `y` pixels from the top, with my direction up. The next position comes in about a second, so until then it glides there.
     follow({ lat, lng, bearing, zoom, y }) {
       const offset = [0, y - container.clientHeight / 2];
       map.easeTo({ center: [lng, lat], bearing, zoom, offset, duration: still.matches ? 0 : 1000, easing: (t) => t });
     },
     endRide() {
+      isRiding = false;
       show(null);
       map.stop();
       map.jumpTo({ bearing: 0 });
@@ -286,15 +346,19 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       meMarker.setLngLat(lngLat(me));
       if (me.heading !== null) meMarker.setRotation(me.heading);
       drawWaypoint();
+      standBesideHome();
       if (goal) return;
       if (firstFix && selected) frameSelected();
-      else if (firstFix && !hasMoved) { map.easeTo({ center: lngLat(me), offset: middle(covered), duration: 0 }); onOpen(me); }
+      else if (firstFix && !hasMoved) { frameHome(); onOpen(me); }
     },
 
-    recenter() {
+    // Me and the next mission. With `canZoom`, the recentre button: a second tap zooms in on me, and a third one goes back.
+    recenter({ canZoom = false } = {}) {
       hasMoved = false;
+      isClose = canZoom && wasCentred && !isClose && Boolean(me);
+      wasCentred = canZoom;
       onOpen(me);
-      map.easeTo({ center: me ? lngLat(me) : MAP.fallbackCenter, offset: middle(covered), zoom: MAP.zoom, duration: 600 });
+      frameHome(still.matches ? 0 : 600);
     },
   };
 }
