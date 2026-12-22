@@ -4,7 +4,7 @@
 import { addDays, dayOf, startOf } from './character.js';
 import { CASH } from './config.js';
 
-const SPENT = ['buy', 'fix', 'paid'];
+const SPENT = ['buy', 'fix', 'paid', 'sent']; // `sent` is money to a friend, and `got` money from one
 const SAVED = ['cut', 'extra']; // from what I can spend to a heist, see heist.js
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 
@@ -79,13 +79,15 @@ function easterIn(year) {
 // the take comes back here, and the other way around.
 const isSpent = (entry) => (SPENT.includes(entry.kind) && !entry.by) || (entry.kind === 'clear' && Boolean(entry.charge));
 const effect = (entry) => (isSpent(entry) || SAVED.includes(entry.kind) ? -entry.amount : entry.kind === 'prep' && entry.back ? entry.amount
-  : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
+  : entry.kind === 'got' ? entry.amount : entry.kind === 'correction' && entry.cash ? -entry.amount : 0);
 // What went out, in kroner: purchases, monthly payments and receipts, once each. Not what I put in a heist: I still have it.
 export const outgoing = (entry) => (!entry.undone && isSpent(entry) ? entry.amount : 0);
 // The same, only for the times that `isIn` says yes to. Revolut can change a purchase later (updateBuy_ in Code.gs): from
 // then on, only the difference went out. With my balance or salary in between, the first amount was in that already.
 export const outgoingIn = (entry, isIn) => (isIn(entry.at) ? outgoing(entry) : entry.undone || !isSpent(entry) ? 0
   : (entry.updates || []).filter((update) => isIn(update.at)).reduce((sum, update) => sum + update.more, 0));
+// What friends sent me, in kroner, once each
+export const incoming = (entry) => (!entry.undone && entry.kind === 'got' ? entry.amount : 0);
 export const isReset = (entry) => ['salary', 'set'].includes(entry.kind);
 
 // Everything the screens show, except what is free after the bills: that's in coming.js. `costs` are my monthly payments, see tidyCosts_ in Code.gs.
@@ -115,7 +117,8 @@ export function overview({ entries, costs = [], paydays }, today) {
     part: Math.min(1, Math.max(0, daysLeft / Math.max(1, daysBetween(before, next)))),
     vault: active.findLast((entry) => entry.kind === 'vault')?.amount ?? null,
     // `pays` is the monthly payment that it was
-    purchases: active.filter((entry) => entry.kind === 'buy').reverse()
+    // Money to and from friends is in the same list
+    purchases: active.filter((entry) => entry.kind === 'buy' || isFriend(entry)).reverse()
       .map((entry) => { const cost = isLink(entry) && costs.find((c) => entry.bill.startsWith(`fix-${c.id}-`)); return cost ? { ...entry, pays: cost.name } : entry; }),
     // Payment missions that finished by themselves since the last payday, the newest first
     cleared: active.filter((entry) => entry.kind === 'clear' && (!last || dayOf(entry.at) >= addDays(last, -CASH.earlyDays))).reverse(),
@@ -166,14 +169,19 @@ export function changesBetween(before, now) {
   };
 }
 
+// Money from or to a friend, and who: "from Robin"
+export const isFriend = (entry) => ['got', 'sent'].includes(entry.kind);
+export const friendText = (entry) => `${entry.kind === 'got' ? 'from' : 'to'} ${entry.name || 'a friend'}`;
+
 // What the last change was, next to Undo
 export function nameOf(entry) {
+  if (isFriend(entry)) return friendText(entry).replace(/^./, (letter) => letter.toUpperCase());
   return { salary: 'Salary', set: 'Balance', vault: 'Savings', cut: 'Heist cut', correction: 'Heist corrected' }[entry.kind]
     || entry.name || (entry.kind === 'extra' ? 'Heist' : 'Payment');
 }
 // For a correction, what it did to my cash when it moved some, and else what it did to the take
 export const amountOf = (entry) => (entry.needsRate ? '−? kr' : entry.kind === 'correction' && entry.cash ? kr(-entry.amount, { exact: true })
-  : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
+  : entry.kind === 'got' ? `+${kr(entry.amount, { exact: true })}` : isMinus(entry) ? `−${kr(entry.amount, { exact: true })}` : kr(entry.amount, { exact: true }));
 // What a purchase abroad cost there: "€12.50", "$8.40", "£3" or "500 THB". Empty in kroner. The amount is in kroner
 // already, converted by the script (priced_ in Code.gs); `needsRate` is one that is still waiting for a rate.
 const SIGNS = { EUR: '€', USD: '$', GBP: '£' };

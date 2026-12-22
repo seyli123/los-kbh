@@ -9,7 +9,7 @@ import { addDays, bossRespect, dayOf, MEALS, momentOf, startOf } from './charact
 import { CHARACTER, RECAP } from './config.js';
 import { weekBosses } from './boss.js';
 import { weekHeist } from './heist.js';
-import { outgoing } from './money.js';
+import { nameOf, outgoing } from './money.js';
 import { read, write } from './storage.js';
 import { isLive } from './sync.js';
 
@@ -139,7 +139,7 @@ export function recapOf({ monday, days, week = {}, starsNow = 0, overdueNow = 0,
     bosses: weekBosses(days, monday), // under the objectives, not one of them
     heist: weekHeist({ heists, entries, from, to }), // and neither is this
     spent: Math.round(spending.reduce((n, e) => n + outgoing(e), 0)),
-    spending: spending.map((e) => ({ label: e.name || 'Payment', value: kr(outgoing(e)) })),
+    spending: spending.map((e) => ({ label: nameOf(e), value: kr(outgoing(e)) })),
     at: new Date(now).toISOString(),
   };
 }

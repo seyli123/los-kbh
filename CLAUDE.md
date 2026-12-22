@@ -53,6 +53,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: a failed payment under more than one name | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 | The radio when Spotify is asleep on the iPhone | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | The settings as a pause menu with a page per subject | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
+| Extra: money to and from friends: MobilePay, requests, "Take 140 kr off your cash?", money I'm waiting for | Built (22 December 2026). **The owner has to paste `Code.gs`, deploy a new version, and make `Missions MobilePay`** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -69,6 +70,7 @@ Stop after each phase, say what to test on the phone, and wait for the owner.
 - **`Missions Purchase`** will post each Apple Pay purchase with the Revolut and Danske cards, from the Wallet
   **Transaction** automation. Not made yet.
 - **`Missions Revolut`** will post each notification of the Revolut app (`title`, `body`, `time`). Not made yet.
+- **`Missions MobilePay`** will post each notification of the MobilePay app (`title`, `body`, `time`, `app`). Not made yet.
 - **`Missions Messages`** (it was `Missions WhatsApp`) will post the one-line verdict of Apple's Cloud model on each
   notification of WhatsApp, Messages, Instagram or Messenger, with the sender, the time and the app, only when it begins
   with MISSION. One automation per app. Not made yet. The prompt is the owner's own.
@@ -527,6 +529,22 @@ Real purchases were missing from the owner's cash, because only "Paid X at Y" co
   of new emails, or an old purchase could clear the wrong one), a receipt from another address (`isFrom_`), and a monthly payment that was
   declined and paid 6 to 14 days later, which came off twice (`REPAID_DAYS`).
 - **The owner's own notifications don't belong in this repo,** also not their amounts.
+
+## Money to and from friends (22 December 2026)
+
+`README.md` ("Cash") has the rules, `SETUP.md` the steps. "Friends" in `Code.gs`, `js/friends.js`, and `tests/friends.test.mjs`.
+
+- **Nobody knows MobilePay's exact words yet.** What is read wrong goes in the tests with another name and amount, and the fix in `readFriend_`.
+- **`app: "MobilePay"` decides,** never the title: Revolut's notification of a card payment can have "MobilePay" as its title.
+- **A word that forbids it always wins,** because the owner said never. So money with "husk" in a friend's unquoted comment is missed. It's then in the
+  number of `checkSetup`, and "Friends" on the Cash screen is the way out.
+- **Money I send never comes off by itself,** as asked: by ticking off a mission, or by hand.
+- **A request is kept in `chat`** with `friend`, so it's a mission like a payment from a message. It isn't counted under Messages, and no purchase clears it.
+- **The question waits for the banner and BOSS DEFEATED** (a step with `after` in the queue), and stays on the phone until it's answered. Not without a balance.
+- **Undo of a `sent` in the list leaves the mission done** (my call): it only says that nothing had to come off. Undoing the mission undoes both.
+- **Undo of a `got` opens the reminder it finished again.** The same money never finishes anything twice.
+- **Entered by hand and also told by MobilePay** counts twice: nothing says that it's the same money.
+- **An older script** would forget `got` and `sent`, so those wait (`knowsFriends` in `sync`), and the Cash screen says so.
 
 ## The settings as a pause menu (22 December 2026)
 
@@ -1285,6 +1303,9 @@ The owner asked how Gemini could help. Don't build it until they say so. The adv
 
 ## What's left
 
+**Money to and from friends:** the owner pastes `Code.gs`, deploys a new version and makes `Missions MobilePay`. Not tried for real: MobilePay's words, and
+what the Notification trigger gives as its Title and Body.
+
 **The settings as a pause menu:** the owner tests it. Not tried on an iPhone: the real keyboard with Save on top of it, dragging and swiping stations,
 swiping back from the edge (iOS has its own gesture there after a visit to Spotify's login), and VoiceOver.
 
@@ -1535,6 +1556,9 @@ the 30 minutes, and coming back after a flight. Playwright's WebKit keeps sendin
 How I get around was checked in WebKit at 390×797 and 320×568, with made-up missions in Lyon and openrouteservice faked: the question, each answer, one mission and the
 whole trip, a reload, the real time after the route sheet, metro and bus there, at home, without a position, and the boss. Use a new browser for each page: a second page in the
 same one can give an old frame as its screenshot.
+
+Money to and from friends was checked in WebKit at 390×797 and 320×568 with the real `Code.gs`: MobilePay in, both by hand, HTML in a name, Undo and the reminder
+opening again, a request, the question after the boss, closing it and getting it again after a reload, Yes, Already done, and undoing the mission.
 
 Pages can take up to 10 minutes to show a push. The phone then downloads it in the background the
 next time the app is opened or comes back to the front.

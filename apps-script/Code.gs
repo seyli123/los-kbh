@@ -238,6 +238,7 @@ function doGet(e) {
     if (params.make) saveMade_(params.make, today);
     noteDay_(today);
     settleRates_();
+    finishArrived_();
     chargeCosts_(today);
     const asks = joinAsks_(matchBills_(today), paymentAsks_()); // before loadAll_, so the answer has what it matched
     noteHeists_(today);
@@ -253,7 +254,7 @@ function doGet(e) {
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalances_(data.bank), movesCash: true, asks }, heists: data.heists, made: data.made.map((m) => m.id),
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalances_(data.bank), movesCash: true, friends: true, asks }, heists: data.heists, made: data.made.map((m) => m.id),
     }, data.mine, count_(data, missions, today));
   });
 }
@@ -271,6 +272,7 @@ function doGet(e) {
 // 86,00 kr." or "€12.50"; another currency is converted (priced_). Without a time, it's now. The same one twice counts once. The answer
 // has `cleared`, the store, when it paid a payment mission (clearByPurchase_).
 // Missions Revolut sends a Revolut notification: { title, body, time }, see saveBank_.
+// Missions MobilePay sends the same with app: "MobilePay", see "Friends".
 // Missions Messages sends { from, verdict, time, app }, see saveChat_.
 // The app itself sends { "image": { stage, hash, data } }, with a JPEG, PNG or WebP in base64. Without
 // data, the image is deleted.
@@ -280,10 +282,12 @@ function doPost(e) {
     const body = readBody_(e);
     const isPurchase = 'amount' in body || 'store' in body;
     const isChat = 'verdict' in body;
-    const isBank = !isChat && 'body' in body;
-    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isChat ? 'Missions Messages' : isBank ? 'Missions Revolut' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
+    const isFriend = !isChat && 'body' in body && isMobilePay_(body);
+    const isBank = !isChat && !isFriend && 'body' in body;
+    usedBy('image' in body ? 'the app' : 'sleep' in body ? 'Missions Sleep' : isChat ? 'Missions Messages' : isFriend ? 'Missions MobilePay' : isBank ? 'Missions Revolut' : isPurchase ? 'Missions Purchase' : 'Missions Sync');
     if ('image' in body) return { images: saveImage_(body.image) };
     if (isChat) return saveChat_(body);
+    if (isFriend) return saveMobilePay_(body);
     if (isBank) return saveBank_(body);
     if (isPurchase) return savePurchase_(body);
     if ('reminders' in body || 'events' in body) saveShortcut_(body);
@@ -294,6 +298,7 @@ function doPost(e) {
       return { sleep: hours, samples: samples.length };
     }
     noteDay_(today);
+    finishArrived_(); // a new reminder can be about money that came this morning
     const data = loadAll_();
     const missions = buildMissions_(data, today);
     noteBoss_(data, missions, today); // Missions Sync is often the first after 07:00
@@ -494,6 +499,7 @@ function refresh() {
     forgetOldInvites_();
     forgetOldMade_(today_());
     settleRates_();
+    finishArrived_();
     chargeCosts_(today_());
     matchBills_(today_());
     noteHeists_(today_());
@@ -555,6 +561,7 @@ function checkSetup() {
   check('Heists', () => heistSummary_(today_()));
   check('Made on the map', () => `${loadAll_().made.length} missions`); // without the places, because Google keeps logs
   check('Revolut', () => bankSummary_(today_()));
+  check('MobilePay', () => mobilePaySummary_(today_()));
   check('Messages', () => chatSummary_(today_()));
   check('Invites', () => inviteSummary_(today_()));
   check('Images in Google Drive', () => {
@@ -1303,6 +1310,9 @@ function moveImages_() {
 //   clear   a payment mission that finished by itself: "clear-<mission id>", with { mission, via, late,
 //           charge }. via is "purchase" or "revolut" (a purchase paid it, so it takes nothing off) or "receipt"
 //           (an email). Only a receipt with `charge` takes its amount off. See recordClears_
+//   got     money from a friend: from MobilePay (`via` is "mobilepay", and the id "got-..."), or entered by hand. It adds to what I
+//           can spend. `mission` is the reminder about it that it finished, see "Friends"
+//   sent    money to a friend, entered by hand, or "sent-<mission id>" when I finished a mission about it and said yes. It comes off
 // And four about a heist, with its id as `heist`. Together they are its take, see "Heists":
 //   cut     a payday's part, "cut-<heist>-<payday>". It comes off what I can spend
 //   extra   something I added myself, with my note as the name. That comes off too
@@ -1333,7 +1343,7 @@ function putMoney_(id, entry) {
 
 // The app's changes. It sends them again until it gets an answer, so each has its own id. What isn't
 // right is left out: the app can't do anything about it either.
-const FROM_APP = { money: ['salary', 'set', 'vault', 'extra', 'correction'], pay: ['paid'], cut: ['cut'], prep: ['prep'] };
+const FROM_APP = { money: ['salary', 'set', 'vault', 'extra', 'correction', 'got', 'sent'], sent: ['sent'], pay: ['paid'], cut: ['cut'], prep: ['prep'] };
 const OF_HEIST = ['cut', 'extra', 'correction', 'prep'];
 function saveMoney_(text) {
   let changes;
@@ -1342,7 +1352,7 @@ function saveMoney_(text) {
   const props = PropertiesService.getScriptProperties();
   changes.slice(0, 40).forEach((change) => {
     const { id, at, kind, amount, name, from, undone, heist, mission, pocket, cash, bill } = change || {};
-    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep)-[\w-]{1,70}$/) || [];
+    const [, prefix] = String(id).match(/^(money|pay|buy|fix|clear|cut|prep|got|sent)-[\w-]{1,70}$/) || [];
     if (!prefix || (prefix === 'clear' && !undone)) return; // only the script clears
     if (undone) {
       const saved = readMoney_(id, props.getProperty(MONEY + id));
@@ -1360,8 +1370,12 @@ function saveMoney_(text) {
       putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 70), heist, mission: kind === 'prep' ? mission : null, pocket: kind === 'prep' && Boolean(pocket), cash: kind === 'correction' && Boolean(cash) });
       return;
     }
+    if (prefix === 'sent' && id !== `sent-${mission}`) return;
+    if (['got', 'sent'].includes(kind) && !(amount > 0)) return;
+    const saved = readMoney_(id, props.getProperty(MONEY + id));
+    if (kind === 'got' && saved) return; // it can have finished a reminder by now
     const isDay = /^\d{4}-\d\d-\d\d$/.test(from) && !isNaN(Date.parse(from));
-    putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 40), from: kind === 'salary' && isDay ? from : null });
+    putMoney_(id, { at: new Date(at).toISOString(), kind, amount: ore_(amount), name: clean_(name, 40), from: kind === 'salary' && isDay ? from : null, mission: prefix === 'sent' ? mission : null });
   });
 }
 const ore_ = (amount) => Math.round(amount * 100) / 100;
@@ -2039,7 +2053,7 @@ function clearByPurchase_(buy, via, isNew) {
     return null;
   }
   const left = openItems_(all);
-  const named = left.filter((item) => isPaymentItem_(item) && idsOf_(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name));
+  const named = left.filter((item) => isPaymentItem_(item) && !item.friend && idsOf_(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name));
   const open = named.filter((item) => !isNew || isAfterMail_(buy, item));
   const costOf = (item) => inKroner_(item.cost);
   const near = open.filter((item) => !costOf(item) || Math.abs(costOf(item).amount - buy.amount) <= slack_(buy.amount, Boolean(buy.currency) || costOf(item).isForeign));
@@ -2486,12 +2500,233 @@ function chatTime_(text, isPlan, about) {
 
 // For checkSetup: "4 missions this week, last at 14:05"
 function chatSummary_(today) {
-  const items = load_('chat', { items: [] }).items || [];
+  const items = (load_('chat', { items: [] }).items || []).filter((item) => !item.friend); // a MobilePay request isn't a message
   const monday = mondayOf_(today);
   const week = items.filter((item) => item.received >= monday);
   const last = items.map((item) => item.at).sort().pop();
   if (!last) return 'no missions yet. Make the Missions Messages automation, see SETUP.md';
   return `${week.length} mission${week.length === 1 ? '' : 's'} this week, last at ${clockOf_(last, today)}`;
+}
+
+/* ========== Friends ========== */
+
+// Money to and from friends. Missions MobilePay sends each notification of the MobilePay app: { title, body, time, app:
+// "MobilePay" }. In Danish or English, and nobody knows its exact words, so it's read broadly:
+//   "Du har modtaget 140,00 kr. fra Robin", "Robin har sendt dig 140 kr.", "Robin sent you DKK 140"
+//     Money I got: a `got` in "My cash", which adds to what I can spend, once
+//   "Robin anmoder om 140 kr.", "Robin requests 140 kr"
+//     A request: the mission "Pay Robin 140 kr" for today, kept with the ones from messages
+// What I send, reminders, offers, and what failed or was cancelled never count. The text itself is never kept or logged,
+// only the amount, the name and the time. What had an amount and no rule for it, is counted for checkSetup.
+const FRIENDS_MAX = 2000;       // characters of one notification
+const SAME_GOT_MINUTES = 3;     // the same amount from the same friend, this close, is the same notification
+const SAME_REQUEST_DAYS = 14;   // a reminder of a request this long after it isn't a new one
+const ARRIVED_DAYS = 14;        // money that came in finishes a reminder about it for this long
+const isMobilePay_ = (body) => typeof body.app === 'string' && /mobile\s?pay/i.test(body.app.slice(0, 40));
+
+const words_ = (list) => new RegExp(`(?<!\\p{L})(?:${list})(?!\\p{L})`, 'iu');
+// \p{Lu} means nothing in a pattern that ignores case, so the words around a name are written both ways
+const NAME = "\\p{Lu}[\\p{L}'’-]*(?: (?:(?:af|von|van|de|der|el|al) )?(?:\\p{Lu}\\.(?= \\p{Lu})|\\p{Lu}[\\p{L}'’-]*)){0,3}";
+const NO_NAME_WORD = /^(?:mobilepay|vipps|du|you|vi|we|har|has|have|er|is|dig|din|your|penge|money|kr|dkk|en|a|ny|new|nye|overførsel|betaling|payment|transfer|anmodning|request|husk|påmindelse|reminder|hej|hi)(?!\p{L})/iu;
+const FROM_NAME = new RegExp(`(?<!\\p{L})(?:[Ff]ra|[Ff]rom|FRA|FROM|af|by) (${NAME})`, 'u');
+const NAME_DOES = new RegExp(`(?<!\\p{L})(${NAME}) (?:har |has |is |vil gerne |would like )?(?:lige |netop |just )?(?:sendt?|sendte|overført|overførte|betalt|betalte|sent|transferred|paid|anmode[rt]|anmodede|beder|bedt|bad|request(?:s|ed|ing)|asks|asked|asking)(?!\\p{L})`, 'u');
+
+const FELL_THROUGH = words_('mislyk\\p{L}*|fejlede|fejlet|afvist|afviste|afslået|annuller\\p{L}*|tilbagekaldt|trukket tilbage|udløbet|udløb|(?:blev|kunne|er|gik|kan) ikke|ikke gennemført|failed|declined|rejected|cancell?ed|expired|unsuccessful|refunded|(?:could|did|was|can|has|have)(?: not|n[\'’]t)|not completed');
+const REMINDS = words_('påmind\\p{L}*|reminder|reminds?|reminding|husk|remember|rykker|don[\'’]t forget|glem ikke');
+const OFFERS = words_('tilbud\\p{L}*|rabat\\p{L}*|bonus|cashback|gavekort\\p{L}*|kupon\\p{L}*|konkurrence\\p{L}*|vind|vinde|spar|op til|offers?|discounts?|vouchers?|gift ?cards?|coupons?|win|save|up to|chance|box|boks|boksen|indsamling\\p{L}*');
+const A_REQUEST = words_('anmod\\p{L}*|beder(?: dig)? om|bedt(?: dig)? om|request(?:s|ed|ing)?|ask(?:s|ed|ing)?(?: you)? for');
+const PAID_MY_REQUEST = words_('(?:betalt|accepteret|godkendt) din anmodning|(?:paid|accepted|approved) your request');
+// Money I send, or ask for: "Du har sendt", "Betaling til Robin", "Robin har modtaget 140 kr. fra dig"
+const BY_ME = [
+  words_('du (?:har )?(?:lige |netop |nu )?(?:sendt|sendte|sender|overført|overførte|overfører|betalt|betalte|betaler|anmodet|anmodede|anmoder)'),
+  words_('you(?:[\'’]ve| have)? (?:just )?(?:sent|paid|transferred|requested)'),
+  words_('(?:din|your) (?:anmodning|request|betaling|payment|overførsel|transfer)'),
+  /(?<!\p{L})(?:sendt|overført|betalt|betaling|overførsel|sent|transferred|paid|payment|transfer)\s+(?:[\d.,]+\s*(?:kr\.?|dkk)\s+|(?:kr\.?|dkk)\s*[\d.,]+\s+)?(?:er |is )?(?:til|to)\s+(?!(?:dig|you|din|your|mig|me)(?!\p{L}))/iu,
+];
+const FROM_ME = /(?<!\p{L})(?:modtaget|modtog|fået|fik|received|got)(?!\p{L})[^\n]*(?<!\p{L})(?:fra dig|from you)(?!\p{L})/iu;
+const THEY_GOT = /(?<!\p{L})(?<!(?<!\p{L})(?:du|you) )(?:har|has|have)\s+(?:lige |netop |nu |just |now )?(?:modtaget|fået|received|got|gotten)(?!\p{L})/iu;
+const I_GOT = words_('du (?:har )?(?:lige |netop |nu )?(?:modtaget|modtog|fået|fik)|you(?:[\'’]ve| have)? (?:just |now )?(?:received|got|gotten)');
+const GOT = words_('modtaget|modtog|received|(?:sendt|sendte|overført|overførte|betalt|betalte|givet|gav|sent|paid|transferred|gave|given)(?: [^\\n]{0,40}?)?(?: til| to)? (?:dig|you)|har (?:lige |netop )?overført|overførte|has (?:just )?transferred|transferred');
+
+// What a notification says: { is: 'got' | 'request', amount, name }, or { is: 'known' } for what never counts, or
+// { is: 'unknown' }. What says that I got money and also has a word that forbids it is unknown too, so checkSetup counts it.
+function readFriend_(title, body) {
+  // What a friend wrote along is in quotes, if the app shows it
+  const text = `${title}\n${body}`.replace(/["“”„«»][^"“”„«»\n]{0,200}["“”„«»]/g, ' ')
+    .replace(/(\d)[\u00a0\u2009\u202f](?=\d{3})/g, '$1').replace(/(?<![\d.,])(\d{1,3}) (?=\d{3}(?:[.,]\d\d)?\s*(?:kr|dkk))/gi, '$1')
+    .replace(/((?:kr\.?|dkk)\s*\d{1,3}) (?=\d{3}(?![\d]))/gi, '$1').replace(/[^\S\n]+/g, ' ');
+  const isRequest = !PAID_MY_REQUEST.test(text) && A_REQUEST.test(text);
+  const isMine = !PAID_MY_REQUEST.test(text) && (BY_ME.some((pattern) => pattern.test(text)) || ((THEY_GOT.test(text) || FROM_ME.test(text)) && !I_GOT.test(text)));
+  const isGot = !isMine && (PAID_MY_REQUEST.test(text) || I_GOT.test(text) || (GOT.test(text) && !/(?<!\p{L})(?:modtaget af|received by)(?!\p{L})/iu.test(text)));
+  if (isMine) return { is: I_GOT.test(text) ? 'unknown' : 'known' };
+  if (FELL_THROUGH.test(text)) return { is: isGot && !isRequest ? 'unknown' : 'known' };
+  if (OFFERS.test(text) || (!isRequest && REMINDS.test(text))) return { is: isGot || isRequest ? 'unknown' : 'known' };
+  if (!isRequest && !isGot) return { is: 'unknown' };
+  const found = readAmount_(text);
+  if (!found || found.currency !== 'DKK' || !(found.value > 0)) return { is: 'unknown' };
+  return { is: isRequest ? 'request' : 'got', amount: found.value, name: friendIn_(title, text), isReminder: REMINDS.test(text) };
+}
+function friendIn_(title, text) {
+  const tidy = (name) => { const one = clean_(name, 40); return one && !NO_NAME_WORD.test(one) ? one : ''; };
+  const [, from] = text.match(FROM_NAME) || [];
+  const [, does] = text.match(NAME_DOES) || [];
+  // "Robin" as the title, and "Har sendt dig 140 kr." under it
+  const alone = new RegExp(`^${NAME}$`, 'u').test(title) ? title : '';
+  return tidy(from) || tidy(does) || tidy(alone);
+}
+
+function saveMobilePay_(body) {
+  if (JSON.stringify(body).length > FRIENDS_MAX) refuse_('The notification is too big');
+  if (typeof body.body !== 'string') refuse_('There is no body');
+  const title = typeof body.title === 'string' ? clean_(body.title, 100) : '';
+  const text = body.body.replace(/\\n/g, '\n');
+  const at = purchasedAt_(body.time);
+  const said = readFriend_(title, text);
+  const answer = said.is === 'got' ? saveGot_(said, at) : said.is === 'request' ? saveRequest_(said, at) : null;
+  noteMobilePay_(at, !answer, said.is === 'unknown' && ANY_AMOUNT.test(`${title}\n${text}`));
+  return answer || { ignored: true };
+}
+
+function saveGot_({ amount, name }, at) {
+  const lock = LockService.getUserLock(); // like saveBuy_
+  const isLocked = lock.tryLock(10000);
+  try {
+    const entries = moneyFrom_(PropertiesService.getScriptProperties().getProperties());
+    const isSameFriend = (m) => !m.name || !name || m.name.toLowerCase() === name.toLowerCase();
+    // Also when I undid it: then it doesn't come back
+    const known = entries.find((m) => m.kind === 'got' && m.via === 'mobilepay' && m.amount === amount && isSameFriend(m)
+      && Math.abs(Date.parse(m.at) - Date.parse(at)) <= SAME_GOT_MINUTES * 60000);
+    if (known) return { got: amount, isNew: false };
+    if (entries.length >= MONEY_ENTRIES) refuse_('Too many entries');
+    putMoney_(`got-${hash_([name.toLowerCase(), amount, at].join('|'))}`, { at, kind: 'got', amount, name, via: 'mobilepay' });
+  } finally {
+    if (isLocked) lock.releaseLock();
+  }
+  const finished = finishArrived_();
+  return Object.assign({ got: amount, isNew: true }, finished ? { finished } : {});
+}
+
+// "Pay Robin 140 kr", for today. `friend` is what finishing it can take off my cash.
+function saveRequest_({ amount, name, isReminder }, at) {
+  const received = day_(new Date(at));
+  const saved = load_('chat', { items: [] });
+  const items = (saved.items || []).filter((old) => !isExpired_(old, today_()) || old.received >= addDays_(today_(), -8));
+  const twin = items.find((old) => old.friend && old.friend.amount === amount && old.friend.name.toLowerCase() === name.toLowerCase()
+    && Math.abs(Date.parse(old.at) - Date.parse(at)) <= (isReminder ? SAME_REQUEST_DAYS * 86400000 : 3600000));
+  if (twin) return { mission: twin.title, isNew: false };
+  if (items.filter((old) => old.received === received).length >= CHAT_PER_DAY) refuse_('Too many missions from messages today');
+  const cost = Number.isInteger(amount) ? money_(amount, 'kr') : `${amount.toFixed(2).replace('.', ',')} kr`;
+  const title = name ? `Pay ${name} ${cost}` : `Pay ${cost} on MobilePay`;
+  const item = {
+    id: `chat-${hash_(['mobilepay', name.toLowerCase(), amount, at].join('|'))}`, kind: 'bill', source: 'chat', category: 'bill', title,
+    from: name || 'MobilePay', via: name ? `MobilePay · ${name}` : 'MobilePay', at, received, date: received, time: null,
+    cost, amount, tip: 'Pay it in MobilePay.', friend: { amount, name },
+  };
+  save_('chat', { items: items.concat(item).slice(-CHAT_KEEP) });
+  return { mission: title, isNew: true };
+}
+
+// Only the times, never any text
+function noteMobilePay_(at, isIgnored, isUnknown) {
+  const saved = load_('mobilepay', {});
+  const week = Date.now() - 8 * 86400000;
+  const add = (times, isOne) => (times || []).filter((time) => Date.parse(time) > week).concat(isOne ? [at] : []).slice(-200);
+  save_('mobilepay', { last: saved.last > at ? saved.last : at, ignored: add(saved.ignored, isIgnored), unknown: add(saved.unknown, isUnknown) });
+}
+// For checkSetup: "money in 2 times and 1 request this week, 3 notifications ignored (1 had an amount but weren’t understood), last at 14:05"
+function mobilePaySummary_(today) {
+  const saved = load_('mobilepay', {});
+  if (!saved.last) return 'nothing yet. Make the Missions MobilePay automation, see SETUP.md';
+  const monday = mondayOf_(today);
+  const isNow = (at) => day_(new Date(at)) >= monday;
+  const got = moneyFrom_(PropertiesService.getScriptProperties().getProperties()).filter((m) => m.kind === 'got' && m.via === 'mobilepay' && isNow(m.at)).length;
+  const asked = (load_('chat', { items: [] }).items || []).filter((item) => item.friend && isNow(item.at)).length;
+  const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return `money in ${some(got, 'time')} and ${some(asked, 'request')} this week, ${some(saved.ignored.filter(isNow).length, 'notification')} ignored `
+    + `(${saved.unknown.filter(isNow).length} had an amount but weren’t understood), last at ${clockOf_(saved.last, today)}`;
+}
+
+/* ---------- A mission about paying a friend ---------- */
+
+// The one amount in kroner in a title, or null: "Pay Robin 140 kr", "Pay back loan 1.900 kr"
+function kronerIn_(title) {
+  const text = title.replace(/(?<![\d.,])(\d{1,3}) (?=\d{3}(?!\d))/g, '$1');
+  const all = findAmounts_(text);
+  const values = [...new Set(all.map((a) => a.value))];
+  return values.length === 1 && all.every((a) => / kr$/.test(a.text)) ? values[0] : null;
+}
+const PAYS = /^\P{L}*(?:remember to |husk at |i |jeg )?(?:pay|repay|send|transfer|give|settle|owe|mobile ?pay|betal|tilbagebetal|overfør|giv|skylder?)(?!\p{L})/iu;
+const PAYS_BACK = words_('back|repay|owe|owed|loan|iou|tilbage\\p{L}*|lån|lånet|skylder?|skyldte');
+const FAMILY_WORD = words_('mom|mum|mother|dad|father|sister|brother|grandma|grandpa|mor|far|søster|bror|mormor|farmor|morfar|farfar');
+// Companies, and what they send: a purchase, a receipt or my monthly payments take care of those
+const NOT_A_FRIEND = words_('\\p{L}*regning(?:en|er)?|faktura\\p{L}*|bills?|invoices?|rent|husleje\\p{L}*|\\p{L}*abonnement\\p{L}*|subscription|\\p{L}*medlemskab\\p{L}*|membership|\\p{L}*forsikring\\p{L}*|insurance|\\p{L}*skat|tax(?:es)?|kontingent|el|electricity|gas|water|vand|varme|internet|wifi|phone|telefon|mobil|bøde\\p{L}*|fine|fees?|gebyr|parking|parkering|mortgage|boliglån|bank\\p{L}*|kreditkort|credit card|inkasso|rykker|deposit|depositum');
+// { amount, name }, for what I pay to a person, or null. Not for what clears by itself or is taken by itself: a mission from an
+// email, a monthly payment or a step of a heist, nor for a store that I paid before.
+function friendOf_(item, data) {
+  if (item.friend) return item.friend;
+  if (idsOf_(item).some((id) => /^(mail|pay|heist)-/.test(id)) || !PAYS.test(item.title)) return null;
+  const amount = kronerIn_(item.title);
+  if (!amount) return null;
+  // "Pay Robin 140 kr for the tickets": what it was for says nothing about who gets it
+  const who = item.title.replace(/\s(?:for|til (?!\p{Lu}))\s?.*$/u, (rest) => (/\d/.test(rest) ? rest : ''));
+  if (NOT_A_FRIEND.test(who) || COLLECTOR.test(who) || SUBSCRIPTION.test(who)) return null;
+  const [, name] = who.replace(PAYS, '').match(new RegExp(`(?<!\\p{L})(${NAME})`, 'u')) || [];
+  const isPerson = name && !/^(?:KR|DKK|MobilePay|Revolut|PayPal)(?!\p{L})/u.test(name);
+  if (!isPerson && !PAYS_BACK.test(who) && !FAMILY_WORD.test(who)) return null;
+  const stores = (data.costs || []).map((cost) => cost.name).concat((data.money || []).filter((m) => m.kind === 'buy').map((m) => m.name));
+  if (isPerson && stores.some((store) => sameStore_(store, name))) return null;
+  return { amount, name: isPerson ? clean_(name, 40) : '' };
+}
+
+/* ---------- Money I'm waiting for ---------- */
+
+const SUM_KR = `(?:(?:kr\\.?|dkk)\\s*)?${NUMBER_}(?:\\s*(?:kr(?:oner)?(?!\\p{L})\\.?|dkk|,-))?`;
+const EXPECTS = [
+  // "Check that 345 kr arrived", "Tjek om de 345 kr er kommet", "Did Robin send 345 kr?"
+  { test: (t) => words_('check|tjek|see if|se om|verify|confirm|make sure|has|have|did|er|har|bekræft').test(t) && words_('arrived?|arrives|land(?:ed|s)?|received?|come|came|comes|(?:is|are) in|sent|send|paid|pay|transferred|kommet|modtaget|landet|indgået|gået ind|sendt|overført|betalt').test(t)
+    && !/(?<!\p{L})(?:I|jeg)(?:['’]ve)?(?: have| har)? (?:paid|sent|send|pay|transferred|betalte?|har betalt|sendte?|overførte?)(?!\p{L})/iu.test(t) && !words_('har jeg|did I|have I').test(t) },
+  { test: (t) => /^\P{L}*(?:expect|expecting|wait(?:ing)? for|forvent(?:er)?|vent(?:er)? på)(?!\p{L})/iu.test(t) },
+  // "Get 345 kr from Robin", "Få 345 kr af Robin", "Get my 345 kr back"
+  { test: (t) => new RegExp(`^\\P{L}*(?:get|receive|collect|få|modtag|hent|kræv|opkræv)\\s+(?:(?:the|my|de|mine)\\s+|\\p{L}+['’]s\\s+)?${SUM_KR}\\s.*(?<!\\p{L})(?:from|back|fra|af|hos|tilbage)(?!\\p{L})`, 'iu').test(t) },
+  // "Ask Robin for 345 kr", "Get Robin to pay back 345 kr"
+  { test: (t) => /^\P{L}*(?:get|ask|remind|få|bed|spørg|mind|ryk)\s+\p{L}+.*(?<!\p{L})(?:for|to (?:pay|send|transfer)|om|til at (?:betale|sende|overføre))(?!\p{L})/iu.test(t) },
+  { test: (t) => /(?<!\p{L})(?:owes? me|skylder mig)(?!\p{L})/iu.test(t) },
+];
+const AT_ATM = words_('atm|cash machine|hæveautomat\\p{L}*|automaten');
+const isExpected_ = (item) => ['reminder', 'made'].includes(item.source) && !AT_ATM.test(item.title) && EXPECTS.some((rule) => rule.test(item.title));
+
+// A reminder about money that has to come in is finished when exactly that amount comes in, from MobilePay or entered by hand.
+// One amount finishes one reminder, never one that I made after the day it came. When more than one fits, the one with the friend's name does, or else none.
+// `mission` on the entry says which, also after an undo, so the same money never finishes anything twice. Returns the title.
+function finishArrived_() {
+  const props = PropertiesService.getScriptProperties();
+  const oldest = Date.now() - ARRIVED_DAYS * 86400000;
+  const isWaiting = (m) => m.kind === 'got' && !m.undone && !m.mission && Date.parse(m.at) > oldest;
+  if (!moneyFrom_(props.getProperties()).some(isWaiting)) return null;
+  const lock = LockService.getUserLock();
+  const isLocked = lock.tryLock(10000);
+  let title = null;
+  try {
+    const all = props.getProperties();
+    const today = today_();
+    let open = openItems_(all).filter(isExpected_);
+    moneyFrom_(all).filter(isWaiting).forEach((m) => {
+      const on = day_(new Date(m.at));
+      const fits = open.filter((item) => kronerIn_(item.title) === m.amount && (!item.created || item.created <= on));
+      const named = fits.length > 1 && m.name ? fits.filter((item) => item.title.toLowerCase().includes(m.name.toLowerCase().split(' ')[0])) : fits;
+      if (named.length !== 1) return;
+      const [item] = named;
+      const kind = isPaymentItem_(item) ? (isOverdue_(item, on) ? ' paylate' : ' pay') : '';
+      // The reminders that were merged into it are finished too, like in the app
+      idsOf_(item).filter((id) => id === item.id || id.startsWith('reminder-')).forEach((id) => props.setProperty(DONE + id, `${m.at} 0${id === item.id ? kind : ''}`));
+      putMoney_(m.id, Object.assign(m, { mission: item.id }));
+      open = open.filter((other) => other !== item);
+      title = item.title;
+    });
+  } finally {
+    if (isLocked) lock.releaseLock();
+  }
+  return title;
 }
 
 /* ========== Invites ========== */
@@ -2673,7 +2908,7 @@ function buildMissions_(data, today) {
   const isDropped = (id) => Boolean(data.done && data.done.has(id) && data.done.get(id).dropped);
   return currentItems_(data, today)
     .filter((item) => isForToday_(item, today) && !isDropped(item.id))
-    .map((item) => missionFromItem_(item, today))
+    .map((item) => missionFromItem_(item, today, data))
     .concat(clockIn_(data, today));
 }
 
@@ -2682,7 +2917,7 @@ function buildMissions_(data, today) {
 function buildUpcoming_(data, today) {
   return currentItems_(data, today)
     .filter((item) => !isForToday_(item, today) && item.date <= addDays_(today, UPCOMING_DAYS))
-    .map((item) => missionFromItem_(item, today));
+    .map((item) => missionFromItem_(item, today, data));
 }
 
 // What repeats, such as a daily gym slot: the same title at the same place. Shortcuts doesn't tell
@@ -2747,7 +2982,7 @@ function isOverdue_(item, today) {
 // Reminders never go away by themselves, so the old ones get a chapter of their own.
 const isCold_ = (item, today) => ['todo', 'prep'].includes(item.kind) && Boolean(item.date) && item.date < addDays_(today, -COLD_DAYS);
 
-function missionFromItem_(item, today) {
+function missionFromItem_(item, today, data) {
   const overdue = isOverdue_(item, today);
   const cold = isCold_(item, today);
   return {
@@ -2778,6 +3013,7 @@ function missionFromItem_(item, today) {
     source: item.source,
     via: item.via || null, // "WhatsApp · Robin", the only source the card shows
     heist: item.heistName || null, // the heist it prepares
+    friend: friendOf_(item, data || {}), // { amount, name } when it's about paying a person: finishing it asks about my cash
   };
 }
 

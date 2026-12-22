@@ -135,6 +135,7 @@ To add a category, add a line to `CATEGORIES` in `js/config.js`, and its keyword
 | `series` | string or null | The same for everything that repeats: same title, same place. Of those, the app only shows the next one as upcoming |
 | `shift` | object or null | Only for "Clock in": `{ from: "09:00", to: "17:00" }`. It can't be finished before `to`, and the app decides whether it's at home or at the office |
 | `heist` | string or null | The name of the heist that this mission prepares |
+| `friend` | object or null | `{ amount, name }` when it's about paying a person. Finishing it asks whether that still has to come off my cash |
 | `source` | string | `calendar` `email` `reminder` `work` `money` `chat` `heist` `made` (from a place on the map). Stored, never shown |
 | `via` | string or null | "WhatsApp · Robin" for a mission from a message, the app and the sender ("Message · Robin" without the app), shown under the time on the card |
 
@@ -302,6 +303,18 @@ and `js/money.js` adds it up.
   in between, only that difference counts after it (`outgoingIn` in `js/money.js`).
 - **The Revolut balances** from its last notifications are lines on the Cash screen, one per currency, only to compare.
   "Correct it" can fill in their sum in kroner (`revolutTotal`).
+- **Money from and to friends** is in the same log ("Friends" in `Code.gs`): `got` adds to spendable, `sent` comes off.
+  - `got` is from a MobilePay notification (`saveMobilePay_`, `via: "mobilepay"`) or entered by hand. The same amount and name within
+    3 minutes is one. `readFriend_` decides what a notification is, in Danish and English: money in, a request, something that
+    never counts, or not understood. A word that forbids it always wins, and then it's counted for `checkSetup`.
+  - **A request** is a `bill` for today with the source `chat`, "Pay Robin 140 kr". The same one within an hour is one, and so is a reminder
+    of it within 14 days.
+  - **A mission about paying a person** has `friend: { amount, name }` (`friendOf_`): the title begins with pay, send, betal and the like,
+    has one amount in kroner, and a name, "back", "loan" or "mom". Not from an email, a monthly payment, a heist, a bill, or a
+    store I paid before. Finishing it asks "Take 140 kr off your cash?" (`js/friends.js`), kept on the phone until I
+    answer. Yes makes `sent-<mission id>`, so it can only come off once.
+  - **A reminder about money I'm waiting for** (`EXPECTS`) is finished by a `got` of exactly its amount (`finishArrived_`), up to 14 days
+    later, on every sync. Not one made after the day the money came. One `got` finishes one reminder: its `mission`.
 - **Undo** marks an entry and doesn't delete it.
 
 ## Heists
@@ -469,6 +482,8 @@ last day.
     `via` (`purchase`, `revolut` or `receipt`), `late` and `charge`. `paydays` has the last one and the next three.
     `revolut` is `[{ currency, balance, at, kr }]`, the latest balance of each currency, kroner first. `kr` is what that is in
     kroner, and isn't there without a rate. A `buy` that Revolut changed has `updates`: `[{ at, from, to, more }]`, with `more` in kroner.
+  - A `got` is money from a friend, a `sent` money to one, with the friend as `name`. `mission` is the reminder that a `got` finished, or the
+    mission that a `sent` was for. `friends: true` in `money` says that this script keeps those.
   - `&money=[...]` adds or undoes entries, as JSON, at most 40. Sending one twice is fine.
   - `heists` is `[{ id, name, target, deadline, cut, autoCut, autoSince, steps, created, started, over }]`. `steps` is
     `[{ id, title, due, estimate, pocket }]`, and `over` is `{ kind, day, take, steps, of, onTime, cuts }` with `complete` or
@@ -520,6 +535,8 @@ last day.
     one as a Wallet purchase (the same amount within 15 minutes with a name that fits, or within 3 minutes). Anything
     else returns `{ ok, ignored: true }`. Another currency counts, like a purchase. The balance of each currency ("EUR balance: 96,30 €") is
     kept with its time, and the GET has them in `money.revolut`. The body is never kept.
+  - The same with `"app": "MobilePay"` is a MobilePay notification. Money in returns `{ ok, got, isNew }`, with `finished` when it finished a
+    reminder about it. A request returns `{ ok, mission, isNew }`, and anything else `{ ok, ignored: true }`. The body is never kept.
   - `{ "from": "Robin", "verdict": "MISSION | plans | Friday at 7 | mine | Dinner", "time": "2026-12-14T12:30", "app": "WhatsApp" }` is a
     message, as Apple's model on the iPhone saw it, at most 1,000 characters (`from` 80, `verdict` 300, `app` 30 and optional).
     `verdict` is `MISSION | type | when | where | title` with type `plans`, `errand`, `payment` or `reply`, or `NONE`,

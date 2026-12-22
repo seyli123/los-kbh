@@ -698,6 +698,8 @@ button.spend:active { opacity: .75; }
 .float.in { color: var(--money); text-shadow: 0 2px 8px var(--bg); }
 /* Money that goes out, everywhere */
 .minus { color: var(--minus); text-shadow: var(--minus-glow); }
+/* And money that comes in, from a friend */
+.plus { color: var(--money); }
 .cash.low { color: var(--money-low); }
 .vault { flex: none; display: flex; align-items: center; gap: 6px; color: var(--vault); font: 400 18px/1.2 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 /* The safe: its own green, a bit lighter than the number, with a glow */
@@ -733,9 +735,9 @@ button.spend:active { opacity: .75; }
 .cash-bank { margin: 8px 16px 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .cash-bank + .cash-bank { margin-top: 2px; }
 .cash-bank + .cash-card { margin-top: 10px; }
-.cash-buttons { display: flex; gap: 8px; margin-top: 14px; }
+.cash-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .cash-card .button { min-height: 44px; padding: 0 16px; font-size: 14px; }
-.cash-buttons .button { flex: 1; }
+.cash-buttons .button { flex: 1 0 auto; padding: 0 10px; }
 .vault-card { display: flex; align-items: center; gap: 14px; color: var(--vault); }
 .vault-card div { flex: 1; min-width: 0; }
 .vault-card strong { display: block; white-space: nowrap; font: 400 26px/1.25 var(--display); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
@@ -751,6 +753,9 @@ div.cash-head { display: flex; align-items: baseline; justify-content: space-bet
 .buys li { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 0; }
 .buys li + li { border-top: 1px solid var(--border); }
 .buys strong { flex: none; font: 400 17px/1.2 var(--display); letter-spacing: .02em; }
+/* "+345 kr · from Robin" */
+.buys h4 strong { font-size: inherit; letter-spacing: inherit; }
+.buys .move-quiet { flex: none; }
 /* What it cost abroad, after the kroner: small and muted */
 .original { color: var(--muted); font: 500 12px/1.2 Inter, -apple-system, system-ui, sans-serif; letter-spacing: 0; text-shadow: none; white-space: nowrap; }
 .cash-empty { color: var(--muted); font-size: 14px; }

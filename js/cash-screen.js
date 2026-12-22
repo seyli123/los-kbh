@@ -6,11 +6,11 @@ import { CASH } from './config.js';
 import { heistCard, paydayText } from './heist-screen.js';
 import { html, raw, render } from './html.js';
 import { icon, safe } from './icons.js';
-import { amountFrom, amountOf, balanceText, changesBetween, isMinus, kr, nameOf, originalOf, outgoingIn } from './money.js';
+import { amountFrom, amountOf, balanceText, changesBetween, friendText, incoming, isFriend, isMinus, kr, nameOf, originalOf, outgoingIn } from './money.js';
 import { isLive } from './sync.js';
 import { skipButton } from './queue.js';
 import { title } from './titles.js';
-import { getBillAsks, getLog, getRevolut, getWallet, needsNewScript, revolutTotal } from './wallet.js';
+import { getBillAsks, getLog, getRevolut, getWallet, needsFriendScript, needsNewScript, revolutTotal } from './wallet.js';
 
 const svg = (...args) => raw(icon(...args));
 const app = document.querySelector('#app');
@@ -161,6 +161,12 @@ function payment(p) {
     </li>`;
 }
 
+// In the list of purchases: a purchase, or "+345 kr · from Robin" with its own Undo
+const bought = (entry) => (isFriend(entry) ? html`
+        <li><div class="move-text"><h4><strong class="${isMinus(entry) ? 'minus' : 'plus'}">${amountOf(entry)}</strong> · ${friendText(entry)}</h4><p>${moment(entry.at)}${entry.via === 'mobilepay' && ' · MobilePay'}</p></div>
+          <button type="button" class="move-quiet" data-unfriend="${entry.id}" aria-label="Undo: ${amountOf(entry)} ${friendText(entry)}">Undo</button></li>` : html`
+        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}${entry.pays && ` · ${entry.pays} payment`}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`);
+
 // What "Free after bills" is made of, under it
 let showsComing = false;
 export function toggleComing(context) {
@@ -181,6 +187,7 @@ function renderScreen(w, synced) {
         <h1>${title('cash', 'Cash')}</h1>
       </div>
       ${needsNewScript() && html`<p class="cash-note">Your script doesn’t know about cash yet, so this is only on this phone. Paste the newest Code.gs and deploy it as a new version.</p>`}
+      ${needsFriendScript() && html`<p class="cash-note">Your script doesn’t know about money from friends yet, so that is only on this phone. Paste the newest Code.gs and deploy it as a new version.</p>`}
       <section class="cash-card">
         <h2>Spendable</h2>
         <div class="spend"><span data-spendable></span></div>
@@ -194,6 +201,7 @@ function renderScreen(w, synced) {
         <div class="cash-buttons">
           ${canEnter && html`<button type="button" class="button ${w.salaryDue && 'primary'}" data-act="cash-salary">Enter salary</button>`}
           <button type="button" class="button ${!isKnown && 'primary'}" data-act="cash-balance">${isKnown ? 'Correct it' : 'Set your cash'}</button>
+          ${isKnown && html`<button type="button" class="button" data-act="cash-friends">Friends</button>`}
         </div>
       </section>
       ${getRevolut().map((b) => html`<p class="cash-bank">${revolutLine(b)}</p>`)}
@@ -208,8 +216,7 @@ function renderScreen(w, synced) {
       ${w.payments.length || w.cleared.length ? html`<ul class="moves">${w.payments.map(payment)}${w.cleared.map(cleared)}</ul>`
         : html`<p class="cash-empty">Nothing yet. ${isLive() && html`<button type="button" data-settings="cash">Add your monthly payments</button>`}</p>`}
       <div class="cash-head"><h2>${title('purchases', 'Purchases', 'title-s inline')} · live</h2><span>${synced ? `synced ${synced}` : isLive() ? 'not synced yet' : 'demo'}</span></div>
-      ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map((entry) => html`
-        <li><div class="move-text"><h4>${entry.name}</h4><p>${moment(entry.at)}${entry.pays && ` · ${entry.pays} payment`}</p></div><strong><span class="minus">${amountOf(entry)}</span>${original(entry)}</strong></li>`)}</ul>`
+      ${w.purchases.length ? html`<ul class="moves buys">${w.purchases.slice(0, CASH.shownPurchases).map(bought)}</ul>`
         : html`<p class="cash-empty">No purchases yet. They come in with Missions Purchase and Missions Revolut.</p>`}
     </div>`;
   if (content.value === shownScreen) return;
@@ -227,6 +234,8 @@ const QUESTIONS = {
   extra: { title: 'Add to the take', text: 'It goes from your spendable cash to the heist.', button: 'Add it', note: 'What is it from? (optional)' },
   take: { title: 'What’s the take now?', text: 'The take becomes exactly this. Next, you choose what happens to your spendable cash.', button: 'Save' },
   cut: { title: 'Fund the heist', text: 'This payday’s cut. It goes from your spendable cash to the heist.', button: 'Fund it' },
+  got: { title: 'Got money', text: 'From a friend. It goes onto your spendable cash.', button: 'Add it', note: 'Who from? (optional)' },
+  sent: { title: 'Sent money', text: 'To a friend. It comes off your spendable cash.', button: 'Take it off', note: 'Who to? (optional)' },
   vault: { title: 'Update savings', text: 'How much is in your vault now?', button: 'Lock it' },
 };
 
@@ -245,6 +254,18 @@ export async function askBills(asks, { canSkip = false, answered }) {
     });
     if (bill === SKIPPED) return;
     if (bill) answered(buy.id, bill);
+  }
+}
+
+// "Take 140 kr off your cash?" for each mission about paying a friend that I finished. `asks` is [[mission id, { amount, title }]],
+// and `answered` gets the id and whether it still has to come off. Closing one asks it again the next time I open the app.
+export async function askFriends(asks, answered) {
+  for (const [id, { amount, title: mission }] of asks) {
+    const choice = await askChoice({
+      title: `Take ${kr(amount, { exact: true })} off your cash?`, text: mission,
+      buttons: [{ label: 'Yes', value: 'take' }, { label: 'Already done', value: 'done' }],
+    });
+    if (choice) answered(id, choice === 'take');
   }
 }
 
@@ -267,18 +288,20 @@ export function askChoice({ title: question, text, buttons, canSkip = false }) {
 }
 
 // Resolves to the number, null when I close it, or SKIPPED. `value` is there to begin with. One with a note resolves to { amount, note }.
-const MORE_THAN_0 = ['salary', 'extra', 'cut'];
+const MORE_THAN_0 = ['salary', 'extra', 'cut', 'got', 'sent'];
 let answer = null;
 export const SKIPPED = Symbol('skipped'); // SKIP ALL, so it can be asked again
 export function askAmount(kind, { focus = true, value = null, canSkip = false } = {}) {
   closePrompt();
   const { title, text, button, note } = QUESTIONS[kind];
   const offer = kind === 'balance' ? revolutTotal() : null;
-  const spent = kind === 'salary' && getWallet().salaryDue ? spentSince(getWallet().last) : 0;
+  const isLate = kind === 'salary' && getWallet().salaryDue; // it counts from payday, with everything since
+  const spent = isLate ? spentSince(getWallet().last) : 0;
+  const got = isLate ? gotSince(getWallet().last) : 0;
   render(prompt, html`
     <form class="prompt-in" novalidate>
       <h2 id="prompt-title">${title}</h2>
-      <p>${text}${spent > 0 && ` The ${kr(spent)} you spent since payday comes off it.`}</p>
+      <p>${text}${spent > 0 && ` The ${kr(spent)} you spent since payday comes off it.`}${got > 0 && ` The ${kr(got)} you got from friends since then goes on top.`}</p>
       <label><span>Amount in kr</span><input name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="14" placeholder="0" value="${value ?? ''}" aria-describedby="prompt-problem"></label>
       ${note && html`<label class="prompt-note"><span>${note}</span><input name="note" type="text" autocomplete="off" autocapitalize="sentences" maxlength="70"></label>`}
       ${offer && html`<button type="button" class="button" data-offer>Fill in Revolut’s ${kr(offer.amount, { exact: true })}</button>
@@ -313,4 +336,5 @@ export function closePrompt(amount = null) {
   answer?.(amount);
   answer = null;
 }
+const gotSince = (day) => getLog().reduce((sum, entry) => sum + (dayOf(entry.at) >= day ? incoming(entry) : 0), 0);
 const spentSince = (day) => getLog().reduce((sum, entry) => sum + outgoingIn(entry, (at) => dayOf(at) >= day), 0);

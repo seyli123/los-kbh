@@ -2,6 +2,7 @@
 // keeping the game the same in every browser, and the last result. Everything is kept
 // in this browser's localStorage too.
 import { startOf } from './character.js';
+import { forgetFriendAsks } from './friends.js';
 import { stepMission } from './heist.js';
 import { forgetPlaces } from './places.js';
 import { read, remove, write } from './storage.js';
@@ -53,6 +54,7 @@ export function forget() {
   remove(MADE_KEYS.live);
   forgetPlaces();
   forgetWays();
+  forgetFriendAsks();
 }
 
 // Takes what I typed or pasted. The address may already have ?key=... on it.
@@ -147,7 +149,9 @@ export async function sync() {
   let movesCash = Boolean(getCached()?.money?.movesCash);
   // Which monthly payment a purchase was. One from before that would forget the answer.
   let asksBills = Array.isArray(getCached()?.money?.asks);
-  const canTake = ([, entry]) => (!entry.heist || knowsHeists) && (!entry.cash || movesCash) && (!entry.bill || entry.undone || asksBills);
+  // Money from and to friends. One from before that would forget it.
+  let knowsFriends = Boolean(getCached()?.money?.friends);
+  const canTake = ([, entry]) => (!['got', 'sent'].includes(entry.kind) || knowsFriends) && (!entry.heist || knowsHeists) && (!entry.cash || movesCash) && (!entry.bill || entry.undone || asksBills);
   do {
     const sending = toTell().slice(0, SEND_AT_ONCE);
     const mine = Object.keys(MINE).map((name) => [name, read(MINE[name])]);
@@ -194,6 +198,7 @@ export async function sync() {
     if (result.money) {
       movesCash = Boolean(result.money.movesCash);
       asksBills = Array.isArray(result.money.asks);
+      knowsFriends = Boolean(result.money.friends);
       const waiting = read(MONEY_KEYS.live) || {};
       for (const [id, entry] of money) if (JSON.stringify(waiting[id]) === JSON.stringify(entry)) delete waiting[id];
       write(MONEY_KEYS.live, waiting);

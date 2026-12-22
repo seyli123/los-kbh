@@ -3,7 +3,7 @@ import { addDays, mealSlot } from './character.js';
 import { bossIds, bossNow, pardonOf, record, recordText } from './boss.js';
 import { bossCard, isDefeatedOpen, openDefeated, quietStreets, skull, tickBoss } from './boss-screen.js';
 import { arrivedAt, dontCompleteAgain, gpsText, placesToGo } from './arrival.js';
-import { SKIPPED, askAmount, askBills, askChoice, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
+import { SKIPPED, askAmount, askBills, askChoice, askFriends, celebrate, closeCash, closePrompt, isAsking, isCashOpen, landedSalary, openCash, refreshCash, resetCash, toggleComing } from './cash-screen.js';
 import { closeCleared, isClearedOpen, showCleared, unseenClears } from './cleared.js';
 import { TITLES, title } from './titles.js'; // a chapter with an image of its id shows that
 import { ARRIVAL, ASK_SLEEP_FROM, CATEGORIES, CHARACTER, LOOKUP, MAX_STARS, ROUTES, STATS, STAT_OF } from './config.js';
@@ -52,8 +52,9 @@ import { checkForUpdate, switchVersion, takePlace, watchForUpdates } from './upd
 import { heat, isBustedDue } from './wanted.js';
 import { chooseWay, longWay, shortWay, timeText, wayForMission, wayForTrip, wayTo } from './ways.js';
 import { closeBusted, isBustedOpen, openBusted, showLights, wantedCard } from './wanted-screen.js';
-import { addSalary, addToTake, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, notePaid, notePrep, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
-import { kr } from './money.js';
+import { addSalary, addToTake, correctTake, fundHeist, getBillAsks, getHeistNow, getHeists, getLog, getWallet, noteBill, noteFriend, notePaid, notePrep, noteSent, paymentOf, setBalance, setVault, stepOf, takeDifference, undoEntry } from './wallet.js';
+import { isFriend, kr } from './money.js';
+import { askKey, askLater, dontAsk, getFriendAsks } from './friends.js';
 
 const $ = (selector) => document.querySelector(selector);
 const app = $('#app');
@@ -250,6 +251,7 @@ function act(action, { step } = {}) {
   else if (action === 'cash-free') toggleComing({ synced: lastSync() });
   else if (action === 'cash-salary') enterAmount('salary');
   else if (action === 'cash-balance') enterAmount('balance');
+  else if (action === 'cash-friends') enterFriend();
   else if (action === 'cash-vault') enterAmount('vault');
   else if (action === 'cash-undo') undoLast(getWallet().latest);
   else if (action === 'prompt-close') closePrompt();
@@ -275,6 +277,37 @@ async function enterAmount(kind, options) {
   const amount = await askAmount(kind, options);
   if (amount === null) return;
   ({ salary: addSalary, balance: setBalance, vault: setVault })[kind](amount);
+  afterCash();
+}
+
+// Money from or to a friend that no notification told about
+async function enterFriend() {
+  const kind = await askChoice({
+    title: 'Friends', text: 'Money that didn’t come in by itself.',
+    buttons: [{ label: 'Got money', value: 'got' }, { label: 'Sent money', value: 'sent' }, { label: 'Not now', value: null }],
+  });
+  const answer = kind && await askAmount(kind);
+  if (!answer) return;
+  noteFriend(kind, answer.amount, answer.note.slice(0, 40).trim());
+  afterCash();
+}
+// When it finished a reminder ("Check that 345 kr arrived"), that one is open again
+function unfriend(id) {
+  const entry = getLog().find((e) => e.id === id);
+  if (!entry || entry.undone) return;
+  undoEntry(id);
+  if (entry.kind !== 'got' || !entry.mission) { afterCash(); return; }
+  const ids = (find(entry.mission)?.ids || [entry.mission]).filter(isDone);
+  ids.forEach(undo);
+  afterChange(ids);
+  showMissions();
+}
+// After finishing a mission about paying a friend, see friends.js
+function answerFriend(id, takeIt) {
+  const ask = getFriendAsks()[id];
+  dontAsk([id]);
+  if (!ask || !takeIt) return;
+  noteSent({ id, amount: ask.amount, name: ask.name });
   afterCash();
 }
 
@@ -376,6 +409,7 @@ function undoLast(latest) {
   if (latest.kind === 'paid') { unpay(latest.id); return; }
   if (latest.kind === 'clear') { unclear(latest.id); return; }
   if (latest.kind === 'prep') { unstep(latest.mission); return; }
+  if (isFriend(latest)) { unfriend(latest.id); return; }
   undoEntry(latest.id);
   afterCash();
 }
@@ -604,6 +638,14 @@ const queue = createQueue([
   // Not from opening the app, so these wait until the others are done. The boss: once a day, when a payment, another
   // browser or being there beat it
   { id: 'boss', after: true, due: () => (isBossUnseen() ? [`boss-${bossState().boss.date}-${bossState().at}`] : []), isOpen: isDefeatedOpen, canShow: canAsk, show: showBossDefeated },
+  {
+    // I finished a mission about paying a friend: does it still have to come off my cash?
+    id: 'friend', after: true, due: () => (isLive() ? Object.entries(getFriendAsks()).map(([id, ask]) => askKey(id, ask)) : []), isOpen: () => state.askingFriend, canShow: canAsk,
+    show(keys) {
+      state.askingFriend = true;
+      askFriends(Object.entries(getFriendAsks()).filter(([id, ask]) => keys.includes(askKey(id, ask))), answerFriend).finally(() => { state.askingFriend = false; goOn(); });
+    },
+  },
   { id: 'sleep', after: true, due: () => (isSleepUnknown() ? [`sleep-${characterDay()}`] : []), isOpen: () => state.selectedId === SLEEP, canShow: canAsk, show: askSleep },
 ]);
 const isOnTop = () => isClearedOpen() || isBustedOpen() || isRecapOpen() || isMomentOpen() || isOffersOpen() || isDefeatedOpen();
@@ -1140,10 +1182,11 @@ function toggle(id, { arrived = false } = {}) {
   const payment = m.ids.map(paymentOf).find(Boolean);
   const step = m.ids.map(stepOf).find(Boolean);
   const clear = wasDone && clearOf(m);
+  const sent = wasDone && getLog().find((e) => e.kind === 'sent' && !e.undone && m.ids.includes(e.mission));
   const isBoss = !wasDone && activeBoss()?.mission === m;
   const wasBeaten = wasDone && isBeaten(m);
-  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); if (step) undoEntry(prepId(step.mission)); }
-  else { if (payment) notePaid(payment); if (step) notePrep(step); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
+  if (wasDone) { changed.forEach(undo); dontCompleteAgain(m.ids); if (payment) undoEntry(payment.id); if (clear) undoEntry(clear.id); if (step) undoEntry(prepId(step.mission)); dontAsk(m.ids); if (sent) undoEntry(sent.id); }
+  else { if (m.friend && !payment && !step && getWallet().spendable !== null) askLater(m); if (payment) notePaid(payment); if (step) notePrep(step); complete(m); reminders.forEach((other) => complete({ id: other, reward: 0 })); }
   afterChange(changed, from);
   for (const button of app.querySelectorAll(`.row-check[data-toggle="${CSS.escape(id)}"] span`)) {
     animate(button, { scale: [0.6, 1.25, 1] }, { duration: 340, easing: 'ease-out' });
@@ -1633,7 +1676,7 @@ function update(options) {
 /* ---------- Start ---------- */
 
 app.addEventListener('click', (event) => {
-  const target = event.target.closest('[data-tab-btn], [data-open], [data-go], [data-find], [data-way], [data-ways], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-unbill], [data-close], [data-settings], #scrim');
+  const target = event.target.closest('[data-tab-btn], [data-open], [data-go], [data-find], [data-way], [data-ways], [data-toggle], [data-drop], [data-act], [data-pay], [data-unclear], [data-unbill], [data-unfriend], [data-close], [data-settings], #scrim');
   if (!target) return;
   const { tabBtn, open, go, find: toFind, toggle: toggleId, drop: dropId, act: action, pay: payId, unclear: clearId, hours } = target.dataset;
   if (tabBtn) setTab(tabBtn);
@@ -1648,6 +1691,7 @@ app.addEventListener('click', (event) => {
   else if (action === 'slept') slept(Number(hours));
   else if (payId) pay(payId);
   else if (clearId) unclear(clearId);
+  else if (target.dataset.unfriend) unfriend(target.dataset.unfriend);
   else if (target.dataset.unbill) answerBill(target.dataset.unbill, 'no');
   else if (action) act(action, target.dataset);
   else if ('settings' in target.dataset) changeSettings({ at: target.dataset.settings || null }); // a page, or the menu

@@ -147,12 +147,12 @@ Do this once in a while, or when somebody may have seen the key.
 3. Put it in all of these:
    - **The app**, in each browser you use: **Missions → Settings → Connection → Secret key**, then **Save**. You can
      also paste the whole address with `?key=` in the first field.
-   - **Missions Sync**, **Missions Sleep**, **Missions Purchase**, **Missions Revolut** and **Missions Messages** (each
+   - **Missions Sync**, **Missions Sleep**, **Missions Purchase**, **Missions Revolut**, **Missions MobilePay** and **Missions Messages** (each
      app's automation): tap the URL and replace what comes after `?key=`. Do this
      by hand, not with **Describe a change**.
    - **Missions Morning**, only if you put the address in there yourself.
 4. Run Missions Sync and Missions Sleep once, and open the app. Missions Purchase shows up after your next
-   purchase, Missions Revolut after the next Revolut notification, and Missions Messages after the next message.
+   purchase, Missions Revolut and Missions MobilePay after their next notification, and Missions Messages after the next message.
 5. Run `checkSetup`. Under **Old key** it says what used the old one, and when. If something used it after
    step 3, it still needs the new one.
 6. Run `removeOldKey`, or wait: the old one stops by itself.
@@ -253,7 +253,7 @@ There is no fake money any more: missions raise your stats, and your cash only c
 1. Update the script first, see "Update the script later". Until then, the Cash screen says that your cash
    is only on this phone.
 2. Press **Set your cash** and type what is on your Revolut and Danske accounts together now. Spendable is
-   always both balances combined. Later, **Correct it** does the same, for example after paying with MobilePay,
+   always both balances combined. Later, **Correct it** does the same, for example after a bank transfer,
    or when the rate of a purchase abroad was a bit off. When Missions Revolut has sent a balance, there is a button
    that fills in what is on Revolut, kroner and other currencies together. Add what's on Danske to it.
 3. Press **Update** next to the vault and type your savings.
@@ -299,6 +299,19 @@ The script only keeps the store, the amount, the time and which mission, never t
 
 The number turns orange at 7,500 kr or less. Change `low` in `js/config.js`.
 
+**Money to and from friends.** What you get with MobilePay goes onto your cash by itself, once you have made **Missions
+MobilePay** (section 3). It's in the list of purchases, "+345 kr · from Robin", with **Undo**.
+
+- **A request** in MobilePay becomes a mission for today, "Pay Robin 140 kr".
+- **Finishing a mission about paying a person** ("Pay Robin 140 kr", "Pay back the loan 900 kr", also a reminder) asks **Take
+  140 kr off your cash?** Press **Already done** when the money is off already, for example after **Correct it** or when Revolut
+  told about it. There has to be one amount in kroner in the title. It doesn't ask for monthly payments, bills and other payments from
+  your email, or a store you paid before. Undoing the mission gives the money back.
+- **A reminder about money you're waiting for** ("Check that 345 kr arrived", "Get 345 kr from Robin") finishes by itself when
+  exactly that amount comes in. When two reminders have the same amount, the one with the friend's name does.
+- **By hand:** press **Friends** on the Cash screen, then **Got money** or **Sent money**. Use it for what you send with MobilePay,
+  because that never comes off by itself.
+
 For your purchases, make **Missions Purchase** and **Missions Revolut** in section 3.
 
 ### Your heists
@@ -316,9 +329,9 @@ The heist is on the Character tab under the radio, and on the Cash screen under 
 can add to the take or correct it (it then asks if the difference goes back in your spendable cash). A second heist waits until the first is over. To stop one, remove it in **Settings → Heists** (tap twice, then **Save**);
 what you put in stays off your spendable cash, so press **Correct it** on the Cash screen if you move it back.
 
-## 3. Reminders, calendar, sleep, purchases, Revolut, messages and the 7:00 notification
+## 3. Reminders, calendar, sleep, purchases, Revolut, MobilePay, messages and the 7:00 notification
 
-You make seven shortcuts in the **Shortcuts** app on your iPhone.
+You make eight shortcuts in the **Shortcuts** app on your iPhone.
 
 | Shortcut | What it does | Runs |
 | --- | --- | --- |
@@ -328,6 +341,7 @@ You make seven shortcuts in the **Shortcuts** app on your iPhone.
 | **Missions Sleep** | Sends last night's sleep from Apple Health to the script | When you close Reminders, Calendar or the Claude app |
 | **Missions Purchase** | Sends a purchase to the script, which takes it off your cash and clears a payment mission for the same store | When you pay with Apple Pay, with a Revolut or Danske card |
 | **Missions Revolut** | Sends a Revolut notification to the script. A payment comes off your cash like a purchase, the rest is ignored | When a Revolut notification comes in |
+| **Missions MobilePay** | Sends a MobilePay notification to the script. Money from a friend goes onto your cash, a request becomes a mission, the rest is ignored | When a MobilePay notification comes in |
 | **Missions Messages** | Lets Apple's model read a message on your iPhone, and sends only its one-line verdict, the sender and the app to the script | When a notification of WhatsApp, Messages, Instagram or Messenger comes in |
 
 You open the app itself from its home screen icon (see "Connect the app" above). It gets the
@@ -443,7 +457,7 @@ Compare it with the manual steps below, then see "Test Missions Sleep".
 It asks for 2 days and not for 24 hours, because in the evening the last 24 hours no longer include
 the moment you fell asleep. The script only counts last night.
 
-Press play once in each of these four, and allow everything it asks for. Missions Purchase, Missions Revolut and Missions Messages have their own steps below.
+Press play once in each of these four, and allow everything it asks for. Missions Purchase, Missions Revolut, Missions MobilePay and Missions Messages have their own steps below.
 
 ### The manual way
 
@@ -643,7 +657,8 @@ Good to know:
 
 - **Only Apple Pay counts here.** The automation doesn't see **MobilePay**, a card typed in online, the plastic card,
   transfers or direct debits. Missions Revolut (below) sees every payment with the Revolut card, also those. After
-  the rest, press **Correct it** on the Cash screen and type both balances together again.
+  money you send with MobilePay, press **Friends** on the Cash screen. After
+  the rest, press **Correct it** and type both balances together again.
 - **A Revolut purchase comes twice,** from Wallet and from Revolut's notification, often with another name ("Shop Eu"
   and "Shop"). The script makes them one: the same amount, within 15 minutes and with a name that fits, or within
   3 minutes with any name. It keeps Revolut's name. Undo on the Cash screen undoes it once.
@@ -704,6 +719,54 @@ Good to know:
   grows, Revolut has a new wording. Tell Claude what it says, with another store and amount.
 - The script reads Revolut's English notifications. If yours are in another language, nothing counts: every one is
   ignored.
+
+#### Missions MobilePay, step by step
+
+Every notification of the MobilePay app goes to the script. These count:
+
+| The notification | What happens |
+| --- | --- |
+| Money you got: "Du har modtaget 140,00 kr. fra Robin", "Robin sent you 140 kr" | It goes onto your spendable cash, once, and finishes a reminder about exactly that amount |
+| A request: "Robin anmoder om 140 kr.", "Robin requests 140 kr" | The mission "Pay Robin 140 kr" for today |
+
+Everything else is ignored: money you send, reminders, offers, and what failed or was cancelled. The script never keeps the
+text, only the amount, the name and the time.
+
+1. In MobilePay, turn on notifications, if they're off. Also check **Settings → Notifications → MobilePay** on the iPhone, with
+   **Show Previews** on **Always**. Otherwise the text can be missing while the phone is locked.
+2. In Shortcuts, go to **Automation**, press **+**, and choose **Notification**. At **App**, choose **MobilePay**.
+3. Choose **Run Immediately**, and turn **Notify When Run** off, if you see them.
+4. Add **Get Contents of URL** with the same address as in Missions Sync, with `?key=` and your key after it.
+   Paste it by hand. Set **Method** to **POST** and **Request Body** to **JSON**, and add four **Text** fields:
+
+   | Key | Value |
+   | --- | --- |
+   | `title` | **Shortcut Input → Title** |
+   | `body` | **Shortcut Input → Body**, or what your iPhone calls the notification's text |
+   | `time` | **Current Date**, with **Date Format** on **ISO 8601** and **Include ISO 8601 Time** on |
+   | `app` | `MobilePay`, typed. Without it, the script reads it as a Revolut notification |
+
+5. If there is a **Privacy** setting with **Allow Running When Locked**, turn it on.
+
+To test it, make a normal shortcut with only step 4, with `Test` as `title` and `Du har modtaget 1,00 kr. fra Test` as `body`,
+and add **Show Result** below it. The answer should look like this:
+
+```
+{"ok":true,"got":1,"isNew":true}
+```
+
+Open the app: the Cash screen has "+1 kr · from Test" under "Purchases · live". Press **Undo** there, and delete the test
+shortcut, because it has your key in it. With `Hello` as `body`, the answer is `{"ok":true,"ignored":true}`.
+
+Good to know:
+
+- **The exact words of MobilePay aren't known yet,** so the script reads them broadly, in Danish and English. In `checkSetup`:
+  "MobilePay: money in 2 times and 1 request this week, 3 notifications ignored (1 had an amount but weren't understood), last at
+  14:05". When money is missing and that last number grows, tell Claude what the notification says, with another name and amount.
+- The same amount from the same friend within 3 minutes counts once.
+- Only kroner count. Money in another currency is one of those that weren't understood: add it with **Friends**.
+- When a friend writes something along with the money, and the app doesn't put it in quotes, a word like "husk" or "tilbud" in it
+  can stop the money from counting. Then add it with **Friends** too.
 
 #### Missions Messages, step by step
 

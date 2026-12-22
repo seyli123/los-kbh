@@ -57,6 +57,12 @@ export function addSalary(amount) {
   note(newId(), { at: now(), kind: 'salary', amount, ...((salaryDue || last === today()) && { from: last }) });
 }
 export const notePaid = ({ id, amount, name }) => note(id, { at: now(), kind: 'paid', amount, name });
+// Money from or to a friend, that I entered myself
+export function noteFriend(kind, amount, name) { note(newId(), { at: now(), kind, amount, ...(name && { name }) }); }
+// I finished a mission about paying a friend, and it still has to come off. Once: the id is the mission's.
+export function noteSent({ id, amount, name }) { note(`sent-${id}`, { at: now(), kind: 'sent', amount, mission: id, ...(name && { name }) }); }
+// The script is from before friends, so these wait here. See sync.js.
+export const needsFriendScript = () => isLive() && !getCached()?.money?.friends && Object.values(getMoneyChanges()).some((e) => ['got', 'sent'].includes(e.kind) && !e.undone);
 export function undoEntry(id) {
   const entry = getLog().find((e) => e.id === id);
   if (!entry || entry.undone) return;
