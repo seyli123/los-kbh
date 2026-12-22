@@ -216,6 +216,8 @@ const BRAIN = {
 // JSON, see "My cash". Never log any of these. &sleep=2026-12-14.7.5 is how long I slept, tapped in the app, or recorded
 // in the safehouse with &sleepBy=rec. A recorded night wins from Apple Health and a tap; Health wins from a tap.
 // &heist= is one heist that I changed in the settings, as JSON, see "Heists".
+// &make= is one mission that I made of a place on the map, as JSON, see "Missions I made on the map". The answer has the ids
+// of all of them in `made`, so the app knows that this one arrived.
 // &image=fit only returns that one image of my character.
 function doGet(e) {
   return respond_(e, (params, usedBy) => {
@@ -229,6 +231,7 @@ function doGet(e) {
     if (params.money) saveMoney_(params.money);
     if (params.invite) saveInvites_(params.invite);
     if (params.heist) saveHeist_(params.heist, today);
+    if (params.make) saveMade_(params.make, today);
     noteDay_(today);
     settleRates_();
     chargeCosts_(today);
@@ -246,7 +249,7 @@ function doGet(e) {
     return Object.assign({
       date: today, generatedAt: now, missions, upcoming, invites: buildInvites_(data, today), trips: trips_(data.shortcut, today), done, cash: data.cash,
       log: log_(data, today), weeks: data.weeks, boss: bossFor_(data, today), images: data.images, drive: true, shifts: shifts_(data, today),
-      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank), movesCash: true, asks }, heists: data.heists,
+      money: { entries: data.money, paydays: paydays_(today), revolut: revolutBalance_(data.bank), movesCash: true, asks }, heists: data.heists, made: data.made.map((m) => m.id),
     }, data.mine, count_(data, missions, today));
   });
 }
@@ -315,7 +318,7 @@ function count_(data, missions, today) {
 
 // How many wanted stars a mission gives. Same rules as heatOf in js/missions.js, which also tells the app why.
 //   money past its date: 1, a debt 2, and one more from OVERDUE_EXTRA_DAYS on
-//   a chore that is IGNORED_DAYS or more past its date: 1. Only reminders and a heist's steps stay that long.
+//   a chore that is IGNORED_DAYS or more past its date: 1. Only reminders, a heist's steps and what I made on the map stay that long.
 //   Without a date there is no deadline to miss, so it never gives one
 // Cold cases give none, unless it's a debt.
 function stars_(m, today) {
@@ -324,7 +327,7 @@ function stars_(m, today) {
   if (m.payment || ['bill', 'debt', 'subscription'].includes(m.category)) {
     return m.overdue ? (STARS[m.category] || 1) + (daysSince(m.dueDate) >= OVERDUE_EXTRA_DAYS ? 1 : 0) : 0;
   }
-  if (!['reminder', 'heist'].includes(m.source)) return 0;
+  if (!['reminder', 'heist', 'made'].includes(m.source)) return 0;
   return daysSince(m.dueDate) >= IGNORED_DAYS ? 1 : 0;
 }
 
@@ -485,6 +488,7 @@ function refresh() {
     noteDay_(today_());
     forgetOldDone_();
     forgetOldInvites_();
+    forgetOldMade_(today_());
     settleRates_();
     chargeCosts_(today_());
     matchBills_(today_());
@@ -545,6 +549,7 @@ function checkSetup() {
     return `the next payday is ${next}, ${costs.length} monthly payments, ${bought.length} purchases${bought.length ? `, the last one on ${when_(bought[bought.length - 1])}` : ''}, ${cleared} payments cleared by themselves. ${ratesSummary_(money)}`;
   });
   check('Heists', () => heistSummary_(today_()));
+  check('Made on the map', () => `${loadAll_().made.length} missions`); // without the places, because Google keeps logs
   check('Revolut', () => bankSummary_(today_()));
   check('Messages', () => chatSummary_(today_()));
   check('Invites', () => inviteSummary_(today_()));
@@ -748,6 +753,7 @@ function loadAll_() {
     costs: readCosts_(all[PRIVATE.costs]),
     money: moneyFrom_(all),
     heists: heistsFrom_(all),
+    made: madeFrom_(all),
     images: Object.fromEntries(IMAGES.filter((name) => all[IMAGE + name]).map((name) => [name, all[IMAGE + name].split(' ')[0]])),
     cash: [...done.values()].reduce((sum, d) => sum + d.reward, Number(all[OLD_CASH]) || 0),
   };
@@ -781,7 +787,7 @@ function readDone_(value) {
 // The app sends changes again until it gets an answer, so this can run twice for one.
 function saveDone_(params) {
   const read = (list) => String(list || '').split(',').slice(0, 100)
-    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay|heist)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
+    .map((text) => text.match(/^((?:mail|chat|reminder|event|work|meal|gym|pay|heist|made)-[\w-]{1,60})(?:\.(\d{1,4}|drop)\.(\d{10})(?:\.([a-z]{1,10}))?)?$/)).filter(Boolean);
   const props = PropertiesService.getScriptProperties();
   const done = read(params.done).map(([, id, reward, seconds, kind]) => {
     const at = seconds ? new Date(Number(seconds) * 1000) : new Date();
@@ -2375,13 +2381,66 @@ function inviteSummary_(today) {
   return `${count('new')} new, ${count('maybe')} maybe, ${count('in')} in, the newest at ${clockOf_(newest, today)}`;
 }
 
+/* ========== Missions I made on the map ========== */
+
+// A place I searched, with a title and a day: { title, date, time, name, address, area, lat, lng, category, created }, one
+// property each: "made:made-1a2b3c4d". The app knows where it is, so nothing is looked up. It's a chore like a reminder: it
+// stays until I finish or drop it, and it can be the boss. Never log any of it.
+const MADE = 'made:';
+const MADE_KEEP = 100;     // at a time
+const MADE_DAYS_AFTER = 7; // kept after it's finished, for Undo
+// What kind of place it is only decides when the title says nothing. Nothing that goes away by itself, like a meal.
+const MADE_CATEGORIES = ['barber', 'health', 'clothes', 'groceries', 'parcel', 'gym', 'laundry', 'bike'];
+
+function madeFrom_(all) {
+  return Object.keys(all).filter((k) => k.startsWith(MADE)).map((k) => {
+    try { return Object.assign({ id: k.slice(MADE.length) }, JSON.parse(all[k])); } catch (error) { return null; }
+  }).filter(Boolean).sort((a, b) => (a.created < b.created ? -1 : 1));
+}
+
+// The app sends it until it's in the answer, so it can come twice.
+function saveMade_(text, today) {
+  let sent;
+  try { sent = JSON.parse(text); } catch (error) { return; }
+  const { id, title, date, time, name, address, area, lat, lng, category } = sent || {};
+  const isSpot = [[lat, 90], [lng, 180]].every(([n, most]) => typeof n === 'number' && Math.abs(n) <= most);
+  if (typeof id !== 'string' || !/^made-[a-z0-9]{4,16}$/.test(id) || !clean_(title) || !isSpot || !isDay_(date)) return;
+  if (date < addDays_(today, -60) || date > addDays_(today, 400)) return; // it can have waited offline
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(MADE + id) || madeFrom_(props.getProperties()).length >= MADE_KEEP) return;
+  const isTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  props.setProperty(MADE + id, stored_({
+    title: clean_(title, 70), date, time: isTime ? time : undefined, name: clean_(name, 80), address: clean_(address, 120), area: clean_(area, 60),
+    lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5, category: MADE_CATEGORIES.includes(category) ? category : undefined, created: today,
+  }));
+}
+
+function madeItems_(data) {
+  return (data.made || []).map((made) => {
+    const byTitle = BRAIN.reminder(made.title, '');
+    const item = describe_({ title: made.title }, byTitle === 'other' ? made.category || 'other' : byTitle);
+    return Object.assign(item, {
+      id: made.id, kind: 'todo', source: 'made', created: made.created, date: made.date, time: made.time || null, travel: null,
+      place: [made.name, made.address].filter(Boolean).join(', ') || null, address: null, lat: made.lat, lng: made.lng, area: made.area || null,
+    });
+  });
+}
+
+// Finished or dropped a week ago
+function forgetOldMade_(today) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  madeFrom_(all).filter(({ id }) => all[DONE + id] && day_(new Date(readDone_(all[DONE + id]).at)) < addDays_(today, -MADE_DAYS_AFTER))
+    .forEach(({ id }) => props.deleteProperty(MADE + id));
+}
+
 /* ========== Items to missions ========== */
 
 // An "item" is an errand from any source, before it becomes a mission:
 // { id, kind, source, category, title, date, time, place, address, cost, tip, bonus }
 // A known place also has { lat, lng, area }, and something with a plane, a train or a bus has
 // `travel`, see travelOf_.
-// kind is "todo" for a reminder, "prep" for a heist's prep step, or a key of FAMILY. place is the text to show; address
+// kind is "todo" for a reminder or a mission I made on the map, "prep" for a heist's prep step, or a key of FAMILY. place is the text to show; address
 // is the part of it that the app looks up for the map. Items from emails also have
 // { thread, org, at, received, value, code, moved }.
 
@@ -2420,6 +2479,7 @@ function currentItems_(data, today) {
   const items = [
     ...costItems_(data, today), // first, so one that is also a reminder keeps this id
     ...heistItems_(data),
+    ...madeItems_(data),
     ...data.shortcut.events.map((event) => itemFromEvent_(event, job)),
     ...data.shortcut.reminders.map(itemFromReminder_),
     ...(data.mail.items || []),

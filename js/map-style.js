@@ -24,6 +24,7 @@ export const mapStyle = {
   sources: {
     osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
     waypoint: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     reach: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
@@ -44,6 +45,10 @@ export const mapStyle = {
     { id: 'reach-area', type: 'fill', source: 'reach', paint: { 'fill-color': c.reach, 'fill-opacity': 0.07 } },
     { id: 'reach', type: 'line', source: 'reach',
       paint: { 'line-color': c.reach, 'line-width': 1.6, 'line-opacity': 0.85, 'line-dasharray': [3, 2.4] } },
+    { id: 'route-edge', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': c.routeEdge, 'line-width': width(8, 9, 22) } },
+    { id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': c.route, 'line-width': width(4.5, 5.5, 15) } },
     { id: 'waypoint-glow', type: 'line', source: 'waypoint',
       layout: { 'line-cap': 'round' },
       paint: { 'line-color': c.waypoint, 'line-width': 12, 'line-opacity': 0.22, 'line-blur': 8 } },

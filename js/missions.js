@@ -3,6 +3,7 @@ import { addDays, dayOf } from './character.js';
 import { CATEGORIES, CHAPTERS, DONE_AT_HOME, FLIGHT, LOOKUP, MAX_STARS, OFFICE, RIDES, WANTED } from './config.js';
 import { distanceKm, transitMinutes } from './geo.js';
 import { acceptedHere } from './invites.js';
+import { madeHere } from './made.js';
 import { areaOf, findPlace, isMissing, partsOf, tidyAddress } from './places.js';
 import { read, write } from './storage.js';
 import { doneAt, isDone, isDropped, isPayment } from './store.js';
@@ -14,8 +15,10 @@ export function loadMissions() {
   const sent = (isLive() ? getCached() : sampleMissions()) || {};
   // An invite I said I'm in on here is a plan at once, also before the script knows.
   const accepted = acceptedHere();
-  const missions = [...(sent.missions || []), ...accepted.missions];
-  const upcoming = [...(sent.upcoming || []), ...accepted.upcoming];
+  // The same for one I made of a place on the map.
+  const made = madeHere([...(sent.missions || []), ...(sent.upcoming || [])]);
+  const missions = [...(sent.missions || []), ...accepted.missions, ...made.missions];
+  const upcoming = [...(sent.upcoming || []), ...accepted.upcoming, ...made.upcoming];
   return onlyNext([
     // When I have to leave home can be on another day than the flight.
     ...missions.map((m) => (m.travel?.departs && !m.overdue ? comingUp(m) : normalise(m))).filter(Boolean),
@@ -38,7 +41,7 @@ function comingUp(m) {
   const mission = normalise(m);
   if (!mission.dueDate) return mission;
   // Chores stay when their day is over, also before the next sync. Appointments don't.
-  const isChore = (m.source === 'reminder' && m.category !== 'meal') || ['bill', 'debt'].includes(m.category);
+  const isChore = (['reminder', 'made'].includes(m.source) && m.category !== 'meal') || ['bill', 'debt'].includes(m.category);
   if (daysFromToday(mission.dueDate) < 0 && !isChore) return null;
   // Bills and the like can be paid a few days early. A flight has its own day, see leaveBy.
   const isEarly = daysFromToday((!mission.leave && m.activeFrom) || mission.dueDate) > 0;
@@ -244,7 +247,7 @@ export function heatOf(m) {
   if (isMoney(m)) {
     if (!m.overdue) {
       // The day after its date it's overdue. A renewal from an email isn't: it's over then.
-      const canBeLate = Boolean(m.dueDate) && daysFromToday(m.dueDate) >= 0 && (isPayment(m) || m.source === 'reminder');
+      const canBeLate = Boolean(m.dueDate) && daysFromToday(m.dueDate) >= 0 && (isPayment(m) || ['reminder', 'made'].includes(m.source));
       return canBeLate ? { ...NOTHING, nextIn: daysFromToday(m.dueDate) + 1 } : NOTHING;
     }
     const days = daysSince(m.dueDate);
@@ -254,8 +257,8 @@ export function heatOf(m) {
       nextIn: isLong ? null : WANTED.overdueExtraDays - days,
     };
   }
-  // Only reminders and a heist's steps stay until they're done. Without a date there is no deadline to miss.
-  if (!['reminder', 'heist'].includes(m.source) || !m.dueDate) return NOTHING;
+  // Only reminders, a heist's steps and what I made on the map stay until they're done. Without a date there is no deadline to miss.
+  if (!['reminder', 'heist', 'made'].includes(m.source) || !m.dueDate) return NOTHING;
   const days = daysSince(m.dueDate);
   const isIgnored = days >= WANTED.ignoredDays;
   const later = Math.max(0, daysFromToday(m.dueDate));

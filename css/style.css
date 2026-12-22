@@ -1937,6 +1937,67 @@ button.heist-card:active, .heist-strip:active { opacity: .85; }
 .place-main span { color: var(--muted); font-size: 13px; }
 .place-far { flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 
+/* ---------- Choosing a route (route-screen.js) ---------- */
+
+#route {
+  position: absolute; inset: auto 10px calc(env(safe-area-inset-bottom) * .6 + 10px); z-index: 6; max-height: calc(100% - 150px); overflow: hidden auto; padding: 15px 15px 8px; outline: 0;
+  border: 1.5px solid #000; border-radius: 20px; background: #170d22; box-shadow: 0 0 0 1.5px #ff2e88, 0 8px 26px rgb(0 0 0 / .55); translate: 0 calc(100% + 60px); visibility: hidden; transition: translate .3s var(--ease), visibility 0s .3s;
+}
+.route-open #route { translate: none; visibility: visible; transition: translate .3s var(--ease); }
+#route.pulling { transition: none; }
+/* The sheet is in their place */
+.tabs { transition: translate .3s var(--ease); }
+.route-open .tabs { translate: 0 110%; }
+.route-open :is(#next, #next-undo, #search-pill, #trip, #pill, #gps) { visibility: hidden; opacity: 0; pointer-events: none; transition: none; }
+.route-open .maplibregl-ctrl-bottom-right { bottom: calc(var(--sheet, 0px) + env(safe-area-inset-bottom) * .6 + 10px); }
+.route-top { display: flex; align-items: flex-start; gap: 11px; }
+.route-top .disc { width: 38px; height: 38px; margin-top: 2px; }
+.route-where { flex: 1; min-width: 0; }
+.route-where h2 {
+  display: -webkit-box; overflow: hidden; margin-left: -2px; padding: 1px 0 3px 2px; color: #fff; font: 400 27px/1.12 var(--display); letter-spacing: .01em; text-transform: uppercase; overflow-wrap: anywhere;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; text-shadow: 3px 3px 0 #000;
+}
+.route-where p { overflow: hidden; color: var(--muted); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+/* As many columns as there are ways to go. A fourth fits on the smallest phone. */
+.route-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+.route-option { min-height: 78px; display: grid; justify-items: center; align-content: center; gap: 1px; border: 2px solid #3b2450; border-radius: 14px; background: #1f1230; color: var(--muted); font-size: 12px; font-weight: 600; }
+.route-option b { color: var(--text); font: 400 18px/1.2 var(--display); letter-spacing: .02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.route-option[aria-pressed="true"] { border-color: #ff2e88; background: #35133a; color: #fff; box-shadow: 0 0 14px rgb(255 46 136 / .3); }
+.route-option[aria-pressed="true"] .icon { color: #ff5c9d; }
+.route-line { min-height: 22px; margin-top: 11px; color: var(--muted); font-size: 15px; text-align: center; }
+.route-line b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.route-problem { display: grid; gap: 3px; margin-top: 11px; padding: 11px 13px; border: 1px solid #5a3a6b; border-radius: 14px; font-size: 14px; }
+.route-problem b { font-size: 15px; }
+.route-problem span { color: var(--muted); }
+.route-problem :is(a, button) { justify-self: start; min-height: 44px; display: inline-flex; align-items: center; color: var(--pink); font-size: 14px; font-weight: 700; }
+.route-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; column-gap: 14px; margin-top: 4px; }
+.route-more :is(a, button) { min-height: 46px; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.route-more a { color: var(--muted); font-weight: 600; letter-spacing: 0; text-decoration: underline; text-transform: none; text-underline-offset: 3px; }
+.route-more button { color: #ffd23d; }
+.route-pin { pointer-events: none; filter: drop-shadow(0 3px 4px rgb(0 0 0 / .5)); }
+@media (max-height: 600px) {
+  #route { padding-block: 11px 4px; }
+  .route-option { min-height: 66px; }
+  .route-options, .route-line { margin-top: 8px; }
+}
+@media (max-width: 340px) {
+  .route-where h2 { font-size: 23px; }
+  .route-more { column-gap: 8px; }
+  .route-more :is(a, button) { font-size: 13px; letter-spacing: .02em; }
+  #make input { padding: 0 10px; font-size: 16px; }
+}
+
+/* Make it a mission: near the top, above the keyboard */
+#make { position: absolute; inset: 0; z-index: 8; display: grid; align-items: start; padding: calc(env(safe-area-inset-top) + 40px) 14px 0; background: rgb(8 5 14 / .78); }
+#make[hidden] { display: none; }
+#make .prompt-in { border: 1.5px solid #000; background: #170d22; box-shadow: 0 0 0 1.5px #ff2e88, 0 16px 48px rgb(0 0 0 / .6); }
+#make h2 { text-transform: uppercase; }
+#make input { min-height: 50px; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; letter-spacing: 0; appearance: none; }
+.make-when { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; }
+#make input::-webkit-date-and-time-value { text-align: left; }
+.make-go { min-height: 52px; border-radius: 14px; font: 400 20px/1 var(--display); letter-spacing: .05em; text-transform: uppercase; }
+.banner-note { color: var(--muted); font-size: 14px; }
+
 /* ---------- Battery ---------- */
 
 /* What moves all the time waits while nobody can see it: behind another app, on another tab, or under a screen that

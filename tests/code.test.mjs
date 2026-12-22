@@ -346,7 +346,7 @@ test('the script and the app give the same number of stars', async () => {
   mock.timers.enable({ apis: ['Date'], now: new Date(`${TODAY}T10:00:00`) });
   try {
     let compared = 0;
-    for (const category of Object.keys(CATEGORIES)) for (const source of ['reminder', 'calendar', 'email', 'heist', 'money', 'work']) {
+    for (const category of Object.keys(CATEGORIES)) for (const source of ['reminder', 'calendar', 'email', 'heist', 'made', 'money', 'work']) {
       for (const days of [null, -3, 0, 1, 6, 7, 8, 14, 15, 40]) for (const since of [null, 7, 8, 40]) for (const payment of [false, true]) {
         const ago = (n) => (n === null ? null : context.addDays_(TODAY, -n));
         const overdue = days !== null && days > 0;

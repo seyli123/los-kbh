@@ -224,6 +224,8 @@ export const MAP = {
     park: '#17271f',
     road: '#2e2540',
     label: '#8d82a1',
+    route: '#ff3d9a',
+    routeEdge: '#000000',
     waypoint: '#b46bff',
     reach: '#8af58f',
   },
@@ -275,6 +277,19 @@ export const SEARCH = {
   results: 6,
   recent: 5,            // places I chose, on this phone only
   positionDecimals: 2,  // about a kilometre: enough to put the nearest first
+};
+
+// The routes (routes.js), from openrouteservice. `profile` is its name for each way to go, `by` how the app says it. The sheet
+// has room for a fourth: "Metro and bus" can go here once there is a source for it.
+export const ROUTES = {
+  modes: {
+    bike: { label: 'Bike', icon: 'bike', profile: 'cycling-regular', by: 'by bike' },
+    car: { label: 'Car', icon: 'car', profile: 'driving-car', by: 'by car', note: 'without traffic' },
+    walk: { label: 'Walk', icon: 'walk', profile: 'foot-walking', by: 'on foot' },
+  },
+  reuseMinutes: 5,  // the same route again within this time, if I'm still...
+  reuseMeters: 60,  // ...this close to where it began
+  timeoutMs: 15000,
 };
 
 // The daily boss (boss.js): Code.gs picks it at `from` (BOSS_FROM), and it can be beaten until `until` (BOSS_UNTIL).

@@ -19,6 +19,8 @@ import { clashOf, decide, dueNow, loadInvites, seenKey, skip, undecide } from '.
 import { createMap } from './map.js';
 import { firstUpcoming, leaveInText, minutesToLeave, nextMissions } from './next.js';
 import { hideUndo, offerUndo, renderNext, useNextCard } from './next-card.js';
+import { isMakeOpen, askMission, closeMake } from './made-screen.js';
+import { closeRoute, isRouteOpen, openRoute, redrawRoute, useRoutes } from './route-screen.js';
 import { closeSearch, isSearchOpen, placeOf, useSearch } from './search-screen.js';
 import { closeOffers, isOffersOpen, openOffers } from './offers.js';
 import { continueRecap, dueWeek, keepRecap, lastRecap, lastWeek, mondayOf, noteStars, olderRecap, pastRecaps, recapOf, starsOf } from './recap.js';
@@ -179,6 +181,7 @@ function showStars(level) {
 }
 
 function setTab(tab) {
+  closeRoute();
   if (tab === state.tab) {
     if (tab === 'map') { closeCard(); leaveNext(); map?.recenter(); }
     else $(`#${tab}-view`).scrollTo({ top: 0, behavior: 'smooth' });
@@ -784,6 +787,7 @@ function refreshTravel() {
 const travelBox = (text) => text && html`<div><span>Getting there</span><strong id="travel">${text}</strong></div>`;
 
 function openCard(id) {
+  closeRoute(); // never two at once
   if (isPlace(id)) { openPlace(id); return; }
   if (id.startsWith(OFFERS)) { openInvites(loadInvites().filter((invite) => offerBlipId(invite) === id)); return; }
   if (id === LOCATION) { openLocationCard(); return; }
@@ -824,7 +828,7 @@ function openCard(id) {
     ${!m.upcoming && !isLocked(m) && html`<button type="button" class="card-action ${done && 'undo'}" data-toggle="${id}">
       ${done ? 'Undo mission' : 'Complete mission'}
     </button>`}
-    ${m.cold && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
+    ${(m.cold || isMade(m)) && !done && html`<button type="button" class="card-drop" data-drop="${id}">Drop it</button>`}`);
   showCard(swapped);
 }
 
@@ -939,7 +943,7 @@ function openLocationHelp() {
 
 // Nothing is open or on its way over the screen, so something can be asked.
 const isClear = () => state.selectedId === null && settings.hidden && !isAsking() && !isOnTop() && !isWheelOpen() && !isSearchOpen()
-  && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
+  && !isRouteOpen() && !isMakeOpen()   && !isSafehouseOpen() && !isRecording() && !isPaydayOpen() && !isToasting();
 const isFree = () => isClear() && !document.hidden;
 
 // When Apple Health hasn't told by 10:00. Once a day; after that, it's in today's moves.
@@ -1052,16 +1056,17 @@ function quickAdd(kind) {
   showBanner(kind === 'gym' ? 'Good session' : 'Well fed', meal ? meal[0].toUpperCase() + meal.slice(1) : 'Gym', raisedStat(mission, statsBefore));
 }
 
-// Only for cold cases: no cash, and it's gone.
+// Only for cold cases, and what I made on the map: no cash, and it's gone.
+const isMade = (m) => m?.source === 'made';
 function dropCase(id) {
   const m = find(id);
-  if (!m?.cold || isDone(id)) return;
+  if (!(m?.cold || isMade(m)) || isDone(id)) return;
   const { from } = state;
   const ids = m.ids.filter((other) => other === id || other.startsWith('reminder-'));
   ids.forEach(drop);
   state.missions = state.missions.filter((other) => other !== m);
   afterChange(ids, from);
-  showBanner('Case dropped', m.title);
+  showBanner(m.cold ? 'Case dropped' : 'Mission dropped', m.title);
 }
 
 // `from` is the list I did it in, if any.
@@ -1118,7 +1123,7 @@ function finishNext(id) {
   if (isDone(id)) offerUndo(id, m.title);
 }
 useNextCard({
-  select: selectNext, done: finishNext, undo: (id) => { if (isDone(id)) toggle(id); }, gps: openCard,
+  select: selectNext, done: finishNext, undo: (id) => { if (isDone(id)) toggle(id); }, gps: goTo,
   covers: showCovered,
 });
 // What the map can't use: the search under the title, and the card with the tab bar
@@ -1139,7 +1144,37 @@ function myPlaces() {
     ...today.map((m) => placeOf(m.category, m, { name: m.title, icon: iconOf(m), type: m.time || CATEGORIES[m.category].label, area: (m.place || '').split(',')[0] || m.area, missionId: m.id })),
   ].filter(Boolean);
 }
-useSearch({ mine: myPlaces, near: () => state.me || LOOKUP.center, from: () => state.me, choose: (place) => { closeCard(); leaveNext(); map?.flyTo(place); } });
+useSearch({ mine: myPlaces, near: () => state.me || LOOKUP.center, from: () => state.me, choose: showWay });
+
+/* ---------- The way to a place, see route-screen.js ---------- */
+
+function showWay(place) {
+  closeCard();
+  leaveNext();
+  if (state.tab !== 'map') setTab('map');
+  openRoute(place);
+}
+// To a mission: `spot` is the office for one that is there.
+function goTo(id) {
+  const m = find(id);
+  const spot = m && spotOf(m);
+  if (!spot) return;
+  showWay(placeOf(m.category, spot, { name: m.title, icon: iconOf(m), area: (m.place || '').split(',')[0] || m.area, missionId: m.id }));
+}
+async function makeMission(place) {
+  const made = await askMission(place);
+  if (!made) return;
+  closeRoute();
+  showMissions();
+  if (isLive()) syncNow();
+  const m = find(made.id);
+  showBanner('Mission added', m?.title || place.name, null, m ? (m.upcoming ? countdown(m) : null) : `Shows up on ${countdown({ dueDate: addDays(made.date, -7) })}`);
+}
+useRoutes({
+  from: () => state.me, map: () => map, make: makeMission,
+  locate: () => { closeRoute(); openLocationCard(); },
+  closed: () => { hideBanner(); map?.recenter(); goOn(); },
+});
 
 let shownBlips = [];
 const spotKey = ({ lat, lng }) => `${lat.toFixed(4)} ${lng.toFixed(4)}`;
@@ -1233,13 +1268,14 @@ function undoArrival() {
 }
 
 let bannerTimer = 0;
-function showBanner(headline, title, stat) {
+function showBanner(headline, title, stat, note = null) {
   clearTimeout(bannerTimer);
   render(banner, html`
     <div class="banner-in">
       <strong>${headline}</strong>
       <span class="banner-title">${title}</span>
       ${stat && html`<span class="banner-stat" style="--color:${STATS[stat.name].color}">${svg(STATS[stat.name].icon, 18, 2.4)}${stat.text}</span>`}
+      ${note && html`<span class="banner-note">${note}</span>`}
     </div>`);
   banner.classList.add('show');
   bannerTimer = setTimeout(hideBanner, BANNER_TIME);
@@ -1402,7 +1438,7 @@ app.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !settings.hidden) return;
   if (isOffersOpen() || isRecapOpen() || isWheelOpen() || isSearchOpen() || isSafehouseOpen()) return; // offers.js, recap-screen.js, radio-screen.js and the safehouse have their own
-  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
+  if (isBustedOpen()) closeBusted(); else if (isClearedOpen()) closeCleared(); else if (isAsking()) closePrompt(); else if (isMakeOpen()) closeMake(); else if (isRouteOpen()) closeRoute(); else if (isMomentOpen()) closeMoment(); else if (isBoardOpen()) closeBoard(); else if (isCashOpen()) closeCash(); else closeCard();
 });
 swipeDown(card, closeCard);
 // Scrolled, the header folds into the slim bar with the stats (character-screen.js, style.css).
@@ -1452,6 +1488,7 @@ async function loadMap() {
   syncBlips();
   if (state.me) map.setMe(state.me);
   if (state.selectedId !== null) showRoute();
+  redrawRoute();
   noticeArrival();
 }
 

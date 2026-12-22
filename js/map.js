@@ -12,6 +12,8 @@ const LIBRARY_STYLE = {
   href: 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css',
   integrity: 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK',
 };
+// Next to OpenStreetMap's, which comes with the streets
+const ROUTE_CREDIT = 'Routes © <a href="https://openrouteservice.org/" target="_blank" rel="noreferrer">openrouteservice.org by HeiGIT</a>';
 const LOAD_TIMEOUT = 20000;
 // The strip of map between the header and the open card, in px.
 const HEADER_HEIGHT = 91;
@@ -63,7 +65,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   map.keyboard.disableRotation();
 
   // OpenStreetMap's licence asks for a credit; fold it into the small (i) after a moment.
-  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ROUTE_CREDIT }), 'bottom-right');
   setTimeout(() => {
     const credit = container.querySelector('.maplibregl-ctrl-attrib');
     credit?.classList.remove('maplibregl-compact-show');
@@ -77,6 +79,8 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   let cardHeight = 0;      // how much of the map the open card and tab bar cover
   let covered = 0;         // and the next mission's card with the tab bar, when nothing is selected
   let top = HEADER_HEIGHT; // the header, with the search under it
+  let goal = null;         // where the route on the map goes: { line, to, covered, from }
+  let pin = null;          // its marker, when it's a place without a blip
   let hasMoved = false;    // once I pan the map, stop recentring it for me
 
   map.on('dragstart', () => { hasMoved = true; });
@@ -86,13 +90,37 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
   const opensOn = () => (me || start ? lngLat(me || start) : MAP.fallbackCenter);
 
   function drawWaypoint() {
-    const features = me && selected ? [{
+    const features = me && selected && !goal ? [{
       type: 'Feature', properties: {},
       geometry: { type: 'LineString', coordinates: [lngLat(me), lngLat(selected)] },
     }] : [];
     map.getSource('waypoint')?.setData({ type: 'FeatureCollection', features });
   }
   map.on('style.load', drawWaypoint); // 'load' waits for the streets, which never come offline
+
+  function drawRoute() {
+    const features = goal?.line ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: goal.line } }] : [];
+    map.getSource('route')?.setData({ type: 'FeatureCollection', features });
+  }
+  map.on('style.load', drawRoute);
+  function drawPin() {
+    pin?.remove();
+    pin = null;
+    if (!goal || goal.to.missionId) return;
+    const element = document.createElement('div');
+    element.className = 'route-pin';
+    element.innerHTML = '<svg width="38" height="46" viewBox="0 0 38 46" aria-hidden="true"><path d="M19 44C13 35 4 28 4 18a15 15 0 0 1 30 0c0 10-9 17-15 26z" fill="#ff2e88" stroke="#000" stroke-width="2.5"/><circle cx="19" cy="18" r="6" fill="#fff" stroke="#000" stroke-width="2"/></svg>';
+    pin = new maplibregl.Marker({ element, anchor: 'bottom' }).setLngLat(lngLat(goal.to)).addTo(map);
+  }
+  // All of the route, or me and the place, above the sheet
+  function frameRoute() {
+    const points = goal.line || [goal.from && lngLat(goal.from), lngLat(goal.to)].filter(Boolean);
+    const bounds = points.reduce((all, point) => all.extend(point), new maplibregl.LngLatBounds(points[0], points[0]));
+    const top = HEADER_HEIGHT + 14;
+    const room = container.clientHeight - top - goal.covered;
+    const gap = Math.min(28, Math.max(6, room / 8)); // half an arrow, or less on a small phone
+    map.fitBounds(bounds, { padding: { top: top + gap, bottom: goal.covered + gap, left: 44, right: 44 }, maxZoom: 16, duration: 600 });
+  }
 
   // The dashed circle around the nearest mission: inside it, the mission finishes by itself.
   let reach = null;
@@ -163,7 +191,7 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
         const { label, color } = CATEGORIES[m.category];
         const element = document.createElement('button');
         element.type = 'button';
-        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.landmark && 'landmark', m.invite && 'invite', m.beside && 'beside', m.boss && 'boss', m.id === selected?.id && 'selected'].filter(Boolean).join(' ');
+        element.className = ['blip', m.overdue && 'overdue', m.faded && 'faded', m.landmark && 'landmark', m.invite && 'invite', m.beside && 'beside', m.boss && 'boss', m.id === (goal ? goal.to.missionId : selected?.id) && 'selected'].filter(Boolean).join(' ');
         element.style.setProperty('--color', color);
         if (!before.has(m.id)) { // one that only changed its look doesn't pop in again
           element.classList.add('new');
@@ -206,9 +234,17 @@ export async function createMap(container, { start, onBlip, onBackground, onOpen
       if (mission) frameSelected();
     },
 
-    flyTo(spot) {
-      hasMoved = true;
-      map.easeTo({ center: lngLat(spot), offset: middle(covered), zoom: 15.5, duration: 700 });
+    // The route to choose, or null. `from` is for when there is no line.
+    showRoute(next) {
+      const isSame = goal && next && goal.to === next.to && goal.line === next.line && goal.covered === next.covered;
+      if (isSame || (!goal && !next)) return;
+      const isPinned = goal && next && goal.to === next.to;
+      goal = next;
+      if (!isPinned) drawPin();
+      for (const [id, { element }] of blips) element.classList.toggle('selected', id === (goal ? goal.to.missionId : selected?.id));
+      drawRoute();
+      drawWaypoint();
+      if (goal) { hasMoved = true; frameRoute(); }
     },
 
     setReach(spot) {
