@@ -76,6 +76,8 @@ const MONEY_ENTRIES = 1500;       // and no more than this, if a shortcut goes w
 const MAX_COSTS = 12;             // monthly payments
 const CLEAR_KR = 2;               // a purchase pays a mission when the amounts are this close
 const SAME_PAYMENT_DAYS = 3;      // a receipt and a purchase of the same store and amount, this close, are one payment
+const FAILED_DAYS = 3;            // a purchase this soon after a failed payment, of exactly its amount, can be it under any name
+const SAME_FAILURE_HOURS = 24;    // two emails about a failed payment of one company, this close, are one
 const BILL_KR = 1;                // a purchase is a monthly payment when the amounts are this close, see "A purchase that is a monthly payment"
 const BILL_DAYS = 5;              // and this close to its day
 const REPAID_DAYS = 14;           // or this long after its day, when it paid a mission from an email: the first try had failed
@@ -237,7 +239,7 @@ function doGet(e) {
     noteDay_(today);
     settleRates_();
     chargeCosts_(today);
-    const asks = matchBills_(today); // before loadAll_, so the answer has what it matched
+    const asks = joinAsks_(matchBills_(today), paymentAsks_()); // before loadAll_, so the answer has what it matched
     noteHeists_(today);
     noteWeek_(today);
     const data = loadAll_();
@@ -1865,6 +1867,12 @@ function answerBill_(id, bill) {
   const all = props.getProperties();
   const buy = readMoney_(id, all[MONEY + id]);
   if (!buy || buy.kind !== 'buy' || buy.undone || buy.bill === bill) return;
+  // Which failed payment it was, see paymentAsks_. That isn't a `bill`: it can still be a monthly payment too.
+  if (String(bill).startsWith('mail-')) {
+    const item = !paidBy_(moneyFrom_(all), buy).length && openItems_(all).find((i) => i.id === bill && isFailedBuy_(buy, i));
+    if (item) clearMission_(item, buy, ['revolut', 'both'].includes(buy.via) ? 'revolut' : 'purchase', all);
+    return;
+  }
   const costIn = (text) => (String(text).match(/^fix-([a-z0-9]{4,16})-\d{4}-\d\d$/) || [])[1];
   const stores = loadStores_();
   if (bill === 'no') {
@@ -1986,18 +1994,29 @@ function originalOf_(text) {
 function recordClears_(items) {
   const props = PropertiesService.getScriptProperties();
   const all = props.getProperties();
-  const buys = moneyFrom_(all).filter((m) => m.kind === 'buy' && !m.undone);
+  const entries = moneyFrom_(all);
+  const buys = entries.filter((m) => m.kind === 'buy' && !m.undone);
+  const isUsed = (buy) => paidBy_(entries, buy).length || entries.some((m) => m.kind === 'clear' && m.twin === buy.id);
   const fixed = readCosts_(all[PRIVATE.costs]).filter((cost) => cost.day);
   const oldest = Date.now() - MONEY_DAYS * 86400000;
-  items.filter((item) => item.cleared && item.cleared.at > oldest && !all[MONEY + clearId_(item.id)]).forEach((item) => {
+  items.filter((item) => item.cleared && item.cleared.at > oldest).forEach((item) => {
+    // Another email about the same failed payment can have been cleared already
+    const twins = items.filter((other) => isSameFailure_(other, item));
+    const ids = [item].concat(twins).reduce((list, i) => list.concat(i.id, i.also || []), []);
+    if (ids.some((id) => all[MONEY + clearId_(id)])) return;
     const at = new Date(item.cleared.at).toISOString();
     const store = storeOf_(item);
     const price = inKroner_(item.cleared.cost) || inKroner_(item.cost);
     const amount = price && price.amount;
-    const isTaken = !amount || fixed.some((cost) => sameStore_(cost.name, store)) || buys.some((buy) => samePayment_(buy, store, amount, at, price.isForeign));
+    const isNamed = !amount || fixed.some((cost) => sameStore_(cost.name, store)) || buys.some((buy) => samePayment_(buy, store, amount, at, price.isForeign));
+    // Paid under another name: `twin` says which purchase, so it isn't used twice
+    const other = isNamed ? null : buys.find((buy) => isFailedBuy_(buy, item) && !isUsed(buy));
     const late = isOverdue_(item, day_(new Date(item.cleared.at)));
     const original = price && price.isForeign ? originalOf_(item.cleared.cost || item.cost) : {};
-    putMoney_(clearId_(item.id), Object.assign({ at, kind: 'clear', amount: amount || 0, name: store || item.title, mission: item.id, via: 'receipt', late, charge: !isTaken }, original));
+    const entry = Object.assign({ at, kind: 'clear', amount: amount || 0, name: store || item.title, mission: item.id, via: 'receipt', late, charge: !isNamed && !other, twin: other && other.id }, original);
+    putMoney_(clearId_(item.id), entry);
+    entries.push(Object.assign({ id: clearId_(item.id) }, entry));
+    all[MONEY + clearId_(item.id)] = JSON.stringify(entry);
     if (!all[DONE + item.id]) props.setProperty(DONE + item.id, `${at} 0 ${late ? 'paylate' : 'pay'}`);
   });
 }
@@ -2005,6 +2024,7 @@ function recordClears_(items) {
 // A purchase from Missions Purchase or Missions Revolut pays the payment mission of the same store, when the amounts are within
 // 2 kr, or when the mission has no amount in kroner. It took the money already, so the clear takes nothing.
 // When more than one mission fits, none is finished. Returns the store of the one it finished.
+// When no mission has that store's name, a failed payment of exactly this amount counts, see isFailedBuy_.
 // `isNew`: the ids of missions that were only just found, see clearPaidMail_. Then it only finishes one of those.
 function clearByPurchase_(buy, via, isNew) {
   const props = PropertiesService.getScriptProperties();
@@ -2018,20 +2038,43 @@ function clearByPurchase_(buy, via, isNew) {
     if (prep && prep.pocket && !prep.undone) putMoney_(prep.id, Object.assign(prep, { back: true }));
     return null;
   }
-  const data = loadAll_();
-  const ids = (item) => [item.id].concat(item.aliases || []);
-  const left = currentItems_(data, today_()).filter((item) => !item.cleared && !ids(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
-  const open = left.filter((item) => isPaymentItem_(item) && ids(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name)
-    && (!isNew || isAfterMail_(buy, item)));
+  const left = openItems_(all);
+  const named = left.filter((item) => isPaymentItem_(item) && idsOf_(item).some((id) => /^(mail|chat)-/.test(id)) && sameStore_(storeOf_(item), buy.name));
+  const open = named.filter((item) => !isNew || isAfterMail_(buy, item));
   const costOf = (item) => inKroner_(item.cost);
   const near = open.filter((item) => !costOf(item) || Math.abs(costOf(item).amount - buy.amount) <= slack_(buy.amount, Boolean(buy.currency) || costOf(item).isForeign));
   const exact = near.filter((item) => costOf(item));
   // A heist's step only has my guess of the amount, so an exact one goes first.
   const steps = isNew ? [] : left.filter((item) => stepFits_(item, buy.name, buy.amount) && !near.includes(item));
-  const list = exact.length ? exact : near.concat(steps);
+  let list = exact.length ? exact : near.concat(steps);
+  if (!named.length && !steps.length && buy.bill !== 'no') {
+    // A receipt came first, and calls the company something else: it's the same payment, like above
+    const items = load_('mail', {}).items || [];
+    const before = moneyFrom_(all).find((m) => m.kind === 'clear' && m.via === 'receipt' && m.charge && !m.undone
+      && Math.abs(Date.parse(m.at) - Date.parse(buy.at)) <= FAILED_DAYS * 86400000
+      && items.some((item) => item.id === m.mission && isFailedBuy_(buy, item)));
+    if (before) {
+      putMoney_(before.id, Object.assign(before, { charge: false, twin: buy.id }));
+      return null;
+    }
+    list = left.filter((item) => isFailedBuy_(buy, item));
+  }
   if (list.length !== 1) return null;
   const item = list[0];
   if (isNew && !isNew.has(item.id)) return null;
+  return clearMission_(item, buy, via, all);
+}
+
+const idsOf_ = (item) => [item.id].concat(item.aliases || []);
+// The missions that aren't finished or cleared
+function openItems_(all) {
+  const data = loadAll_();
+  return currentItems_(data, today_()).filter((item) => !item.cleared && !idsOf_(item).some((id) => data.done.has(id) || all[MONEY + clearId_(id)]));
+}
+
+// This purchase finishes this mission. Returns the store.
+function clearMission_(item, buy, via, all) {
+  const props = PropertiesService.getScriptProperties();
   const late = isOverdue_(item, day_(new Date(buy.at)));
   const store = (!item.heist && storeOf_(item)) || buy.name;
   const original = buy.currency ? { original: buy.original, currency: buy.currency, rate: buy.rate } : {};
@@ -2051,9 +2094,62 @@ function clearPaidMail_(items) {
   const isNew = new Set(open.map((item) => item.id));
   const entries = moneyFrom_(PropertiesService.getScriptProperties().getProperties());
   const clears = entries.filter((m) => m.kind === 'clear');
-  entries.filter((m) => m.kind === 'buy' && !m.undone && !m.needsRate && open.some((item) => isAfterMail_(m, item) && sameStore_(storeOf_(item), m.name))
-    && !paidBy_(entries, m).length && !clears.some((c) => samePayment_(c, m.name, m.amount, m.at, Boolean(m.currency))))
+  entries.filter((m) => m.kind === 'buy' && !m.undone && !m.needsRate
+    && open.some((item) => (isAfterMail_(m, item) && sameStore_(storeOf_(item), m.name)) || isFailedBuy_(m, item))
+    && !paidBy_(entries, m).length && !clears.some((c) => c.twin === m.id || samePayment_(c, m.name, m.amount, m.at, Boolean(m.currency))))
     .forEach((m) => clearByPurchase_(m, ['revolut', 'both'].includes(m.via) ? 'revolut' : 'purchase', isNew));
+}
+
+/* ---------- A failed payment, under more than one name ---------- */
+
+// The company without its country and legal form: "Musikbox Ireland Limited" is "Musikbox". storeWords_ takes off
+// Ltd, Inc, ApS, A/S, GmbH and the like.
+const COUNTRY = ['ireland', 'irland', 'denmark', 'danmark', 'sweden', 'sverige', 'norway', 'norge', 'finland', 'germany', 'deutschland',
+  'france', 'netherlands', 'nederland', 'luxembourg', 'uk', 'usa', 'eu', 'europe', 'europa', 'international', 'sarl', 'sas', 'dac'];
+const companyOf_ = (name) => storeWords_(name).filter((w) => !COUNTRY.includes(w)).join('');
+// The same amount in the same currency, exactly. Both from readAmount_, or null.
+const isSamePrice_ = (a, b) => Boolean(a && b) && a.currency === b.currency && Math.round(a.value * 100) === Math.round(b.value * 100);
+
+const isFailure_ = (item) => item.kind === 'payment' && item.source === 'email';
+const isClose_ = (a, b) => Math.abs(a.at - b.at) <= SAME_FAILURE_HOURS * 3600000;
+// Two emails about one failed payment, such as one from the company and one from Stripe
+function isSameFailure_(a, b) {
+  if (!isFailure_(a) || !isFailure_(b) || !isClose_(a, b)) return false;
+  const company = companyOf_(storeOf_(a));
+  return Boolean(company) && company === companyOf_(storeOf_(b)) && (!a.cost || !b.cost || isSamePrice_(readAmount_(a.cost), readAmount_(b.cost)));
+}
+
+// My bank can call the company something else altogether. Then a purchase can be a failed payment when it's exactly its
+// amount and currency, within 3 days after the email. Not one that I said wasn't it.
+function isFailedBuy_(buy, item) {
+  if (!isFailure_(item) || buy.needsRate || buy.bill === 'no') return false;
+  const after = Date.parse(buy.at) - item.at;
+  const paid = { currency: buy.currency || 'DKK', value: buy.currency ? buy.original : buy.amount };
+  return after >= -60000 && after <= FAILED_DAYS * 86400000 && isSamePrice_(readAmount_(item.cost), paid);
+}
+
+// The purchases that can be more than one failed payment, so only I know: [{ id, bills: [{ id, name }] }], like
+// billMatches_. Not one whose store has a mission of its name.
+function paymentAsks_() {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const entries = moneyFrom_(all);
+  const clears = entries.filter((m) => m.kind === 'clear');
+  const oldest = Date.now() - (FAILED_DAYS + FADE_DAYS) * 86400000;
+  const buys = entries.filter((m) => m.kind === 'buy' && !m.undone && !m.needsRate && !m.bill && Date.parse(m.at) > oldest && !paidBy_(entries, m).length
+    && !clears.some((c) => c.twin === m.id || samePayment_(c, m.name, m.amount, m.at, Boolean(m.currency))));
+  if (!buys.length) return [];
+  const left = openItems_(all);
+  return buys.map((buy) => {
+    if (left.some((item) => isPaymentItem_(item) && sameStore_(storeOf_(item), buy.name))) return null;
+    const fits = left.filter((item) => isFailedBuy_(buy, item));
+    return fits.length > 1 ? { id: buy.id, bills: fits.map((item) => ({ id: item.id, name: storeOf_(item) || item.title })) } : null;
+  }).filter(Boolean);
+}
+// One question per purchase, also when it can be a monthly payment too
+function joinAsks_(monthly, failed) {
+  const asks = new Map();
+  monthly.concat(failed).forEach(({ id, bills }) => asks.set(id, (asks.get(id) || []).concat(bills)));
+  return [...asks].map(([id, bills]) => ({ id, bills }));
 }
 
 /* ---------- Heists ---------- */
@@ -2697,11 +2793,16 @@ function merge_(items) {
   const merged = [];
   items.forEach((item) => {
     const i = merged.findIndex((other) => isSame_(other, item));
-    if (i < 0) { merged.push(Object.assign({}, item, { aliases: [] })); return; }
+    if (i < 0) { merged.push(Object.assign({}, item, { aliases: (item.also || []).slice() })); return; }
     const twin = merged[i];
-    const aliases = twin.aliases.concat(item.id);
+    const aliases = twin.aliases.concat(item.id, item.also || []);
     // Between two emails about money, the newer one knows the amount and the deadline.
-    if (isSameMoney_(twin, item)) { merged[i] = Object.assign(updated_(twin, item), { aliases }); return; }
+    if (isSameMoney_(twin, item)) {
+      // Of one failed payment, the shortest name stays
+      const short = isSameFailure_(twin, item) && [twin, item].sort((a, b) => storeOf_(a).length - storeOf_(b).length)[0];
+      merged[i] = Object.assign(updated_(twin, item), { aliases }, short && { store: storeOf_(short), title: short.title });
+      return;
+    }
     twin.aliases = aliases;
     if (!twin.address) ['address', 'lat', 'lng', 'area'].forEach((f) => { twin[f] = item[f]; }); // these belong together
     ['time', 'place', 'cost', 'tip', 'code'].forEach((f) => { if (!twin[f]) twin[f] = item[f]; });
@@ -2742,6 +2843,9 @@ function isSame_(a, b) {
 // Emails from one company about the same money: a bill and its reminders, with or
 // without a fee on top, or the same failed payment or renewal again.
 function isSameMoney_(a, b) {
+  if (isSameFailure_(a, b)) return true;
+  // Two amounts within a day are two payments
+  if (isFailure_(a) && isFailure_(b) && isClose_(a, b) && a.cost && b.cost && !isSamePrice_(readAmount_(a.cost), readAmount_(b.cost))) return false;
   if (!a.org || a.org !== b.org) return false;
   const kinds = [a.kind, b.kind];
   if (kinds.every((k) => k === 'renewal' || k === 'payment')) return a.kind === b.kind && a.title.split(' before ')[0] === b.title.split(' before ')[0];
@@ -3314,8 +3418,12 @@ function settle_(items, closers) {
     const first = about[about.length - 1];
     if (about.length && about.every((i) => i === first || isSameMoney_(i, first))) {
       // A bill and its reminder are the same debt, even with a fee on top. The last one stays, as cleared.
-      left = left.filter((i) => !about.includes(i) && !(!i.cleared && i.org === c.org && i.at <= c.at && isSameMoney_(i, first)));
-      if (c.closes.includes('payment') && FAMILY[first.kind] === 'payment') left.push(clearedBy_(first, c));
+      // So is the same failed payment from another sender. `also` keeps their ids, see recordClears_.
+      const gone = left.filter((i) => about.includes(i)
+        || (!i.cleared && i.at <= c.at && ((i.org === c.org && isSameMoney_(i, first)) || isSameFailure_(i, first))));
+      left = left.filter((i) => !gone.includes(i));
+      const also = gone.filter((i) => i !== first).reduce((ids, i) => ids.concat(i.id, i.also || []), first.also || []);
+      if (c.closes.includes('payment') && FAMILY[first.kind] === 'payment') left.push(Object.assign(clearedBy_(first, c), also.length ? { also } : {}));
     }
   });
   // A booking with a new time replaces the old one.

@@ -280,6 +280,9 @@ before, the Cash screen has **Enter salary**.
   the script. It takes the amount in the email off your cash once. When the same payment also comes through Apple
   Pay within 3 days, it counts once. A receipt from another address (such as Stripe's) counts when the store and the
   amount are the same.
+- **Your bank calls the company something else?** A failed payment also clears when the purchase is exactly its amount,
+  in the same currency, within 3 days after the email. When two failed payments fit, the app asks which one it was.
+  Two emails about one failed payment within a day, such as one from the company and one from Stripe, are one mission.
 - **Paid before the script saw the email?** It reads your email every 30 minutes. When you paid "Fix your … payment"
   in the meantime, the mission clears at that scan.
 

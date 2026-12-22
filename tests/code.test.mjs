@@ -1962,7 +1962,7 @@ test('a purchase pays the payment mission of the same store, within 2 kr', () =>
   s.context.refresh();
   has(s.get().missions[0], { id: 'mail-f', title: 'Fix your Musik payment', payment: true });
   has(s.get(), { left: 1 });
-  assert.equal(s.post({ store: 'Netto', amount: '99 kr' }).cleared, undefined, 'another store');
+  assert.equal(s.post({ store: 'Netto', amount: '98 kr' }).cleared, undefined, 'another store, and not exactly the amount');
   assert.equal(s.post({ store: 'MUSIK.COM', amount: '101,50 kr' }).cleared, undefined, '2.50 kr off');
   assert.equal(s.post({ store: 'MUSIK.COM', amount: '101 kr' }).cleared, 'Musik');
   const got = s.get();
@@ -2207,8 +2207,8 @@ test('a Revolut payment clears a payment mission, like one from Wallet', () => {
   // Wallet's name didn't fit, but Revolut's does when they are one
   const t = server({ mails: [failedMail()] });
   t.context.refresh();
-  assert.equal(wallet(t, 'MSK DIGITAL 4411', '99 kr', at('08:50')).cleared, undefined);
-  has(revolut(t, 'Paid 99,00 kr. at Musik', at('08:51')), { merged: true, cleared: 'Musik' });
+  assert.equal(wallet(t, 'MSK DIGITAL 4411', '98 kr', at('08:50')).cleared, undefined);
+  has(revolut(t, 'Paid 98,00 kr. at Musik', at('08:51')), { merged: true, cleared: 'Musik' });
   assert.equal(clearsOf(t).length, 1);
   // A Wallet purchase that cleared it already doesn't clear again when Revolut comes
   const u = server({ mails: [failedMail()] });
@@ -3274,4 +3274,129 @@ test('a heist step paid in dollars matches on the kroner', () => {
   has(s.post({ store: 'HOTEL BELLAVISTA', amount: 'USD 470' }), { amount: 3013, currency: 'USD' });
   has(money(s, 'prep')[0], { mission: HOTEL, amount: 3013 });
   assert.equal(s.get().done[HOTEL].kind, 'pay');
+});
+
+/* ---------- A failed payment under more than one name ---------- */
+
+// Company, Stripe and the bank each call it something else. All made up.
+const lydbog = (more) => ({ id: 'f', thread: 'one', day: TODAY, at: '07:00', from: 'Lydbog <no-reply@lydbog.example>',
+  subject: 'Payment failed', body: 'We could not charge 99 kr.', ...more });
+const viaStripe = (more) => lydbog({ id: 'g', thread: 'two', at: '07:30', from: 'Lydbog Ireland Limited <failed@stripe.example>', ...more });
+const titles = (s) => s.get().missions.map((m) => m.title);
+const failedRun = (...mails) => {
+  const all = [];
+  const s = server({ mails: all });
+  s.context.refresh(); // receipts count from now on
+  all.push(...mails);
+  s.later(10 * 60000);
+  s.context.refresh();
+  return Object.assign(s, { mails: all, mail(more) { all.push(more); s.later(10 * 60000); s.context.refresh(); } });
+};
+const lydbogReceipt = (more) => ({ id: 'r', thread: 'receipt', day: TODAY, at: '09:00', from: 'Lydbog <no-reply@lydbog.example>', subject: 'Betaling modtaget', body: 'Beløb: 99 kr.', ...more });
+
+test('two emails about one failed payment are one mission, with the shortest name', () => {
+  assert.deepEqual(titles(failedRun(viaStripe({ at: '06:30' }), lydbog())), ['Fix your Lydbog payment']);
+  assert.deepEqual(titles(failedRun(lydbog(), viaStripe())), ['Fix your Lydbog payment']);
+  for (const name of ['Lydbog ApS', 'Lydbog A/S', 'Lydbog GmbH', 'Lydbog Europe', 'Lydbog Inc', 'Lydbog Ltd']) {
+    assert.equal(titles(failedRun(lydbog(), viaStripe({ from: `${name} <failed@stripe.example>` }))).length, 1, name);
+  }
+  assert.equal(titles(failedRun(lydbog(), viaStripe({ body: 'We could not charge your card.' }))).length, 1, 'one without an amount');
+  assert.equal(titles(failedRun(lydbog(), viaStripe({ body: 'We could not charge 149 kr.' }))).length, 2, 'another amount');
+  assert.equal(titles(failedRun(lydbog({ day: '2026-12-12' }), viaStripe())).length, 2, 'more than 24 hours apart');
+  assert.equal(titles(failedRun(lydbog(), viaStripe({ from: 'Filmklub Ireland <failed@stripe.example>' }))).length, 2, 'another company');
+});
+
+test('the one mission is paid once, whatever comes first', () => {
+  const stripeReceipt = lydbogReceipt({ from: 'Lydbog Ireland Limited <receipts@stripe.example>', subject: 'Your receipt from Lydbog Ireland Limited', body: 'Amount paid: 99 kr.' });
+  for (const receipt of [lydbogReceipt(), stripeReceipt]) {
+    const s = failedRun(lydbog(), viaStripe());
+    assert.equal(revolut(s, 'You spent 99 kr.', at('08:50'), 'LYDBOGPAY').cleared, 'Lydbog');
+    has(s.get(), { left: 0 });
+    s.mail(receipt);
+    s.context.refresh();
+    has(s.get(), { left: 0 });
+    assert.deepEqual(clearsOf(s).map((m) => [m.via, m.charge]), [['revolut', undefined]]);
+  }
+  // Without a purchase, the receipt takes it off, once
+  const t = failedRun(lydbog(), viaStripe());
+  t.mail(lydbogReceipt());
+  t.mail(stripeReceipt && { ...stripeReceipt, id: 'r2', thread: 'receipt2' });
+  has(t.get(), { left: 0 });
+  assert.equal(clearsOf(t).filter((m) => m.charge).length, 1);
+});
+
+test('a purchase under a completely different name pays it, when the amount and currency are exactly the same', () => {
+  const s = failedRun(lydbog());
+  for (const paid of ['You spent 100 kr.', 'You spent 98,50 kr.', 'You spent 99 €']) {
+    assert.equal(revolut(s, paid, at('08:50'), 'Boghandel').cleared, undefined, paid);
+  }
+  assert.equal(revolut(s, 'You spent 99 kr.', at('08:55'), 'Boghandel').cleared, 'Lydbog');
+  has(s.get(), { left: 0 });
+  assert.deepEqual(clearsOf(s).map((m) => [m.mission, m.name, m.amount]), [['mail-f', 'Lydbog', 99]]);
+
+  const euro = failedRun(lydbog({ body: 'We could not charge €9.99.' }));
+  assert.equal(revolut(euro, 'You spent 75 kr.', at('08:50'), 'Boghandel').cleared, undefined, 'the same in kroner is not the same');
+  assert.equal(revolut(euro, 'You spent 9,99 €', at('08:55'), 'Boghandel').cleared, 'Lydbog');
+
+  const late = failedRun(lydbog({ day: '2026-12-11' })); // more than 3 days ago
+  assert.equal(revolut(late, 'You spent 99 kr.', at('08:55'), 'Boghandel').cleared, undefined);
+
+  // A mission with the store's name goes by the old rules, so nothing else is guessed
+  const named = failedRun(lydbog(), lydbog({ id: 'h', thread: 'three', from: 'Filmklub <no-reply@filmklub.example>', body: 'We could not charge 49 kr.' }));
+  assert.equal(revolut(named, 'You spent 49 kr.', at('08:55'), 'Lydbog').cleared, undefined);
+  assert.equal(clearsOf(named).length, 0);
+});
+
+test('under a different name, also when the purchase or the receipt comes before the scan', () => {
+  // Paid before the script read the email
+  const all = [];
+  const s = server({ mails: all });
+  s.context.refresh();
+  revolut(s, 'You spent 99 kr.', at('08:50'), 'Boghandel');
+  all.push(lydbog());
+  s.later(20 * 60000);
+  s.context.refresh();
+  has(s.get(), { left: 0 });
+  assert.equal(clearsOf(s).length, 1);
+
+  // The receipt is read first, then the purchase arrives
+  const t = failedRun(lydbog());
+  t.mail(lydbogReceipt());
+  assert.equal(clearsOf(t)[0].charge, true);
+  revolut(t, 'You spent 99 kr.', at('08:55'), 'Boghandel');
+  assert.deepEqual([clearsOf(t).map((m) => m.charge), buysOf(t).length], [[undefined], 1]);
+
+  // The failed email, the purchase and the receipt are all read in one scan
+  const both = [];
+  const u = server({ mails: both });
+  u.context.refresh();
+  revolut(u, 'You spent 99 kr.', at('08:50'), 'Boghandel');
+  both.push(lydbog(), lydbogReceipt());
+  u.later(20 * 60000);
+  u.context.refresh();
+  u.context.refresh();
+  assert.deepEqual(clearsOf(u).map((m) => [m.via, m.charge]), [['receipt', undefined]]);
+});
+
+test('different names and more than one that fits: it asks, and Yes clears that one', () => {
+  const film = () => lydbog({ id: 'h', thread: 'three', from: 'Filmklub <no-reply@filmklub.example>' });
+  const s = failedRun(lydbog(), film());
+  assert.equal(revolut(s, 'You spent 99 kr.', at('08:55'), 'Boghandel').cleared, undefined);
+  const [ask] = s.get().money.asks;
+  assert.deepEqual(ask.bills.map((b) => [b.id, b.name]).sort(), [['mail-f', 'Lydbog'], ['mail-h', 'Filmklub']]);
+  const buy = buysOf(s)[0];
+  assert.equal(ask.id, buy.id);
+  const got = answerBill(s, { id: buy.id, kind: 'buy', at: buy.at, amount: buy.amount, bill: 'mail-h' });
+  assert.deepEqual([got.asks, s.get().left], [[], 1]);
+  assert.deepEqual(clearsOf(s).map((m) => [m.mission, m.name, m.charge]), [['mail-h', 'Filmklub', undefined]]);
+  assert.equal(buysOf(s)[0].bill, undefined, 'it can still be a monthly payment');
+  // Sent again, it doesn't clear the other one too
+  answerBill(s, { id: buy.id, kind: 'buy', at: buy.at, amount: buy.amount, bill: 'mail-f' });
+  assert.equal(clearsOf(s).length, 1);
+
+  const no = failedRun(lydbog(), film());
+  revolut(no, 'You spent 99 kr.', at('08:55'), 'Boghandel');
+  const bought = buysOf(no)[0];
+  const after = answerBill(no, { id: bought.id, kind: 'buy', at: bought.at, amount: bought.amount, bill: 'no' });
+  assert.deepEqual([after.asks, no.get().left], [[], 2]);
 });

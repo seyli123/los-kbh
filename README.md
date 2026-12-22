@@ -289,6 +289,10 @@ and `js/money.js` adds it up.
   purchase paid has `charge`, and only then does it come off. The script makes these; the app can only undo them.
   A receipt from another address than the bill's needs the same store and amount (`isFrom_`). For the missions of new
   emails, the scan also looks at the purchases since that email (`clearPaidMail_`).
+- **A failed payment under more than one name.** Two such emails within 24 hours are one mission when the company is the
+  same without its country and legal form (`companyOf_`), and the amounts match when both have one. The shortest name
+  stays. When no mission has the purchase's store name, one with exactly its amount and currency counts, within 3 days
+  after the email (`isFailedBuy_`). When more than one does, the app asks: "Was this your Lydbog or Filmklub payment?"
 - **A purchase** comes from Wallet (Missions Purchase) or a Revolut notification (Missions Revolut). When both tell
   about one, it's one entry with Revolut's name, `via: "both"` and the other's id in `twin` (`saveBuy_`).
 - **"Payment updated from A to B"** (Revolut, `updateBuy_`) changes the purchase of A at that store from the last 3 days, and

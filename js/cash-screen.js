@@ -236,10 +236,11 @@ export async function askBills(asks, { canSkip = false, answered }) {
   for (const { buy } of asks) {
     const bills = getBillAsks().find((ask) => ask.buy.id === buy.id)?.bills; // the answer before this one can have settled it
     if (!bills) continue;
+    const isFailed = bills.every((b) => b.id.startsWith('mail-')); // failed payments from my email: nothing counts twice then
     const bill = await askChoice({
       title: `Was this your ${bills.map((b) => b.name).join(' or ')} payment?`,
       text: [buy.name, amountOf(buy).replace('−', ''), originalOf(buy), date(dayOf(buy.at))].filter(Boolean).join(' · '),
-      buttons: [...bills.map((b) => ({ label: bills.length > 1 ? `Yes, ${b.name}` : 'Yes, count it once', value: b.id })), { label: 'No, count both', value: 'no' }],
+      buttons: [...bills.map((b) => ({ label: bills.length > 1 ? `Yes, ${b.name}` : isFailed ? 'Yes' : 'Yes, count it once', value: b.id })), { label: isFailed ? 'No' : 'No, count both', value: 'no' }],
       canSkip,
     });
     if (bill === SKIPPED) return;

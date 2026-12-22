@@ -50,6 +50,7 @@ character's stats; overdue chores raise a wanted level. The only cash is real kr
 | Extra: Map 2.0: the next mission, search, routes, missions of a place, and the GPS | Built (22 December 2026). The owner says the GPS works. "Make it a mission" needs the new `Code.gs` |
 | Extra: the new bottom of the map (a small card, time to leave, round buttons), and places abroad | Built (22 December 2026), the owner has to test it. `Code.gs` didn't change |
 | Extra: more of Revolut's notifications ("You spent", "Payment updated"), a balance per currency, "Fix your … payment" that clears in more cases | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
+| Extra: a failed payment under more than one name | Built (22 December 2026). **The owner has to paste `Code.gs` and deploy a new version** |
 
 Stop after each phase, say what to test on the phone, and wait for the owner.
 
@@ -622,6 +623,19 @@ A payment with a day came off as `fix` and again as the purchase. `README.md` ha
 - **Asked for 14 days** (`ASK_DAYS`), or longer while it still changes what I can spend. Not for a heist's step, and not without a day: one I
   pay myself is a bank transfer that I tick off.
 - **The stores are in Script Properties** (`billstores`), never in the repo or a log. A purchase without a store isn't remembered.
+
+## A failed payment under more than one name (22 December 2026)
+
+`README.md` has the rules. One failed payment gave two missions, and paying it cleared neither.
+
+- **`isSameFailure_` is part of `isSameMoney_`,** so it works across senders. Two different amounts within 24 hours stay two.
+- **`settle_` keeps the ids it took out in `also`,** and `merge_` makes them aliases, or a settled one comes back under the other id.
+- **A receipt under one name and a purchase under another** are one payment: the clear has the purchase's id in `twin`.
+- **The exact amount only counts when no mission has the store's name.** It can be wrong for something else of that price; Undo
+  is on the Cash screen.
+- **The question uses `money.asks`,** with a `mail-` id as the bill. The script clears that mission and doesn't keep it as `bill`,
+  so the purchase can still be a monthly payment. Its buttons say "Yes" and "No", without "count".
+- **A purchase from before this version** doesn't clear an older mission by itself.
 
 ## Map 2.0 (22 December 2026)
 
